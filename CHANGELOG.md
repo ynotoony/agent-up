@@ -163,3 +163,9 @@
 - **仓的三层内容**：治理文件（`AGENTS.md`、`rules/`、`.zcode/` 等）只从包初始化/升级同步，禁止直改；测试文件（`dev/tests/`、`tests/`）属本仓自有代码，允许开票修改；包文件（`agent-up/`）是变更源与最终发布内容。
 - **记录**：`facts/` 记录按 `rules/project.md` §12.5 写入矩阵由对应写者/工具写，不手工改；包只 seed `facts/` README。
 - **落点**：SKILL §3 第 8/12 条；core.md.tmpl C1；AGENTS.md.tmpl 路由；project.md.tmpl §3.0；agents-implementation.md.tmpl §3；discipline.md.tmpl §12.1。
+
+## 2026-11-12（Commit 模板能力对齐波 / 票 313）
+
+- **Commit 模板改为直接提交模型**：required_capabilities 由 inspect/execute 改为 inspect/vcs-read/vcs-write；正文按提交合同白名单直接 git add/git commit、不 push；checkpoint.commit 与记录翻转按合同经 §12.5 授权原子命令写。
+- **同步面**：templates/README.md 合同行、prompts/commit-prompt.md 阶段指派、role-prompt P9/N8/N11 断言、package-manifest 能力映射同步。
+- **要不要跟**：消费项目下次升级会收到新角色合同；旧模板副本按 references/upgrade.md 对齐。
