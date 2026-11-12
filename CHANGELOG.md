@@ -169,3 +169,9 @@
 - **Commit 模板改为直接提交模型**：required_capabilities 由 inspect/execute 改为 inspect/vcs-read/vcs-write；正文按提交合同白名单直接 git add/git commit、不 push；checkpoint.commit 与记录翻转按合同经 §12.5 授权原子命令写。
 - **同步面**：templates/README.md 合同行、prompts/commit-prompt.md 阶段指派、role-prompt P9/N8/N11 断言、package-manifest 能力映射同步。
 - **要不要跟**：消费项目下次升级会收到新角色合同；旧模板副本按 references/upgrade.md 对齐。
+
+## 2026-11-12（领域模型落盘与 AGENTS 瘦身波 / 波次 314）
+
+- **领域权威预填六域治理模型**：`references/templates/CONTEXT.md.tmpl` 范围边界节新增 D1–D6 六域边界表（D1 包内容/D2 仓治理/D3 测试开发/D4 记录/D5 角色能力/D6 交付流程），治理域三节预填现役口径——角色＝Triage＋三阶段执行体、状态＝票与请求状态机引用（取值权威＝`rules/project.md` §12 与 `rules/assessment.md` 需求工作三道节）、范围＝六域边界；D4 口径与 core C1 引注一致（`facts/` 按 §12.5 写入矩阵由对应写者写）；业务域（核心对象、流程、业务角色）仍按项目填写。
+- **AGENTS.md.tmpl 回归纯路由**：最小仓库边界节删除与 `rules/core.md` C1/C2 引注、`rules/project.md` §3 双头的实体条款正文（包源唯一、三层内容、默认交付链、同步红线、授权先问、不删不盖、产物登记推送），改为指向流程权威的引用；工作类型路由节三层内容句同口径收敛。目录 README 登记与契约头要求无双头（AGENTS 原生边界声明），原位保留。
+- **要不要跟**：生成件条文变化，已初始化项目升级后对 `AGENTS.md` 与 `facts/project/CONTEXT.md` 逐件确认，对账器把这两件标"落后"属预期；实例侧三处【待定】收敛随交付链升级落地，本波只改包模板。
