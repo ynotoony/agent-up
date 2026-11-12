@@ -146,14 +146,20 @@
 
 ## 2026-11-12（包源唯一约束波）
 
-- **新增底层规则**：治理层变更唯一源＝包（agent-up/）；目标项目的 AGENTS.md、rules/、facts/ 等治理文件由包初始化/升级同步生成，禁止直接手改；使用本技能的所有项目同样适用。本仓（维护工作区兼消费者）也按同一规则执行。
+- **新增底层规则**：治理层（AGENTS.md、rules/、.zcode/）变更唯一源＝包（agent-up/）；由包初始化/升级同步生成，禁止直接手改；使用本技能的所有项目同样适用。facts/ 记录按 rules/project.md §12.5 写入矩阵由对应写者/工具写。
 - **落点**：SKILL.md §3 核心规则新增第 7 条；core.md.tmpl C1 增补充约束；AGENTS.md.tmpl 最小仓库边界与 project.md.tmpl §3 增固定条款。
 - **要不要跟**：这是包内规则与生成模板变更；消费项目在下次升级时会收到新条款，现有治理文件不需手改。
 
 ## 2026-11-12（交付链固化波）
 
-- **实现范围不含仓**：C1+ 票的 Scope 只列包内 `agent-up/`；仓侧治理、镜像与测试不列入实现范围，也不得为让检查变绿而手改。
+- **实现范围排除治理文件**：C1+ 票的 Scope 排除 `AGENTS.md`、`rules/`、`.zcode/`；测试文件（`dev/tests/`、`tests/`）属本仓自有代码，可随票修改；包文件为变更源。
 - **检查红先查同步**：验证/包检红先核对「包→本机技能→目标仓」同步链，同步后复跑；禁止改仓侧抵消差异。
 - **默认路径必须默认**：包变更默认执行改包 → rsync 本机技能 → 升级目标仓；推送公开仓仅用户明确发令时执行。
 - **需要授权先问**：推送/发布/破坏性操作、语义变化、范围不清或需用户拍板时，先问用户。
 - **落点**：SKILL §3 第 8–11 条；core.md.tmpl C1/C2 补充约束；AGENTS.md.tmpl 路由与最小仓库边界；project.md.tmpl §3；agents-implementation.md.tmpl §3；discipline.md.tmpl §11/§12.1。
+
+## 2026-11-12（仓三层内容边界波）
+
+- **仓的三层内容**：治理文件（`AGENTS.md`、`rules/`、`.zcode/` 等）只从包初始化/升级同步，禁止直改；测试文件（`dev/tests/`、`tests/`）属本仓自有代码，允许开票修改；包文件（`agent-up/`）是变更源与最终发布内容。
+- **记录**：`facts/` 记录按 `rules/project.md` §12.5 写入矩阵由对应写者/工具写，不手工改；包只 seed `facts/` README。
+- **落点**：SKILL §3 第 8/12 条；core.md.tmpl C1；AGENTS.md.tmpl 路由；project.md.tmpl §3.0；agents-implementation.md.tmpl §3；discipline.md.tmpl §12.1。
