@@ -1,6 +1,8 @@
-"""json-validator.py ticket-check 族：ticket-ops 收口/领取/开票门（票 290 拆分；非独立入口）.
+"""json-validator.py ticket-check 族：ticket-ops 收口/领取/开票门＋verify-contract 谓词门（票 290 拆分；非独立入口）.
 
-报文为 ticket-ops.sh 合同输出。
+ticket-ops 三门（close/deps/open-body）报文为 ticket-ops.sh 合同输出；
+verify-contract 两门（record-only/verification，票 318）静默判读：结果经退出码与
+stdout 裁决令牌/字段值承载，合同报文归调用方 verify-contract.sh 输出。
 """
 import sys
 
@@ -105,4 +107,144 @@ def ticket_check_open_body(ticket_path, want_id):
         return 1
 
     sys.stderr.write(f"ticket-ops: OK: 本体校验通过（id={got_id}；理由非空通过）\n")
+    return 0
+
+
+# ============================================================
+# verify-contract.sh 谓词门（票 318：verify-contract 去 jq 化承载）
+# 报文契约归 verify-contract.sh；本组函数静默判读，结果只经退出码与
+# stdout（reason 原文／verification 形态裁决令牌）承载。
+# ============================================================
+
+# verification 对象七字段允许集（与 ticket-record.schema.json verification 条目一致）
+_VERIFY_ALLOWED_KEYS = frozenset(
+    ("name", "description", "check", "expect", "expect_exit", "fail_msg")
+)
+
+
+def ticket_check_record_only(ticket_path):
+    """verify-contract record_only 门：纯记录例外配套判读.
+
+    退出码：0＝record_only 在场且合法（stdout 输出 reason 原文）；1＝record_only
+    在场但不合约束（恰为单键 reason 的对象、reason 非空白字符串、verification
+    为字符串 "N/A"，任一不过即 1）；3＝record_only 不在场（走普通任务校验）；
+    2＝输入不可读、非合法 JSON 或顶层非对象（fail-closed）。
+    """
+    data = _load_json_file(ticket_path, lambda exc: sys.stderr.write(
+        f'verify-contract: FAIL: 无法读取或解析票 JSON: {ticket_path}（{exc}）\n'))
+    if data is None:
+        return 2
+
+    if not isinstance(data, dict):
+        return 2
+
+    if 'record_only' not in data:
+        return 3
+
+    record_only = data['record_only']
+    if not isinstance(record_only, dict) or set(record_only.keys()) != {'reason'}:
+        return 1
+
+    reason = record_only.get('reason')
+    if not isinstance(reason, str) or not reason.strip():
+        return 1
+
+    if data.get('verification') != 'N/A':
+        return 1
+
+    print(reason)
+    return 0
+
+
+def _verification_items_ok(items):
+    """verification 对象数组逐条七字段约束（语义对照原 jq 谓词，票 318）.
+
+    允许集外零未知键；name/check 非空白字符串；expect/expect_exit 恰具其一；
+    expect 非空白字符串；expect_exit 非负整数（int 形态收窄：浮点字面量与
+    指数形态拒收，较原 jq floor 语义只严不松）；description/fail_msg 在场须字符串。
+    """
+    for item in items:
+        if set(item.keys()) - _VERIFY_ALLOWED_KEYS:
+            return False
+
+        for field in ('name', 'check'):
+            value = item.get(field)
+            if not isinstance(value, str) or not value.strip():
+                return False
+
+        has_expect = 'expect' in item
+        has_expect_exit = 'expect_exit' in item
+        if has_expect == has_expect_exit:
+            return False
+
+        if has_expect:
+            value = item['expect']
+            if not isinstance(value, str) or not value.strip():
+                return False
+        else:
+            value = item['expect_exit']
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                return False
+
+        for field in ('description', 'fail_msg'):
+            if field in item and not isinstance(item[field], str):
+                return False
+
+    return True
+
+
+def ticket_check_verification(ticket_path):
+    """verify-contract verification 形态门：stdout 输出裁决令牌，恒 exit 0.
+
+    裁决令牌（形态判定语义对照原 jq 判读链，票 318）：
+      missing｜null｜string-na｜string-legacy｜array-empty｜array-strings-blank｜
+      array-strings-legacy｜array-mixed｜boolean｜number｜object｜
+      objects-ok｜objects-bad（objects-* 含逐条七字段约束判读）。
+    退出码：0＝分析完成（结果见令牌）；2＝输入不可读、非合法 JSON 或顶层非
+    对象（fail-closed）。
+    """
+    data = _load_json_file(ticket_path, lambda exc: sys.stderr.write(
+        f'verify-contract: FAIL: 无法读取或解析票 JSON: {ticket_path}（{exc}）\n'))
+    if data is None:
+        return 2
+
+    if not isinstance(data, dict):
+        return 2
+
+    if 'verification' not in data:
+        print('missing')
+        return 0
+
+    verification = data['verification']
+    if verification is None:
+        print('null')
+        return 0
+
+    if isinstance(verification, str):
+        print('string-na' if verification == 'N/A' else 'string-legacy')
+        return 0
+
+    if isinstance(verification, list):
+        if len(verification) == 0:
+            print('array-empty')
+        elif all(isinstance(item, str) for item in verification):
+            if all(item.strip() for item in verification):
+                print('array-strings-legacy')
+            else:
+                print('array-strings-blank')
+        elif all(isinstance(item, dict) for item in verification):
+            if _verification_items_ok(verification):
+                print('objects-ok')
+            else:
+                print('objects-bad')
+        else:
+            print('array-mixed')
+        return 0
+
+    if isinstance(verification, bool):
+        print('boolean')
+    elif isinstance(verification, (int, float)):
+        print('number')
+    else:
+        print('object')
     return 0

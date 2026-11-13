@@ -13,7 +13,9 @@ Entry points:
   element (check-stale-claims.sh index/ledger consumption); set is the
   record-layer field rewrite serializer (pure function, atomic replace belongs
   to record-store.sh)
-- ticket-check: ticket-ops.sh gates (close/deps/open-body)
+- ticket-check: ticket-ops.sh gates (close/deps/open-body) and
+  verify-contract.sh predicate gates (record-only/verification; result via
+  exit code and stdout verdict token, contract messages owned by the caller)
 - contract: dispatch-contract TICKET_ID extraction (worktree-add.sh)
 - help: print usage to stderr; aliases -h/--help (exit 0)
 
@@ -118,6 +120,8 @@ try:
         ticket_check_close,
         ticket_check_deps,
         ticket_check_open_body,
+        ticket_check_record_only,
+        ticket_check_verification,
     )
 except ImportError as _import_error:
     sys.stderr.write(
@@ -168,6 +172,16 @@ def print_usage():
   ticket-check <close|deps|open-body> [args]
       ticket-ops.sh 收口/领取/开票门（报文为 ticket-ops 合同输出）
       退出码: 0=通过, 1=不过
+
+  ticket-check record-only <ticket.json>
+      verify-contract.sh record_only 配套门（票 318）：stdout 输出 reason 原文
+      退出码: 0=在场且合法, 1=在场不合约束, 3=不在场, 2=输入不可读
+
+  ticket-check verification <ticket.json>
+      verify-contract.sh verification 形态门（票 318）：stdout 输出裁决令牌
+      （missing/null/string-na/string-legacy/array-empty/array-strings-blank/
+      array-strings-legacy/array-mixed/boolean/number/object/objects-ok/objects-bad）
+      退出码: 0=分析完成, 2=输入不可读或非合法 JSON
 
   contract ticket-id <contract-file>
       派发合同 TICKET_ID 提取（JSON 键或 {{TICKET_ID}} 模板节）
@@ -276,7 +290,7 @@ def main():
 
     elif mode == 'ticket-check':
         if len(sys.argv) < 3:
-            print("用法: python3 json-validator.py ticket-check <close|deps|open-body> [args]", file=sys.stderr)
+            print("用法: python3 json-validator.py ticket-check <close|deps|open-body|record-only|verification> [args]", file=sys.stderr)
             sys.exit(2)
         sub = sys.argv[2]
         if sub == 'close' and len(sys.argv) == 5:
@@ -285,6 +299,10 @@ def main():
             sys.exit(ticket_check_deps(sys.argv[3], sys.argv[4], sys.argv[5]))
         elif sub == 'open-body' and len(sys.argv) == 5:
             sys.exit(ticket_check_open_body(sys.argv[3], sys.argv[4]))
+        elif sub == 'record-only' and len(sys.argv) == 4:
+            sys.exit(ticket_check_record_only(sys.argv[3]))
+        elif sub == 'verification' and len(sys.argv) == 4:
+            sys.exit(ticket_check_verification(sys.argv[3]))
         else:
             print(f"ticket-check {sub}: 参数个数不合合同", file=sys.stderr)
             print_usage()

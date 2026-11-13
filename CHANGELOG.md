@@ -8,6 +8,11 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-11-13（JSON 引擎统一波：verify-contract 去 jq 化）
+
+- **verify-contract.sh 零 jq**（本波）：结构化验收谓词执行器全部 JSON 解析与校验改经同目录唯一 JSON 引擎 `json-validator.py` 承载——`ticket-check` 新增 `record-only`（record_only 配套判读：0＝在场且合法、stdout 输出 reason 原文；1＝在场不合约束；3＝不在场；2＝输入不可读）与 `verification`（verification 形态裁决令牌 stdout 输出，objects-* 含逐条七字段约束判读）两谓词门，逐条字段抽取改经 `json get/type/len` 操作；python3 或引擎缺失即 fail-closed 非零退出，不静默降级。CLI 契约零变化：用法文本、退出码 0/1/2、逐条 PASS/FAIL 行格式与报文逐字保持；校验语义只严不松（expect_exit 收窄为非负整数字面量，浮点／指数形态拒收）。至此包脚本层恢复 POSIX＋python3 标准库零外部依赖口径（scripts/README 不再声明任何 jq 依赖）。
+- **要不要跟**：直接调用 verify-contract.sh 的调用方确保脚本同目录 `json-validator.py` 与 `jv_ticket_check.py` 在场即可（该脚本当前未入安装闭包，主链接线随后续票承载）；既有已安装项目不受影响，`json-validator.py` 既有模式与退出码零变化。
+
 ## 2026-11-04（治理运行时与证据链硬化波：安装闭包、用户故事契约、可恢复编排；覆盖 2026-10-28 以来累计 44 张已收口票）
 
 - **运行时依赖只认安装闭包**（本波）：`ticket-ops.sh`／`contract-build.sh`／`ledger-append.sh`／`ticket-run.sh`／`run-record.sh`／`test-checkpoint-recovery.sh` 删除全部 `repo_root/agent-up` 工作树回退，唯一 JSON 引擎与 schema／规则／prompt 数据件只认脚本同目录与邻接 `../references/`；闭包缺失即 fail-closed 零写入，报文指名缺失绝对路径与升级／修补入口（`references/upgrade.md`、`scripts/install.sh`）。本地闭包与包工作树副本内容不同时以本地为准；新增 runtime-closure 套件（13 条定位正负例与零写入指纹）。**升级后 `rules/implementation/references/` 数据闭包必须在场，否则运行入口按设计 fail-closed。**

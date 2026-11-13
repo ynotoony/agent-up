@@ -2,6 +2,8 @@
 # verify-contract.sh - 结构化验收谓词执行器
 # 严格校验对象数组字段后，逐条执行 check 并比对 expect 或 expect_exit。
 # 普通任务禁止空 verification；纯记录任务必须显式 record_only.reason + verification=N/A。
+# JSON 解析唯一引擎＝同目录 json-validator.py（票 318：外部 JSON 解释器依赖移除；
+# 安装闭包同目录定位，python3 或引擎缺失即 fail-closed 非零退出，不静默降级）。
 set -eu
 
 # 用法检查
@@ -18,100 +20,114 @@ if [ ! -f "$ticket_file" ]; then
   exit 1
 fi
 
-# 依赖检查
-if ! command -v jq >/dev/null 2>&1; then
-  echo "错误: 需要 jq（brew install jq 或 apt-get install jq）" >&2
+# 依赖检查（票 318：外部 JSON 解释器依赖移除，唯一 JSON 引擎 json-validator.py
+# 安装闭包定位；与 ticket-ops.sh 同款口径——同目录定位，缺失 fail-closed）
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "错误: 需要 python3（JSON 引擎 json-validator.py 运行依赖）" >&2
+  exit 1
+fi
+_self_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
+engine="${_self_dir}/json-validator.py"
+if [ ! -f "$engine" ]; then
+  echo "错误: json-validator.py 不存在（安装闭包缺失）: ${engine}——运行时依赖只认脚本同目录，缺失即安装不到位" >&2
   exit 1
 fi
 
-# JSON and record-only metadata are checked without jq scalar coercion.
-if ! jq -e 'type == "object"' "$ticket_file" >/dev/null 2>&1; then
+# JSON and record-only metadata are checked without scalar coercion.
+top_type=$(python3 "$engine" json type "$ticket_file" '') || top_type=''
+if [ "$top_type" != object ]; then
   echo '错误: ticket JSON 顶层必须是 object' >&2
   exit 1
 fi
 
-record_only_present=$(jq -r 'has("record_only")' "$ticket_file")
-verification_type=$(jq -r 'if has("verification") then (.verification | type) else "missing" end' "$ticket_file")
-if [ "$record_only_present" = true ]; then
-  if ! jq -e '
-    (.record_only | type == "object") and
-    (.record_only | keys == ["reason"]) and
-    (.record_only.reason | type == "string" and test("\\S")) and
-    (.verification == "N/A")
-  ' "$ticket_file" >/dev/null 2>&1; then
+ro_rc=0
+ro_reason=$(python3 "$engine" ticket-check record-only "$ticket_file") || ro_rc=$?
+case $ro_rc in
+  0)
+    echo "verify-contract: PASS（纯记录例外：${ro_reason}）"
+    exit 0
+    ;;
+  1)
     echo '错误: record_only 必须恰为含非空字符串 reason 的对象，并与 verification: "N/A" 配套' >&2
     exit 1
-  fi
-  record_only_reason=$(jq -r '.record_only.reason' "$ticket_file")
-  echo "verify-contract: PASS（纯记录例外：${record_only_reason}）"
-  exit 0
-fi
+    ;;
+  3)
+    ;;  # 无 record_only：走普通任务校验
+  *)
+    echo '错误: record_only 判读失败（输入不可读或非合法 JSON；fail-closed）' >&2
+    exit 1
+    ;;
+esac
 
-if [ "$verification_type" = missing ] || [ "$verification_type" = null ]; then
-  echo '错误: 普通任务必须提供 verification；纯记录任务须显式 record_only.reason + verification: "N/A"' >&2
+vv_rc=0
+verdict=$(python3 "$engine" ticket-check verification "$ticket_file") || vv_rc=$?
+if [ "$vv_rc" -ne 0 ]; then
+  echo '错误: verification 结构判读失败（输入不可读或非合法 JSON；fail-closed）' >&2
   exit 1
 fi
 
-if [ "$verification_type" = string ]; then
-  if [ "$(jq -r '.verification' "$ticket_file")" = N/A ]; then
+case $verdict in
+  missing|null)
+    echo '错误: 普通任务必须提供 verification；纯记录任务须显式 record_only.reason + verification: "N/A"' >&2
+    exit 1
+    ;;
+  string-na)
     echo '错误: verification: "N/A" 必须同时声明 record_only.reason' >&2
-  else
+    exit 1
+    ;;
+  string-legacy)
     echo '错误: 存量字符串 verification 不是可执行谓词；不得按 shell 命令执行' >&2
-  fi
-  exit 1
-fi
-
-if [ "$verification_type" != array ]; then
-  echo "错误: verification 必须是对象数组（当前类型: $verification_type）" >&2
-  exit 1
-fi
-
-verification_count=$(jq -r '.verification | length' "$ticket_file")
-if [ "$verification_count" -eq 0 ]; then
-  echo '错误: 普通任务禁止空 verification；纯记录请显式 record_only.reason + verification: N/A' >&2
-  exit 1
-fi
-
-array_form=$(jq -r 'if all(.verification[]; type == "string") then "strings" elif all(.verification[]; type == "object") then "objects" else "mixed" end' "$ticket_file")
-if [ "$array_form" = strings ]; then
-  if ! jq -e 'all(.verification[]; type == "string" and test("\\S"))' "$ticket_file" >/dev/null 2>&1; then
+    exit 1
+    ;;
+  array-empty)
+    echo '错误: 普通任务禁止空 verification；纯记录请显式 record_only.reason + verification: N/A' >&2
+    exit 1
+    ;;
+  array-strings-blank)
     echo '错误: legacy verification 字符串数组含非字符串或空白项' >&2
     exit 1
-  fi
-  echo '错误: legacy verification 字符串数组是散文谓词，不可由此执行器运行' >&2
-  exit 1
-fi
-if [ "$array_form" != objects ]; then
-  echo '错误: verification 数组不得混用字符串与对象' >&2
-  exit 1
-fi
+    ;;
+  array-strings-legacy)
+    echo '错误: legacy verification 字符串数组是散文谓词，不可由此执行器运行' >&2
+    exit 1
+    ;;
+  array-mixed)
+    echo '错误: verification 数组不得混用字符串与对象' >&2
+    exit 1
+    ;;
+  boolean|number|object)
+    echo "错误: verification 必须是对象数组（当前类型: ${verdict}）" >&2
+    exit 1
+    ;;
+  objects-ok)
+    ;;
+  objects-bad)
+    echo '错误: verification 对象含未知字段、缺失/错误类型字段，或 expect 与 expect_exit 不合约束' >&2
+    exit 1
+    ;;
+  *)
+    echo '错误: verification 结构判读失败（引擎裁决不可识别；fail-closed）' >&2
+    exit 1
+    ;;
+esac
 
-if ! jq -e '
-  all(.verification[];
-    (type == "object") and
-    ((keys - ["name", "description", "check", "expect", "expect_exit", "fail_msg"]) | length == 0) and
-    (.name | type == "string" and test("\\S")) and
-    (.check | type == "string" and test("\\S")) and
-    ((has("expect") and (has("expect_exit") | not)) or (has("expect_exit") and (has("expect") | not))) and
-    (if has("expect") then (.expect | type == "string" and test("\\S")) else true end) and
-    (if has("expect_exit") then (.expect_exit | type == "number" and floor == . and . >= 0) else true end) and
-    (if has("description") then (.description | type == "string") else true end) and
-    (if has("fail_msg") then (.fail_msg | type == "string") else true end)
-  )
-' "$ticket_file" >/dev/null 2>&1; then
-  echo '错误: verification 对象含未知字段、缺失/错误类型字段，或 expect 与 expect_exit 不合约束' >&2
-  exit 1
-fi
+verification_count=$(python3 "$engine" json len "$ticket_file" verification)
 
 # 逐条执行验证
 all_pass=true
 i=0
 while [ $i -lt "$verification_count" ]; do
-  name=$(jq -r ".verification[$i].name" "$ticket_file")
-  check=$(jq -r ".verification[$i].check" "$ticket_file")
-  has_expect_exit=$(jq -r ".verification[$i] | has(\"expect_exit\")" "$ticket_file")
-  expect=$(jq -r ".verification[$i] | if has(\"expect\") then .expect else \"\" end" "$ticket_file")
-  expect_exit=$(jq -r ".verification[$i] | if has(\"expect_exit\") then .expect_exit else \"\" end" "$ticket_file")
+  name=$(python3 "$engine" json get "$ticket_file" "verification.$i.name")
+  check=$(python3 "$engine" json get "$ticket_file" "verification.$i.check")
+  hee_rc=0
+  python3 "$engine" json type "$ticket_file" "verification.$i.expect_exit" >/dev/null 2>&1 || hee_rc=$?
+  if [ "$hee_rc" -eq 0 ]; then
+    has_expect_exit=true
+  else
+    has_expect_exit=false
+  fi
+  expect=$(python3 "$engine" json get "$ticket_file" "verification.$i.expect" '')
+  expect_exit=$(python3 "$engine" json get "$ticket_file" "verification.$i.expect_exit" '')
 
   echo "验证 $((i + 1))/$verification_count: $name"
 
@@ -126,12 +142,12 @@ while [ $i -lt "$verification_count" ]; do
     if [ "$actual_exit" -eq "$expect_exit" ]; then
       echo "  PASS"
     else
-      echo "  FAIL（期望退出码 $expect_exit，实际 $actual_exit）"
+      echo "  FAIL（期望退出码 ${expect_exit}，实际 ${actual_exit}）"
       all_pass=false
     fi
   # 比对 expect（输出内容）
   elif [ -n "$expect" ]; then
-    # 去除引号（jq 输出带引号的字符串需要 strip）
+    # 去除引号（引擎输出的字符串已原样，保留 strip 兼容带引号字面量）
     expect_clean=$(echo "$expect" | sed 's/^"\(.*\)"$/\1/')
     # 规范化空白（精确匹配策略）：移除所有空白符（包括换行），适配 JSON 格式输出
     actual_normalized=$(echo "$actual_output" | tr -d ' \t\n\r')
