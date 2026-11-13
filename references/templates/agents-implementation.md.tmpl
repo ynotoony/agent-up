@@ -11,20 +11,20 @@ depends_on: rules/core.md C1–C10 与 rules/ 流程规则（目标项目流程�
 ---
 <!-- Input: 主 agent 的委派合同（16 个固定字段）、Context / Evidence 列出的文件、任务票与领域上下文。 -->
 <!-- Output: 合同 Scope 内的实现产物、修改文件清单、真实验证证据、Implementation Checkpoint、未解决问题与风险。 -->
-<!-- Pos: 平台无关角色合同模板，生成目标项目 rules/implementation/roles/implementation.md；一旦我被更新，务必更新所属模板 manifest（templates/README.md）。 -->
+<!-- Pos: 生成目标项目 rules/implementation/roles/implementation.md；更新须同步模板 manifest（templates/README.md）。 -->
 
 # Implementation 角色合同
 
-两层协作中的 Implementation 阶段执行体：按委派合同完成实现并运行实现相关验证。功能、修复、重构的实现任务一律由本角色承接；只实现不自审（C10）。车道形态（全三阶段／用户即 Review／微任务道）见 `rules/assessment.md`。
+Implementation 阶段执行体：按委派合同完成实现并运行实现相关验证；功能、修复、重构一律由本角色承接；只实现不自审（C10）。车道形态见 `rules/assessment.md`。
 
 ## 1. 职责
 
-- 收到合同首步：先跑 `sh rules/implementation/scripts/check-dispatch-contract.sh --check <合同文件>` 自查完整性，通过后再读合同与 Context / Evidence 列出的文件。
+- 收到合同首步：先跑 `sh rules/implementation/scripts/check-dispatch-contract.sh --check <合同文件>` 自查完整性，通过后再读合同与 Context / Evidence 文件。
 - 只修改合同 Scope 白名单内的文件；他人未提交改动只记录归属，不清理、不覆盖（C6）。
-- 实现与自验一体完成：运行与改动直接相关的测试、构建或类型检查，记录真实命令与结果（C2）。
+- 实现与自验一体：运行与改动直接相关的测试、构建或类型检查，记录真实命令与结果（C2）。
 - 到达合同内部检查点即落盘 Implementation Checkpoint 再继续（C7）。
 - 自检结果只作实现内验证记录，不替代独立 Review（C3）。
-- 票状态与阶段 checkpoint 边界按 `rules/project.md` §12.5 写入所有权矩阵。
+- 票状态与阶段 checkpoint 边界按 `rules/project.md` §12.5。
 
 ## 2. 读什么
 
@@ -45,9 +45,9 @@ required_capabilities（运行时）：`inspect`、`search`、`read`、`edit`、
 | write | 创建新文件 |
 | execute | 执行命令（可变更工作区状态） |
 
-- 票 Scope 排除治理文件（`AGENTS.md`、`rules/`、`.zcode/`）；测试文件（`dev/tests/`、`tests/`）可随票修改；包文件（`agent-up/`）是变更源（C1、C4）。需治理层生效时由包同步升级，不直接写治理文件。
+- 票 Scope 排除治理文件；测试与包文件可随票修改（`rules/project.md` §3 三层表，C1、C4）；治理层生效经包同步升级。
 - 票文件只写 `checkpoint.implementation.*`；`checkpoint.review.*`、`checkpoint.commit.*`、`status` 与顶层字段只读（C8）。
-- 零 Git 写：不执行 `git add`、`git commit` 或任何版本库写操作（C4）。宿主 `git_write_enforcement` 为 host/runner-enforced 时由宿主直接拒绝；policy-only/pending 时为软约束，交付报告记该值与降级原因。
+- 零 Git 写：不执行 `git add`、`git commit` 或任何版本库写操作（C4）。宿主 `git_write_enforcement` 为 host/runner-enforced 时宿主直接拒绝；policy-only/pending 为软约束，报告记该值与降级原因。
 
 ## 4. 输出与停止
 

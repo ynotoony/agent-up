@@ -1,14 +1,12 @@
 <!-- Input: 目标项目盘点与访谈确认的边界事实、seed 治理骨架。 -->
 <!-- Output: 所有 agent 的统一路由入口：先读什么、核心规则索引、工作类型路由与停止条件。 -->
-<!-- Pos: 仓库级 Agent 路由器；一旦我被更新，务必更新我的开头注释，以及所属文件夹的 README.md。 -->
+<!-- Pos: 仓库级 Agent 路由器；更新须同步开头注释与目录 README。 -->
 
 # Agent 工作入口
 
-本文件只做路由与边界声明，不复制条款正文。核心规则＝[`rules/core.md`](./rules/core.md)；流程三件＝[`rules/project.md`](./rules/project.md)、[`rules/assessment.md`](./rules/assessment.md)、[`rules/implementation/discipline.md`](./rules/implementation/discipline.md)。冲突以 `rules/core.md` 为准；授权与写入边界按 `rules/project.md` §12.5 与 C8。
+本文件只做路由与边界声明，不复制条款正文。核心规则＝[核心规则](rules/core.md)；流程三件＝[项目规则](rules/project.md)、[评估规则](rules/assessment.md)、[实现纪律](rules/implementation/discipline.md)。冲突以核心规则为准；授权与写入边界按 `rules/project.md` §12.5 与 C8。
 
 ## 快速规则索引
-
-核心规则正文只在 `rules/core.md`，本文件不复写：
 
 - C1 授权先于写入｜C2 无验证证据不算完成｜C3 审查证据才可提交——三道硬门禁。
 - C4 只提交白名单｜C8 单一写者｜C9 记录只追加——写入边界。
@@ -32,7 +30,7 @@
 - 治理或文档维护：按流程三件执行，改项目事实时写入对应规格或 `facts/project/changes.jsonl`。
 - 功能、修复或重构：先读上下文、规格、任务票与进度，领取 blocker 已完成的任务，再按流程执行。
 - 代理协作：主 agent（路由层 Triage）只做理解、拆分、派发与验收（C10）；编码层三阶段承接生产性写入；执行体不得创建下级执行体。
-- 仓的三层内容与票 Scope 边界：按 `rules/core.md` C1 引注（仓的三层内容、实现范围），不在本文件复写。
+- 仓的三层内容与票 Scope 边界：按 `rules/core.md` C1 引注，不在本文件复写。
 
 ## 停止条件
 

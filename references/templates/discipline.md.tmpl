@@ -1,28 +1,27 @@
-<!-- Input: 目标项目实现纪律事实、三阶段执行体定义文件路径与共享验证 harness 现状。 -->
-<!-- Output: 两层协作与阶段门禁、委派合同固定字段、验证命令要求、依赖按 worktree 隔离、冲突与恢复处置指针（条款引用 rules/core.md C1–C10）。 -->
-<!-- Pos: 实现纪律（rules/implementation/discipline.md，流程权威拆三之一）；一旦我被更新，务必更新我的开头注释，以及所属文件夹的 README.md。 -->
+<!-- Input: 实现纪律事实、执行体定义路径与共享 harness 现状。 -->
+<!-- Output: 两层协作与阶段门禁、委派合同固定字段、验证要求、worktree 隔离、冲突与恢复处置（条款引 core C1–C10）。 -->
+<!-- Pos: 实现纪律（rules/implementation/discipline.md，流程权威拆三之一）；更新须同步开头注释与目录 README。 -->
 
 # 实现纪律
 
-本文与 `rules/assessment.md`、`rules/project.md` 构成流程权威（拆三，节号共享，跨件按编号定位）；`AGENTS.md` 只路由；条款正文唯一在 `rules/core.md`（C1–C10）；本文承载执行形态与字段。
+本文与 `rules/assessment.md`、`rules/project.md` 构成流程权威（拆三，节号共享）；条款正文唯一在 `rules/core.md`（C1–C10）。
 
 ## 1. 快速摘要
 
-- 三道门禁＝C1 授权先于写入、C2 无验证证据不算完成、C3 审查证据才可提交（C1+ 独立 Review pass、C0 用户裁决、微任务机械门禁）。
-- 两层协作：路由层（主 agent）不直接编辑内容，只调用登记原子命令，写效果归阶段合同及其 owner；编码层执行体判断怎么实现；执行体不得创建下级执行体（C10）。
-- 验证记录命令、环境、结果与日期；未跑写 `N/A + reason`（C2）。
+- 三道门禁＝C1 授权先于写入、C2 无验证证据不算完成、C3 审查证据才可提交。
+- 两层协作与三阶段流程见 §6（C10：路由层不编辑内容，执行体不建下级）。
 - 车道准入与拆票见 `rules/assessment.md`；读取阶梯、产物生命周期与会话恢复见 `rules/project.md`。
 
 ## 6. 代理协作（两层模型与三阶段流程）
 
-两层协作保持主对话干净：主对话只进路由文件、阶段报告与结论；实现细节与全量 diff 留在执行体上下文。
+两层协作：主对话只进路由文件、阶段报告与结论；实现细节与全量 diff 留在执行体。
 
-- 路由层（主 agent）：工作分类、复杂度分级与拆票、委派派发与阶段验收；实现细节不进路由层判断。
+- 路由层（主 agent）：工作分类、复杂度分级与拆票、委派派发与阶段验收。
 - 编码层（三阶段执行体）：Implementation 按合同实现并自验；Review 对照合同与 diff 独立复核；Commit 只按白名单收口。
 
-三阶段执行体文件：`rules/implementation/roles/implementation.md`、`review.md`、`commit.md`；“路由层 Triage 合同与三件阶段合同同目录并列，Triage 属路由层、不计入编码层三阶段”。更新本节须同步四者；冲突以更严格者为准。宿主无独立 subagent 时按 C3 降级取得独立 Review 并记录。
+三阶段执行体文件：`rules/implementation/roles/implementation.md`、`review.md`、`commit.md`；“路由层 Triage 合同与三件阶段合同同目录并列，Triage 属路由层、不计入编码层三阶段”。更新本节须同步四者；冲突以更严格者为准。宿主无独立 subagent 时按 C3 降级并记录。
 
-生产性工作串行：Implementation（含内部检查点）→ 完整交付 → Review →（pass 后）Commit。Review 失败重派修复，修复交付完整后再派独立 Review；共享文件与关键路径只能有一个 owner（C8）。
+生产性工作串行：Implementation（含内部检查点）→完整交付→Review→（pass 后）Commit。Review 失败重派修复，交付完整后再派独立 Review；共享文件与关键路径只有一个 owner（C8）。
 
 ### 委派合同固定字段
 
@@ -47,21 +46,19 @@ Estimated Time:
 Actual Time:
 ```
 
-`Goal` 用可观察结果；`Scope` 以树结构列允许修改的路径（首行仓库绝对根，其下 `├──`/`└──` 列相对路径，目录以 `/` 结尾）；`Context / Evidence` 列必读文件；`Output Contract` 规定报告格式。`Budget / Checkpoints` 未写明默认每段 80 次工具调用，超预算先落盘 Checkpoint（C7）。`Estimated Time` 四档 `≤0.5h / 0.5-2h / 半天 / 多天`，C0 票记 `N/A`；`Actual Time` 收口填净工作时长。
+`Goal` 用可观察结果；`Scope` 以树结构列允许修改的路径（首行仓库绝对根，其下 `├──`/`└──` 列相对路径，目录以 `/` 结尾）；`Context / Evidence` 列必读文件；`Output Contract` 规定报告格式。`Budget / Checkpoints` 未写明默认每段 80 次工具调用，超预算先落盘 Checkpoint（C7）。`Estimated Time` 四档 `≤0.5h/0.5-2h/半天/多天`，C0 票记 `N/A`；`Actual Time` 收口填净工作时长。
 
-派发配套：改动面清单随 `Scope` 逐条列出，验收谓词随 `Verification` 逐条对应（条数相等，不等即合同不完整）；澄清答案补进合同原文而非留在聊天；派发前核对改动牵连面并写进 `Out of Scope`。
+派发配套：改动面随 `Scope` 逐条列出，验收谓词随 `Verification` 逐条对应（条数相等，不等即合同不完整）；澄清答案补进合同原文；派发前核对改动牵连面写入 `Out of Scope`。
 
 ### 检查点纪律
 
-检查点必须是可验证状态（如「状态转换测试通过」），不写「xx 开发中」。到达检查点即运行最近的相关测试并报告真实结果，再继续剩余范围；未完整交付不得派发 Review 或 Commit（C7）。
+检查点必须是可验证状态，不写「xx 开发中」；到达即运行相关测试并报告真实结果再继续；未完整交付不得派发 Review 或 Commit（C7）。
 
 ## 11. 验证与记录
 
-验证按风险递增：模块行为 → 外部契约 → 构建 → 端到端 → 界面 → 权限 → 数据核对 → 运行验证。必须记录命令、环境、结果与日期；未运行写「未运行（`N/A + reason`）」；涉运行行为的交付至少含一条体系外真值断言（真触发/远端到位/历史在/身份比对按面选型，冒烟级最低线）（C2）。
+验证按风险递增：模块行为→外部契约→构建→端到端→界面→权限→数据核对→运行验证。记录命令、环境、结果与日期；未运行写 `N/A + reason`；涉运行行为的交付至少含一条体系外真值断言（真触发/远端到位/历史在/身份比对按面选型，冒烟级最低线）（C2）。
 
-可重复执行的验证沉淀为共享脚本，放 `rules/implementation/scripts/`（三分法布局为 `private/scripts/`），在目录 README 登记用途与用法；写前先找已有，没有才新增并当场登记；一次性脚本在 Checkpoint 标注「待沉淀」。验证清单默认全量；仅当全部改动 ∈ `rules/project.md` 登记的安全集时可换短清单（fail-closed），合并回 main 执行一次全量兜底。
-
-验证红时先核对「包→本机技能→目标仓」同步链；未同步先同步再复跑，禁止直接改仓侧抵消差异（C1 补充约束、C2）。
+可重复执行的验证沉淀为共享脚本，放 `rules/implementation/scripts/`，在目录 README 登记用途与用法；写前先找已有，没有才新增并当场登记；一次性脚本在 Checkpoint 标注「待沉淀」。验证清单默认全量；全部改动 ∈ `rules/project.md` 安全集时可换短清单（fail-closed），合并回 main 一次全量兜底。
 
 ## 12. 冲突、中断与恢复
 
@@ -69,25 +66,25 @@ Actual Time:
 - 阶段中断：保留改动，状态写回 checkpoint 后交回派发方（C7）。
 - Review 中断不得沿用作 pass，须按最新状态重审（C3）。
 - Commit 中断先核查 HEAD、暂存与证据再决定重试（C4）。
-- 恢复一律从落盘事实出发并重跑最后一条验证，禁止凭记忆续跑（C7）。
+- 恢复从落盘事实出发并重跑最后一条验证，不凭记忆续跑（C7）。
 
 ## 12.1 写入边界
 
-票状态、任务合同与阶段 checkpoint 的 authority／writer 按 `rules/project.md` §12.5 写入所有权矩阵；冲突按 C5 停写。
+票状态、任务合同与阶段 checkpoint 的 authority／writer 按 `rules/project.md` §12.5；冲突按 C5 停写。
 
-C1+ 实现/审查/提交的写入面：治理文件（`AGENTS.md`、`rules/`、`.zcode/`）禁止直改，只能从包同步；测试文件（`dev/tests/`、`tests/`）属本仓自有代码，可随票修改；包文件（`agent-up/`）是变更源（C1 补充约束）。
+C1+ 实现/审查/提交写入面按 `rules/project.md` §3 三层表（C1）。
 
 ## 12.2 记录写入
 
-账本行型合同以本项目 `rules/implementation/scripts/ledger-append.sh` 的行族校验为生效面（未启用票务脚本时以本节键序为准）；变更账本五键序 `date,kind,scope,decision,evidence_ref`；微账本七键序 `date,lane,whitelist,gates,verify,commit,actual`。完整 schema 与键值域见 Agent Up 公开包。追加语义按 C9（只追加、不截断不改写），写入方按 C8（单写）。
+账本行型合同以 `rules/implementation/scripts/ledger-append.sh` 行族校验为生效面（未启用票务脚本时以本节键序为准）；变更账本五键序 `date,kind,scope,decision,evidence_ref`；微账本七键序 `date,lane,whitelist,gates,verify,commit,actual`。schema 与键值域见 Agent Up 公开包。追加与写入方按 C9、C8。
 
 ## 9. 依赖按 worktree 隔离
 
-每个 worktree 用自己的真实依赖目录：依赖装进该 worktree 的 `node_modules`，不软链、不共享——符号链接混同「只读复用」与「安装先删后建」，任一安装即清空他人依赖；依赖准备入口发现 `node_modules` 为符号链接即拒绝并指名绝对路径，移除后在该 worktree 独立安装。
+每个 worktree 用自己的真实依赖目录（不软链、不共享）：依赖装进该 worktree 的 `node_modules`；准备入口发现其为符号链接即拒绝并指名绝对路径，移除后独立安装。
 
-准备依赖运行 `rules/implementation/scripts/worktree-deps.sh <worktree-root>`：安装前逐项断言目标根与各 workspace 的 `package.json` 在位，缺失即停并指名路径（fail-closed，零安装）；目标根无 `package.json` 视为非 npm 仓库，skip 并以 0 退出，不制造假失败；断言全过后才安装，装后断言 `node_modules` 为真实目录。克隆加速默认关闭，仅在安装成本确需压缩时以 `--clone-accel --clone-from <dir>` 开启（不支持 clonefile 即回退复制）。
+准备依赖运行 `rules/implementation/scripts/worktree-deps.sh <worktree-root>`：安装前逐项断言目标根与各 workspace 的 `package.json` 在位，缺失即停指名路径（fail-closed 零安装）；目标根无 `package.json` 视为非 npm 仓库，skip 以 0 退出；断言全过后安装，装后断言 `node_modules` 为真实目录。克隆加速默认关闭，仅安装成本确需时以 `--clone-accel --clone-from <dir>` 开启（不支持 clonefile 即回退复制）。
 
-创建 worktree 与准备依赖是两步：创建命令只建 worktree 并在完成行提示准备入口，不自动安装；该入口随 Agent Up 包提供，消费项目是否落位以安装政策为准，未落位时按完成行提示在站内准备依赖。
+创建与准备是两步：创建命令只建 worktree 并提示准备入口，不自动安装；落位以安装政策为准，未落位按完成行提示在站内准备。
 
 ## 13. Git 提交
 

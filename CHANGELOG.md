@@ -8,6 +8,11 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-11-13（治理预算文本收敛波 316：安装面模板压文本回归预算闸门）
+
+- **治理模板纯文本压缩**（本波）：`AGENTS.md.tmpl`／`core.md.tmpl`／`discipline.md.tmpl`／`project.md.tmpl`／`agents-implementation.md.tmpl` 五件删冗余措辞、合并跨件重复句、去示例性散文——九件安装件逐件字数与四阶段读取集全部回到预算内（governance-size 套件 22 断言全绿）；预算数字与断言面零改动，规则块 ID 集、G1–G5 标注、章节结构、契约头零变化（升级对账口径全等）。
+- **要不要跟**：不需要。本波零行为变化、零结构漂移，已装项目升级对账不会报差距；仅维护同款字数预算闸门的仓在同步模板后受益。
+
 ## 2026-11-13（JSON 引擎统一波：verify-contract 去 jq 化）
 
 - **verify-contract.sh 零 jq**（本波）：结构化验收谓词执行器全部 JSON 解析与校验改经同目录唯一 JSON 引擎 `json-validator.py` 承载——`ticket-check` 新增 `record-only`（record_only 配套判读：0＝在场且合法、stdout 输出 reason 原文；1＝在场不合约束；3＝不在场；2＝输入不可读）与 `verification`（verification 形态裁决令牌 stdout 输出，objects-* 含逐条七字段约束判读）两谓词门，逐条字段抽取改经 `json get/type/len` 操作；python3 或引擎缺失即 fail-closed 非零退出，不静默降级。CLI 契约零变化：用法文本、退出码 0/1/2、逐条 PASS/FAIL 行格式与报文逐字保持；校验语义只严不松（expect_exit 收窄为非负整数字面量，浮点／指数形态拒收）。至此包脚本层恢复 POSIX＋python3 标准库零外部依赖口径（scripts/README 不再声明任何 jq 依赖）。
