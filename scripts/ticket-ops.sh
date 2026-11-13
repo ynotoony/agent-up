@@ -30,17 +30,21 @@
 #         actual_time 收口硬拦（票 100：票 JSON 本体 actual_time 须已填且非空，缺项即
 #         exit 1 指名票 id 与缺项；非 done 翻转不要求，request 不校验）＋ done 证据门
 #         （票 237：调同目录 ticket-audit.sh --operation merge，只认 conformant；非
-#         conformant/unknown 即 exit 1 报 decision-required 并零写入）＋账本追加行；
+#         conformant/unknown 即 exit 1 报 decision-required 并零写入）＋ done 谓词复跑门
+#         （票 319：票面 verification 为对象数组时机械复跑同目录 verify-contract.sh，
+#         全部 PASS 才放行；失败 exit 1 报 decision-required 并零写入；字符串/散文存量
+#         形态跳过复跑并输出可见跳过登记行，不把存量票卡死在收口门）＋账本追加行；
 #         close＝done 收口入口（票 237，--id/--ledger-line 必选，status 固定 done）：
-#         与 flip 至 done 同一条写入链与同一证据判定（actual_time＋审计双证），不留
-#         自报旁路；
+#         与 flip 至 done 同一条写入链与同一证据判定（actual_time＋审计双证＋谓词复跑
+#         三证），不留自报旁路；
 #         ledger＝无票账本行入口（票 100：不依赖 facts/requirements/tickets/index.json
 #         条目 id，账本行形状校验先于写入，仅账本落行，不触索引/README/投影）；
 #         flip-index＝索引单写代理（票 228：快道收尾 lane-commit 的索引条目翻转经此
 #         承载——--id/--status/--updated-at 三项必选，锚点整行替换仅改 status/updated_at
 #         两值＋投影再生＋--check 收尾；不触账本/票本体，不落账本行（README 票表生成块与
 #         现役投影经生成器派生，票 277）；票 237
-#         起目标 task 票 done 同口径要求 actual_time＋审计 conformant 双证）。
+#         起目标 task 票 done 同口径要求 actual_time＋审计 conformant 双证；票 319 起
+#         done 收口门三入口同过谓词复跑门（对象数组机械复跑 verify-contract）。
 #         open/take/flip/close/flip-index 收尾调 rules/implementation/scripts/generate-progress.sh 再生 facts/requirements/tickets/progress-current.md
 #         现役状态投影并 --check 核对（再生调用全仓仅本件承载；ledger 无索引面改动，
 #         不做投影再生）；close 与 flip/flip-index 至 done 另接目录 README 收口门禁：
@@ -192,6 +196,11 @@ usage() {
                  request 票不校验。done 另过证据门（票 237）：调同目录 ticket-audit.sh
                  --operation merge，只认 conformant；未提交、提交后改动、diff 失配、
                  unknown 一律 exit 1 报 decision-required 并零写入（不采信自报 PASS）。
+                 done 另过谓词复跑门（票 319，双证之后）：票面 verification 为对象数组
+                 时机械复跑同目录 verify-contract.sh，全部 PASS 才放行；失败 exit 1 报
+                 decision-required 并零写入（逐条 FAIL 明细随输出）；字符串/散文存量
+                 形态与无 verification 字段的票跳过复跑并输出可见跳过登记行（不静默）；
+                 其余形态（schema oneOf 零命中）fail-closed 拒收。
                   take/flip 语义: 索引 id 锚点整行替换（仅改 status/updated_at 两值）→
                   账本追加行 → 投影再生＋--check＋README 票表生成块 --check-readme（票 277：
                   README 不再手工替换状态 token，由生成器派生）；仅 flip 至 done 另在取锁
@@ -201,7 +210,8 @@ usage() {
                   即停止（fail-closed，写入前预检）。
   close          done 收口入口（票 237）：--id --ledger-line 两项必选，status 固定 done
                  （不得携带 --status）；写入链与证据判定与 flip 至 done 完全一致
-                 （actual_time + ticket-audit --operation merge conformant 双证），只多
+                 （actual_time + ticket-audit --operation merge conformant 双证＋谓词
+                 复跑门三证），只多
                  一个入口别名，不留自报旁路；收尾另含目录 README 两检（同 flip 至 done
                  口径：结构 --check ＋生成块 --freshness，取锁前预检、失败即 exit 1 且
                  本次零写入）；request 票沿用
@@ -215,7 +225,8 @@ usage() {
                  YYYY-MM-DDTHH:MM[:SS]）；索引 id 锚点整行替换（仅改 status/updated_at
                   两值）→ 投影再生＋--check＋README 票表生成块 --check-readme（票 277：
                   状态列由索引派生，本件不手写）；不触账本/票本体，不得携带 --ledger-line。目标
-                 task 票 done 同过 actual_time＋证据门双证（票 237）；收尾另经目录
+                 task 票 done 同过 actual_time＋证据门双证＋谓词复跑门三证（票 237/319）；
+                 收尾另经目录
                  README 结构 --check／生成块 --freshness 两检（取锁前预检，同 close
                  口径；票 266）；request
                  票沿用两项豁免（kind=request 不要求审查证据）。
@@ -476,6 +487,26 @@ else
     fi
   done
 fi
+# 谓词执行器定位（票 319：done 收口门机械复跑；同目录优先，PATH 回退——与 ticket-audit
+# 同款定位口径，落位不要求可执行位，恒经 sh 调用）
+verify_cmd=''
+if [ -f "${script_dir}/verify-contract.sh" ] && [ -r "${script_dir}/verify-contract.sh" ]; then
+  verify_cmd="${script_dir}/verify-contract.sh"
+else
+  _vrest=${PATH:-}
+  while [ -n "${_vrest}" ]; do
+    _vdir=${_vrest%%:*}
+    case ${_vrest} in
+      *:*) _vrest=${_vrest#*:} ;;
+      *) _vrest='' ;;
+    esac
+    [ -n "${_vdir}" ] || continue
+    if [ -f "${_vdir}/verify-contract.sh" ] && [ -r "${_vdir}/verify-contract.sh" ]; then
+      verify_cmd="${_vdir}/verify-contract.sh"
+      break
+    fi
+  done
+fi
 # 票 79：open 本体落盘位与 schema 权威（rules/project.md §5.2 开票形态注记）。
 # 票 269：schema 权威只认安装闭包（本脚本邻接 references/schemas/…），不读包工作树
 # 副本；缺失由 open 预检 fail-closed 指名缺失绝对路径与升级/修补入口。
@@ -592,6 +623,59 @@ PY
 # ---- 门禁函数库（ticket-gates.sh 同进程 source：actual_time 收口、done 证据门、
 #      blocked_by 领取完整性门三套；函数体与调用点逐字保持抽取前形态，锁窗口不变） ----
 
+# ---- done 收口谓词复跑门（票 319：第三证；函数落本件本体——单缝接线锚定 ticket-ops.sh
+#      承载接线引用，不落 ticket-gates.sh 门禁函数库，既有三套门禁抽取基线不动） ----
+
+verify_contract_gate() {
+  # $1=入口名（close|flip|flip-index）：票 237 双证（actual_time＋audit_gate）通过后、
+  # 任何写入之前执行——票面 verification 为对象数组的票机械复跑同目录 verify-contract.sh，
+  # 全部 PASS 才放行 done；任一 FAIL 即 fail-closed 拒收（decision-required 口径，零写入，
+  # 逐条 PASS/FAIL 明细已由执行器输出）。判型以 schema oneOf 三形态为准，形态裁决由唯一
+  # JSON 引擎承载（ticket-check verification，票 318）：
+  #   objects-*（对象数组形态，含 items 不合规的 objects-bad——交执行器自判 fail-closed）
+  #     → 机械复跑；string-na/string-legacy/array-strings-legacy（字符串与散文存量形态）
+  #     → 跳过复跑，输出可见跳过登记行（不静默、不卡死存量票）；missing（schema 不强制
+  #     verification 在场）→ 跳过复跑并如实登记；其余裁决（null/空数组/空白串数组/混合
+  #     数组/标量/对象——schema oneOf 零命中形态）→ fail-closed 拒收，不自造判型规则。
+  # 信任边界（票 213 判例口径）：谓词来自已过审计的票面（审查证据 diff 绑定票本体），
+  # 复跑经 sh 执行、与既有门禁同权限面不放大（不提权、不改暂存、cwd 沿用调用方仓库根），
+  # 执行窗口在既有记录锁内且本门只读票数据（写面仍归既有写入链）。
+  _vc_entry=$1
+  command -v python3 >/dev/null 2>&1 || \
+    die1 "python3 不可用——${_vc_entry} 至 done 谓词复跑门无法判型（fail-closed；票 319 起为 done 收口校验依赖）"
+  [ -r "${ticket_file}" ] || \
+    die1 "票 ${id} 谓词复跑门：票本体不可读: ${ticket_file}（复跑门须读本票 verification 形态——口径同 actual_time 收口硬拦；零写入）"
+  [ -f "${_engine}" ] || \
+    die1 "json-validator.py 不存在（安装闭包缺失）: ${_engine}——${_closure_hint}"
+  _vc_rc=0
+  _vc_verdict=$(python3 "${_engine}" ticket-check verification "${ticket_file}") || _vc_rc=$?
+  if [ "${_vc_rc}" -ne 0 ]; then
+    die1 "decision-required: ${_vc_entry} 至 done 谓词复跑门无法判读票 ${id} 的 verification 形态（引擎 exit ${_vc_rc}；票本体不可读或非合法 JSON）——零写入"
+  fi
+  case ${_vc_verdict} in
+    objects-ok|objects-bad)
+      [ -n "${verify_cmd}" ] || \
+        die1 "谓词执行器 verify-contract.sh 不可用（同目录与 PATH 均未找到）——${_vc_entry} 至 done 预检停止：对象数组谓词须机械复跑（票 319），将 verify-contract.sh 落位后重跑；未产生任何写入"
+      printf 'ticket-ops: 谓词复跑门: %s 票 %s verification 为对象数组——机械复跑 verify-contract（逐条明细见下方执行器输出）\n' "${_vc_entry}" "${id}"
+      _vc_run_rc=0
+      sh "${verify_cmd}" "${ticket_file}" || _vc_run_rc=$?
+      if [ "${_vc_run_rc}" -ne 0 ]; then
+        die1 "decision-required: ${_vc_entry} 至 done 被谓词复跑门拒收——票 ${id} 票面 verification 机械复跑未全 PASS（verify-contract exit ${_vc_run_rc}，逐条 FAIL 明细见上方执行器输出）；未产生任何写入，修复票面谓词或补齐对应证据后重跑同一命令"
+      fi
+      printf 'ticket-ops: 谓词复跑门: %s 放行（verify-contract 全部 PASS）\n' "${_vc_entry}"
+      ;;
+    string-na|string-legacy|array-strings-legacy)
+      printf 'ticket-ops: 谓词复跑门: %s 票 %s verification 为字符串/散文存量形态（%s）——跳过机械复跑（存量票不卡收口门；跳过事实如实登记，不静默）\n' "${_vc_entry}" "${id}" "${_vc_verdict}"
+      ;;
+    missing)
+      printf 'ticket-ops: 谓词复跑门: %s 票 %s 无 verification 字段（schema 不强制在场）——无对象数组谓词可复跑，跳过（如实登记）\n' "${_vc_entry}" "${id}"
+      ;;
+    *)
+      die1 "decision-required: ${_vc_entry} 至 done 谓词复跑门拒收——票 ${id} verification 形态裁决 ${_vc_verdict} 非 schema oneOf 合法形态（null/空数组/空白串数组/混合数组/标量/对象零命中），判型按 schema 为准不自造规则；未产生任何写入"
+      ;;
+  esac
+  return 0
+}
 
 # ---- 索引与 README 锚点预检（只扫描不写入；任何不合规在写入前停止） ----
 
@@ -833,17 +917,20 @@ else
   fi
   # 票 237：close/flip/flip-index 三入口至 task 票 done 同一双证门——actual_time 先于
   # 证据门（既有票 100 报文不变），证据门只认 ticket-audit --operation merge conformant。
+  # 票 319：双证之后、任何写入之前追加谓词复跑门（三证制；门序不重排，只追加在双证后）。
   case ${cmd} in
     flip|close)
       if [ "${status}" = 'done' ]; then
         actual_time_check || die1 "actual_time 收口校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（票 100 fail-closed）"
         audit_gate "${cmd}"
+        verify_contract_gate "${cmd}"
       fi
       ;;
     flip-index)
       if [ "${status}" = 'done' ]; then
         actual_time_check || die1 "actual_time 收口校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（票 100 fail-closed）"
         audit_gate 'flip-index'
+        verify_contract_gate 'flip-index'
       fi
       ;;
   esac

@@ -8,6 +8,13 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-11-13（收口门三证波：verify-contract 接入 done 收口门）
+
+- **done 收口门三证制**（本波）：`ticket-ops.sh` 的 `close`／`flip`／`flip-index` 至 done 在既有双证（actual_time＋审查证据 conformant）之后新增谓词复跑门——票面 `verification` 为对象数组时机械复跑同目录 `verify-contract.sh`，全部 PASS 才放行 done；任一 FAIL 即报 decision-required 并零写入（逐条 PASS/FAIL 明细随输出）；字符串/散文存量形态与无 `verification` 字段的票跳过复跑并输出可见跳过登记行（不把存量票卡死在收口门）；其余形态（schema oneOf 零命中）fail-closed 拒收。谓词经 sh 执行与既有门禁同权限面，复跑窗口在既有记录锁内且只读票数据。单缝接线：复跑门只在 `ticket-ops.sh` 收口共用路径承载，`lane-commit.sh`／`ticket-run.sh`／`merge-ticket.sh` 零改动零直调（经既有代理路径自动过门）。
+- **verify-contract.sh 入安装闭包**（本波）：`install-policy.rules` 补 `verify-contract.sh` 登记（ticket-ops 门控，落位 `rules/implementation/scripts/`）；安装后 done 收口复跑门即可用。
+- **文案同步**：`scripts/README.md` 状态跃迁门禁节补谓词复跑门合同（done 收口门三证制）；`agents-commit.md.tmpl` Commit 合同补机械复跑纪律一句（验证证据以执行器输出为准）。
+- **要不要跟**：采用任务票体系（ticket-ops 门控）的项目建议跟——升级后 `rules/implementation/scripts/` 应含 `verify-contract.sh`，否则对象数组票 done 收口按设计 fail-closed；未装票务脚本的项目不受影响。
+
 ## 2026-11-13（治理预算文本收敛波 316：安装面模板压文本回归预算闸门）
 
 - **治理模板纯文本压缩**（本波）：`AGENTS.md.tmpl`／`core.md.tmpl`／`discipline.md.tmpl`／`project.md.tmpl`／`agents-implementation.md.tmpl` 五件删冗余措辞、合并跨件重复句、去示例性散文——九件安装件逐件字数与四阶段读取集全部回到预算内（governance-size 套件 22 断言全绿）；预算数字与断言面零改动，规则块 ID 集、G1–G5 标注、章节结构、契约头零变化（升级对账口径全等）。
