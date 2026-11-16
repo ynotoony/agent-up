@@ -8,6 +8,21 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-11-16（计划态波 328：先排后做、文件即记忆）
+
+- **索引新增 `planned` 状态**（本波）：`issue-index.schema.json` 的 status 枚举纳入 `planned`（计划态）——只作文件记忆，零门禁、不计入待办前沿、不可被 `ticket-run start` 领取；`ready` 及以上取值语义不变，存量条目零回扫。
+- **开票拆两档**（本波）：`ticket-ops.sh open` 缺省写 `planned`（计划路径）——本体只要求五面在场非空（目标 `goal`／缘由 `priority_reason`／范围提示 `scope`／完成口径 `acceptance` 或 `verification`／依据 `context` 或 `origin`），不跑 schema 全量必填、不查七维 profile reason／`user_stories`／`dispatch`；`open --status ready`（授权路径）维持原重门逐字同口径。新增 `authorize` 子命令＝`planned→ready` 唯一升格入口（`--id --status ready --ledger-line`）：五面就地门槛＋ready 档重门，任一不过即 exit 1 且索引保持 planned；`planned` 不设旁路写入。
+- **计划态回退通道**（本波）：`ticket-ops.sh` 的 `flip`／`flip-index` 状态词表纳入 `planned`；目标 `planned` 的合法来源＝`ready`（重规划退回）与 `in_progress`（开工后回退重排，且本轮须未进入过 `review_ready`／`review_pass`／`review_fail`——来源链由索引的 Git 提交历史核对）；`blocked`／`review_*`／`done`／`superseded` 直接回 planned 一律拒收。in_progress 退回时站（worktree）保留不动、`checkpoint.implementation` 保留作记忆、`next` 指路 `authorize`。
+- **就地补齐链路**（本波）：新增 `ticket-ops.sh patch --field <dotted.path>=<json-value>`——升格前补齐／修订票本体字段的唯一写入入口；按合同字段白名单放行（需求面 goal/scope/acceptance/verification/context/origin…与重档面 complexity/profile/profile_reason 七维/user_stories/dispatch/blocked_by），`id`／`kind`／`created_at`／`status`／`actual_time`／`checkpoint.*`／`record_only`／`lane`／`updated_at` 等身份与阶段字段显式禁列；路径段禁数字下标，写后复核顶层 id 与读取面 schema，任一不过锁内零写入。计划卡允许携带重门字段（多带无害）。
+- **P3-c 残余登记**（本波，R6 裁定）：审查面来源链判据只核已提交历史（按 blob 取，-diff 免疫）、工作区现态与账本行三源；**工作区未提交窗口（三步 flip 均不提交）不可核，属已登记残余**——该窗口的唯一利用方式是同一个人手工连续 flip 且不提交，属本仓明令禁止的人造旁路；不为此收窄正常路径（已证：把「索引有未提交改动」一概拒收会让每次 flip 在常态仓里卡死）。
+- **安装闭包标注**（本波）：`issue-index.schema.json` 的 ip_data 行改标 Record（文档参照件，无运行时读者）；安装件计数不变。
+- **计划卡全开 plan 闸门**（本波）：plan 路径只受五面门约束（不跑 schema required/allOf，缺 profile/七维 reason/user_stories/dispatch 照样开成，多带重档字段亦无害）；schema 描述据实写明两档闸门与读取面语义（读取面行为与旧版逐字相同）。
+- **安装闭包补登**（本波）：`install-policy.rules` 补 `issue-index.schema.json` 的 ip_data 行（该 schema 自定稿起就在包内，但从未进安装数据闭包）；ticket-ops 工具的安装闭包数据件 6→7，install 套件计数同步。
+- **分档校验**（本波）：`ticket-record.schema.json` 新增 `x-tier-contract`（planned 五面清单／ready 档取顶层 required∪allOf 并集，不复制）；`json-validator.py ticket` 增 `--plan-ticket`（planned 轻门，与 `--new-ticket` 互斥）。
+- **消费面同步**：`ticket-run next/start` 对 planned 卡给 decision-required 并指路 `authorize`；`lane-commit`／`ticket-run record` 翻转取值纳 planned；投影（`progress-current.md` 与票表生成块）与看板照索引原样识别 planned（生成物、零手写）；`check-stale-claims` 非终态词表与 `health-summary`／`ticket-gates` 口径注记同步（行为不变）。
+- **兼容**：`ticket-split.sh`（拆票批量）显式传 `--status ready` 保持授权开工语义；同目录 `ticket-ops.sh` 为不认 `--status` 的旧版时回退无参形态重试，升级过渡态不断链。`tests`／`dev/tests` 全面补 planned 正负例与两项单源守卫。
+- **要不要跟**：采用任务票体系的项目建议跟——升级后新开票缺省为 `planned`；把既有 `open` 调用当「授权开工」用的自定义脚本须显式补 `--status ready`，或改走 `authorize`。
+
 ## 2026-11-13（收口门三证波：verify-contract 接入 done 收口门）
 
 - **done 收口门三证制**（本波）：`ticket-ops.sh` 的 `close`／`flip`／`flip-index` 至 done 在既有双证（actual_time＋审查证据 conformant）之后新增谓词复跑门——票面 `verification` 为对象数组时机械复跑同目录 `verify-contract.sh`，全部 PASS 才放行 done；任一 FAIL 即报 decision-required 并零写入（逐条 PASS/FAIL 明细随输出）；字符串/散文存量形态与无 `verification` 字段的票跳过复跑并输出可见跳过登记行（不把存量票卡死在收口门）；其余形态（schema oneOf 零命中）fail-closed 拒收。谓词经 sh 执行与既有门禁同权限面，复跑窗口在既有记录锁内且只读票数据。单缝接线：复跑门只在 `ticket-ops.sh` 收口共用路径承载，`lane-commit.sh`／`ticket-run.sh`／`merge-ticket.sh` 零改动零直调（经既有代理路径自动过门）。

@@ -269,14 +269,17 @@ fi
 #      工作区 WARN 退化跳过（对齐 S1）。
 # S6 终态哨兵 | facts/requirements/tickets/index.json（票状态真相源，一条目一行）
 #    | machine：终态哨兵（票 94，复盘缺口④幽灵态）——索引内 id 曾达终态（done/
-#      superseded）而当前 status 回到非终态（ready/in_progress/blocked/review_ready/
-#      review_pass/review_fail）即 STALE 指名票 id 与跃迁方向。基线锚＝该索引的 Git
+#      superseded）而当前 status 回到非终态（planned/ready/in_progress/blocked/
+#      review_ready/review_pass/review_fail）即 STALE 指名票 id 与跃迁方向。基线锚＝该索引的 Git
 #      现行提交历史（`git log -p` 提取历次 + 行、经唯一 JSON 引擎 json rows 解析
 #      id/status——票 284；选型理由：零新增数据源
 #      ——终态史已由仓库历史承载，夹具快照反而成为第二本可漂移的账；非 Git 工作区
 #      WARN 跳过；索引尚无基线提交且当前行无可提取条目（无可比历史）WARN 跳过，对齐
 #      S1/S5）。对账分层：一致性对账
 #      （投影↔索引，S3）之外，终态语义由 S6 承载（rules/project.md §5.5 产物状态机）。
+#      票 328 词表注记：非终态词表纳入 planned（计划态，先排后做、零门禁、不可被 start
+#      领取）——planned 非终态、绝不参与终态判定；语义与实现都不变（S6 判据仍是「曾达
+#      done/superseded 后回落」，planned 只是回落目标之一）。
 # S7 替代标记存在性 | facts/requirements/tickets/index.json（票状态真相源，一条目一行）
 #    | machine：superseded_by 替代标记存在性断言（R-DP-039 替代标记面配套）——索引条目
 #      含非空 superseded_by 时，指向的票 id 必须真实存在于本索引（缺失即 STALE 指名

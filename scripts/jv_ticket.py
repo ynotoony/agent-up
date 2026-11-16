@@ -1,6 +1,9 @@
 """json-validator.py ticket 族：票本体 schema 解释器（票 290 拆分；非独立入口）.
 
-含 --new-ticket 开票门（kind 枚举收窄＋七维 profile reason 强制），语义归 ticket-ops open。
+含两档开票门（票 328），语义归 ticket-ops open／authorize：
+  --plan-ticket planned 档轻门（五面在场非空，零门禁）；
+  --new-ticket  ready 档重门（kind 枚举收窄＋七维 profile reason＋user_stories＋
+                structured verification 约等于 open 授权路径与 authorize 共用）。
 """
 import re
 import sys
@@ -12,12 +15,76 @@ import sys
 from __main__ import _load_json_file
 
 
-def validate_ticket(schema_path, ticket_path, new_ticket=False):
+# 计划态档（planned）五面必填面：键＝票面字段，值＝可选替身（'或' 语义，在场其一即可）。
+# 语义＝盘卡工作流的核心共性必有面：目标／缘由／范围提示／完成口径／依据。单源＝
+# ticket-record.schema.json 的 x-tier-contract.planned.required（同一五面），本表为
+# 机械执行用的固定映射（顺序与 x-tier-contract 一致，由 ticket-ops 套件守卫核对）。
+PLANNED_TIER_REQUIRED = (
+    ('goal', ()),
+    ('priority_reason', ()),
+    ('scope', ()),
+    ('acceptance', ('verification',)),
+    ('context', ('origin',)),
+)
+
+# planned 档（票 328 第三轮修正 F1）：不设「禁带重门字段」障碍——计划卡多带字段无害（零门禁语义不变），
+# 且升格路径正需要它们就地补齐：「最小五面卡 → 就地补重档字段 → authorize（即 ready）」是合法链路，
+# 计划卡在未授权前携带部分重档字段不构成「半授权」：授权只看索引 status，不看卡面字段多少。
+# 唯一硬约束仍是五面在场非空（_planned_tier_errs）。
+
+def _planned_tier_errs(body):
+    """planned 档五面在场断言（票 328）：只断言在场且非空，不校验条目格式。
+
+    字符串 strip 后非空；数组非空且每项 strip 后非空。缺项即拒（零门禁＝不过度校验，
+    但五面本身就是计划卡的全部信息——缺任一面则卡片无法脱离对话恢复上下文）。
+    """
+    errs = []
+    for group in PLANNED_TIER_REQUIRED:
+        primary, alts = group
+        names = (primary,) + tuple(alts)
+        present = None
+        blank = ''
+        for name in names:
+            if name not in body:
+                continue
+            value = body[name]
+            if isinstance(value, str) and value.strip():
+                present = name
+            elif isinstance(value, list) and value and all(
+                (isinstance(item, str) and item.strip())
+                or (isinstance(item, dict) and any(
+                    isinstance(v, str) and v.strip() for v in item.values()
+                ))
+                for item in value
+            ):
+                present = name
+            elif not blank:
+                blank = name
+            if present is not None:
+                break
+        if present is None and blank:
+            errs.append(f'planned 档字段 {blank} 在场但为空（可为空数组/空白串）')
+        elif present is None:
+            errs.append(
+                'planned 档缺必填面: ' + '/'.join(names)
+                + '（计划态只需五面：目标 goal、缘由 priority_reason、范围提示 scope、'
+                '完成口径 acceptance 或 verification、依据 context 或 origin）'
+            )
+    return errs
+
+
+def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=False,
+                    five_face_only=False):
     """Validate ticket JSON against schema.
 
     Args:
         schema_path: Path to ticket-record.schema.json
         ticket_path: Path to ticket JSON file
+        new_ticket: ready 档开票门（票 328：open 授权路径与 authorize 共用）
+        plan_ticket: planned 档轻门（票 328：只断言五面在场非空，跳过 schema 必填与
+            重门；两档互斥，同传即用法错误）
+        five_face_only: 纯五面门（authorize 升格前的计划记忆面断言：只核五面在场非空，
+            不禁重门字段——升格时本体已补齐重档）
 
     Returns:
         0 on success, 1 on validation failure
@@ -53,6 +120,22 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False):
         for e in errs:
             print(f'  - {e}', file=sys.stderr)
         return 1
+
+    # planned 档（票 328，第三轮修正 F1）：轻门只断言五面在场非空——不跑 schema 必填、
+    # 不判 oneOf、不查 profile/七维 reason/user_stories/dispatch、不验 verification 形态
+    # （零门禁＝先把事排成卡，授权时再收紧）。本分支是 validate_ticket 的第一个判定点：
+    # required/allOf/重门一律不到场，「planned 档缺重门字段照样过」由套件正例钉死。
+    # 不设「禁带重门字段」：多带无害（计划卡允许携带少量/全部重档字段，零门禁语义不变），
+    # 且升格链路正是「最小五面卡 → 就地补齐重档字段（ticket-ops patch 子命令）→ authorize」
+    # ——若禁带，补齐后便无法停留在 planned，authorize 也永远拿不到完整本体（S2 实证 (a)）。
+    if plan_ticket or five_face_only:
+        tier_errs = _planned_tier_errs(body)
+        if tier_errs:
+            print('ticket-validate: FAIL: planned 档校验未过:', file=sys.stderr)
+            for e in tier_errs:
+                print(f'  - {e}', file=sys.stderr)
+            return 1
+        return 0
 
     # Required fields
     for req in schema.get('required', []):

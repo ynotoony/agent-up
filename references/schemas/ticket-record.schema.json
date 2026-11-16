@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "agent-up/references/schemas/ticket-record.schema.json",
   "title": "Agent Up ticket record schema",
-  "description": "任务票本体机器 schema（定稿，2026-09-18；request 退役标注追加 2026-10-23）。落盘位置：facts/requirements/tickets/<NN>-<slug>.json（task）。自本 schema 定稿起新开票以本 schema 的 JSON 文件为唯一本体形态；此前形态＝Markdown＋YAML frontmatter（SPEC-02 §5.1 历史形态），存量 Markdown 票冻结零改写。历史 request（REQ，kind=request）自 2026-10-23 退役：新需求一律走任务票（卡片），kind 枚举只留 task，开票脚本拒绝 kind=request 与 REQ-* 格式 id 且零写入；存量 REQ 冻结只读，读取校验（json-validator --ticket 不传 --new-ticket）仍接受 kind=request 与 REQ-* id 模式以兼容存量数据。本 schema 不设 status 字段（task 与 request 一律）：票状态唯一真相源＝facts/requirements/tickets/index.json（单写，一条目一行，schema 见同目录 issue-index.schema.json），票正文 Status 行由脚本自索引生成（投影打印件）、目录清单票表为索引派生生成块（generate-progress 从索引重算，块外逐字节不动），状态冲突以索引为准；存量 REQ 的 frontmatter status 为历史形态保留。合同散文要素（goal/context/verification/output_contract 及 scope/acceptance 等数组元素）以 JSON 字符串承载，换行以 \\n 转义。JSON 文件以 $id/title/description 承载导航元数据（JSON 不支持 HTML 注释契约头）。2026-09-22 起 task 票另必备 complexity_reason/priority_reason（定级/优先级理由，非空断言由 ticket-ops open 机械强制——校验只 open 时点生效，存量票零回扫零改写；本 schema 的 required/allOf 集即 open 校验器的提取权威。2026-11-04 起新开 task 票另必备 user_stories（用户故事：数组至少一条，条目格式 US<n>: 作为<角色>，我要<功能>，以便<收益>；开票时点机械强制，存量票读取面不要求该字段）。",
+  "description": "任务票本体机器 schema（定稿，2026-09-18；request 退役标注追加 2026-10-23）。落盘位置：facts/requirements/tickets/<NN>-<slug>.json（task）。自本 schema 定稿起新开票以本 schema 的 JSON 文件为唯一本体形态；此前形态＝Markdown＋YAML frontmatter（SPEC-02 §5.1 历史形态），存量 Markdown 票冻结零改写。历史 request（REQ，kind=request）自 2026-10-23 退役：新需求一律走任务票（卡片），kind 枚举只留 task，开票脚本拒绝 kind=request 与 REQ-* 格式 id 且零写入；存量 REQ 冻结只读，读取校验（json-validator --ticket 不传 --new-ticket）仍接受 kind=request 与 REQ-* id 模式以兼容存量数据。本 schema 不设 status 字段（task 与 request 一律）：票状态唯一真相源＝facts/requirements/tickets/index.json（单写，一条目一行，schema 见同目录 issue-index.schema.json），票正文 Status 行由脚本自索引生成（投影打印件）、目录清单票表为索引派生生成块（generate-progress 从索引重算，块外逐字节不动），状态冲突以索引为准；存量 REQ 的 frontmatter status 为历史形态保留。合同散文要素（goal/context/verification/output_contract 及 scope/acceptance 等数组元素）以 JSON 字符串承载，换行以 \\n 转义。JSON 文件以 $id/title/description 承载导航元数据（JSON 不支持 HTML 注释契约头）。2026-09-22 起 task 票另必备 complexity_reason/priority_reason（定级/优先级理由，非空断言由 ticket-ops open 机械强制——校验只 open 时点生效，存量票零回扫零改写；本 schema 的 required/allOf 集即 open 校验器的提取权威。2026-11-04 起新开 task 票另必备 user_stories（用户故事：数组至少一条，条目格式 US<n>: 作为<角色>，我要<功能>，以便<收益>；开票时点机械强制，存量票读取面不要求该字段）。计划态分档（2026-11-16）：本 schema 描述的是 ready 档（授权开工）本体形态；planned 档（先排后做，索引 status=planned）只要求目标/缘由/范围/完成口径/依据五面字段非空，校验入口与字段清单见 x-tier-contract，机械执行归 ticket-ops open ＋ json-validator --new-ticket（重档）／--plan-ticket（轻档）；本 schema 的 required 与 allOf 只约束 ready 档，不阻隔 planned 档，存量票读取面两档皆零回扫。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,6 +15,39 @@
     "x-sample": {
       "type": "boolean",
       "description": "样例标记：true 表示本文件为公开包格式样例，全部字段值为占位，不含真实票面数据。"
+    },
+    "x-tier-contract": {
+      "type": "object",
+      "description": "按索引状态分档的票本体校验合同（机器可读注记，非票面字段；开票器以本对象驱动分档，缺段即 fail-closed）。两档语义（实现自证口径）：planned 闸门＝计划路径（open 缺省）只断言五面字段非空（目标/缘由/范围提示/完成口径/依据），不跑本 schema 的 required 与 allOf，不校验 profile/七维 reason/user_stories/dispatch/verification 形态——缺这些重门字段照样过（由 ticket-ops 套件正例钉死）；计划卡允许携带任意重档字段（多带无害，零门禁语义不变；且正是升格链路的必经形态：最小五面卡 → ticket-ops patch 就地补齐重档字段 → authorize）。ready 闸门＝open --status ready 授权路径与 authorize 升格才按本 schema 的 required＋allOf 做重档校验，任一缺项即拒收且索引状态保持 planned。读取面：两档闸门只作用于开票/升格时点（json-validator 带闸门参数）；不带闸门的读取校验仍按本 schema 执行、行为与既有逐字相同——存量票零回扫，本分档不放宽也不收紧任何读取面判定。核心共性必有面（盘卡工作流）：goal（目标＝要做什么）、priority_reason（缘由＝为何排、为何此顺位）、scope（范围提示＝允许改动的路径面）、acceptance 或 verification（完成口径＝如何算做完）、context 或 origin（依据＝上下文来源与证据）。",
+      "properties": {
+        "planned": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["required"],
+          "properties": {
+            "required": {
+              "type": "array",
+              "minItems": 5,
+              "items": {
+                "type": "string",
+                "enum": ["goal", "priority_reason", "scope", "acceptance|verification", "context|origin"]
+              },
+              "description": "planned 档必填面（五面，'|' 分列＝该组任取其一在场即可）。只断言在场且非空（数组字段非空数组、字符串 strip 后非空），不校验条目格式、不要求等数；缺项即拒开零写入。"
+            }
+          }
+        },
+        "ready": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["required"],
+          "properties": {
+            "required": {
+              "type": "array",
+              "description": "ready 档必填字段名清单引用注记：空数组表示「动态取值」——ready 档必填＝本 schema 顶层 required 与 allOf 中 kind=task 分支 then.required 的并集（不复制、不预置，避免两处漂移）；open 授权路径与 authorize 两入口按该并集＋既有 --new-ticket 门拒收缺项票。"
+            }
+          }
+        }
+      }
     },
     "id": {
       "type": "string",

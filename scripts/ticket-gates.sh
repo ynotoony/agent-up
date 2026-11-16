@@ -5,6 +5,12 @@
 #        die1/die2、review_checkpoint_allow_after。
 # Output: 三套收口门禁函数（actual_time_check／audit_gate／blocked_by_check），行为、
 #         输出文案与退出码与抽取前逐字一致；只定义函数、无顶层副作用、不取锁不改状态。
+#         状态词汇注记（票 328 同步）：本库三套门只服务 done 收口与 take 领取，与索引
+#         状态机九值同源——planned 计划态｜ready｜in_progress｜blocked(:原因)｜
+#         review_ready｜review_pass｜review_fail｜done｜superseded。planned 卡不可被 take
+#         领取（留下的 ticket-ops 先经 authorize 升 ready），故 take 的 blocked_by 完整性门
+#         只在 in_progress 领取时点执行，与 planned 无交集；done 收口三证（actual_time／
+#         证据门／谓词复跑）不受 planned 影响——planned 非终态、不参与 S6 终态哨兵。
 # Pos: ticket-ops 门禁函数库（同进程函数库，非独立进程）：同进程 source 保持记录锁
 #      窗口不变（锁区间仍覆盖预检读取到投影收尾，锁令牌继承语义不变）；主入口只留
 #      配置加载、执行与汇总。

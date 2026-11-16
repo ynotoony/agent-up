@@ -228,15 +228,35 @@ split_open_one() {
   fi
   _so_out=''
   _so_rc=0
-  if [ -n "${_so_blocked}" ]; then
-    _so_out=$(RECORD_LOCK_INHERITED=1 RECORD_LOCK_DIR="${RECORD_LOCK_DIR}" RECORD_LOCK_TOKEN="${RECORD_LOCK_TOKEN}" \
-      sh "${ticket_ops_cmd}" "${repo_root}" open --id "${_so_id}" --complexity "${_so_cx}" \
-        --title "${_so_title}" --ledger-line "${_so_ledger}" --blocked-by "${_so_blocked}" 2>&1) || _so_rc=$?
-  else
-    _so_out=$(RECORD_LOCK_INHERITED=1 RECORD_LOCK_DIR="${RECORD_LOCK_DIR}" RECORD_LOCK_TOKEN="${RECORD_LOCK_TOKEN}" \
-      sh "${ticket_ops_cmd}" "${repo_root}" open --id "${_so_id}" --complexity "${_so_cx}" \
-        --title "${_so_title}" --ledger-line "${_so_ledger}" 2>&1) || _so_rc=$?
+  # 票 328：拆票批量是「一次排多张卡」的正规入口，语义＝授权开工（ready 档）——显式传
+  # --status ready 走重门（与既有行为逐字同口径）。兼容：同目录 ticket-ops.sh 若为不认
+  # --status 的旧版（升级过渡态：ticket-split 已升级而 ticket-ops 未），按未知参数 exit 2
+  # 拒收，此时回退无 --status 形态重试（旧版 open 缺省即 ready，语义等价；新版无此回退面，
+  # 回退只会落在 exit 2 用法错误上，不会掩盖重门失败）。
+  _so_try_open() {
+    # $1=status 参数形态：空串＝不传 --status（兼容旧版 ticket-ops）；非空＝两个词（--status 与值）。
+    # 参数用 set -- 构造后整体 "$@" 传递，无未引用展开（SC2086）；$1 先取出再切分，避免撞 $0 槽位。
+    _to_out=''
+    _to_rc=0
+    _to_status=$1
+    set -- "${ticket_ops_cmd}" "${repo_root}" open
+    set -- "$@" --id "${_so_id}" --complexity "${_so_cx}" --title "${_so_title}"
+    set -- "$@" --ledger-line "${_so_ledger}"
+    if [ -n "${_so_blocked}" ]; then set -- "$@" --blocked-by "${_so_blocked}"; fi
+    if [ -n "${_to_status}" ]; then
+      _to_flag=${_to_status%% *}
+      _to_val=${_to_status#* }
+      set -- "$@" "${_to_flag}" "${_to_val}"
+    fi
+    _to_out=$(RECORD_LOCK_INHERITED=1 RECORD_LOCK_DIR="${RECORD_LOCK_DIR}" RECORD_LOCK_TOKEN="${RECORD_LOCK_TOKEN}" \
+      sh "$@" 2>&1) || _to_rc=$?
+  }
+  _so_try_open '--status ready'
+  if [ "${_to_rc}" -eq 2 ] && printf '%s' "${_to_out}" | grep -q '未知参数'; then
+    _so_try_open ''
   fi
+  _so_out=${_to_out}
+  _so_rc=${_to_rc}
   if [ "${_so_rc}" -ne 0 ]; then
     printf 'ticket-split: 开票失败: %s（ticket-ops open exit %s）\n' "${_so_id}" "${_so_rc}" >&2
     [ -z "${_so_out}" ] || printf '%s\n' "${_so_out}" >&2

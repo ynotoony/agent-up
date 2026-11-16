@@ -86,7 +86,7 @@
 
 ## 12. 会话恢复
 
-状态取值固定（C7）——Session：`active`/`interrupted`/`unknown`/`recovering`/`closed`；Task：`ready`/`in_progress`/`blocked`/`review_ready`/`review_pass`/`review_fail`/`done`。
+状态取值固定（C7）——Session：`active`/`interrupted`/`unknown`/`recovering`/`closed`；Task：`planned`/`ready`/`in_progress`/`blocked`/`review_ready`/`review_pass`/`review_fail`/`done`。
 
 恢复顺序：`AGENTS.md`→状态投影→任务票与 Checkpoint→run record→实际文件与 Git→重跑最后验证→判定 resume/blocked/conflict→补审。事实优先级：实际文件/测试/Git＞Checkpoint/run record＞投影＞聊天记录。
 

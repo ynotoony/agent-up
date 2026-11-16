@@ -8,6 +8,8 @@
 #         intent（<git-common-dir>/ticket-run/<NN>.intent，逐步 started/done），故同一
 #         命令失败后重跑即收敛；无法判定的状态返回 decision-required 而非猜测：
 #         next      只读推导下一步，恰打印「ticket-run: 下一步: <token>」与原因行；
+#                   索引状态 planned（计划态，票 328）不推导 start——打印 decision-required
+#                   并指路 ticket-ops authorize（计划卡不计入待办前沿、不可被 start 领取）；
 #                   intent 显示上次未完成步骤时另打一行恢复提示。恢复提示先对照该命令
 #                   的索引前置（start 只接受 ready|in_progress），前置不满足即
 #                   decision-required 并给出登记清除路径 next --clear-intent，不得提示
@@ -100,14 +102,18 @@ usage() {
                               无副作用、零写入；decision-required 时 exit 1，与「有下一步」
                               的 exit 0 可凭退出码区分。token ∈ open|start|
                               contract implementation|contract review|commit|record|done|
-                              decision-required。恢复提示先核该命令的索引前置（start 只
-                              接受 ready|in_progress），前置不满足即 decision-required 并
+                              decision-required。planned 计划态（票 328）不进前沿：next
+                              给 decision-required 并指路 authorize。恢复提示先核该命令的
+                              索引前置（start 只接受 ready|in_progress；planned 卡须先
+                              authorize），前置不满足即 decision-required 并
                               打印登记清除路径。--clear-intent 仅清除已判不可收敛的残留：
                               先打印将被删除的原内容再删日志；残留仍可收敛时拒绝清除并
                               exit 1，指名须重跑的子命令（只删该日志，不碰状态载体）。
   start [--parallel-ok]       建站（worktree-add 两参接口）→ 领取（ticket-ops take）。
                               站已在位且分支为 ticket/<id> 时跳过建站；索引已 in_progress
-                              时经 ticket-ops 幂等重放补齐 README/账本/投影。
+                              时经 ticket-ops 幂等重放补齐 README/账本/投影。前置状态
+                              ready|in_progress：planned 计划态（票 328）不领取、直接
+                              decision-required 并指路 ticket-ops authorize。
                               串行开工闸（票 295）：索引中其他票 status=in_progress 且其站
                               目录在位时拒绝并指名在途票（零写入）——默认一次只开一张票；
                               --parallel-ok 显式豁免并打印「并行豁免」记账行。
@@ -476,6 +482,10 @@ compute_next() {
     return 0
   fi
   case $_status in
+    planned)
+      # 票 328：计划态不进待办前沿——不推导 start（不建站、不领取），指路 authorize 升格
+      set_next 'decision-required' '票处于 planned 计划态（先排后做、不计入待办前沿、不可被 start 领取）：须先经 ticket-ops authorize 升为 ready 才授权开工——计划卡只作文件记忆，不是开工授权'
+      ;;
     ready)
       set_next 'start' '票已就绪：建站并领取（start 幂等，重跑收敛）'
       ;;
@@ -687,6 +697,7 @@ conveyor_start() {
   case $_status in
     ready|in_progress) ;;
     blocked) die1 'decision-required: 票处于 blocked——须人工裁决解阻后再 start' ;;
+    planned) die1 'decision-required: 票处于 planned 计划态（先排后做、不计入待办前沿）：start 不领取计划卡，须先经 ticket-ops authorize 升为 ready' ;;
     *) die1 "decision-required: start 只接受 ready|in_progress，实际 ${_status}" ;;
   esac
 
@@ -1286,7 +1297,9 @@ if [ -n "$record_authorization" ]; then
       "$rest2"|*:'') die1 "索引翻转缺 updated_at: ${line}" ;;
     esac
     [ "$flip_id" = "$ticket_id" ] || die1 "索引翻转 id 与票不符: ${flip_id} ≠ ${ticket_id}"
-    printf '%s' "$flip_status" | grep -Eq '^(ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || die1 "索引翻转 status 非法: ${flip_status}"
+    # 票 328：词表与 ticket-ops flip-index 同口径（九值含 planned）；回退迁入方向门
+    # （目标 planned 仅接受 ready→planned）由 ticket-ops 锁内预检统一承载，本件不复制。
+    printf '%s' "$flip_status" | grep -Eq '^(planned|ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || die1 "索引翻转 status 非法: ${flip_status}"
     printf '%s' "$flip_updated" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$' || die1 "索引翻转 updated_at 非法: ${flip_updated}"
     record_flips="${record_flips}${line}${NL}"
   done

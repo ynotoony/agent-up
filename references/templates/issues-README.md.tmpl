@@ -10,7 +10,7 @@
 - 一张票一个文件：新开任务票为 `<NN>-<slug>.json`，按依赖顺序编号（blocker 在前），过 `references/schemas/ticket-record.schema.json` 结构化校验（required＝`id`/`kind`/`title`/`created_at`，task 另必备 `complexity`/`profile`/`blocked_by`/`user_stories`），本体无 `status` 字段——票状态真相源＝本目录 `index.json`。
 - 票是 **agent 的任务**，只活在文件里；GitHub Issues 等人向追踪器若启用，只承接人向工作项（bug 报告、外部请求、协作讨论），两边不互为副本、不双写状态。
 - 卡片由需求接收落成（需求工作三道，见 `rules/assessment.md` §4）：新增需求道在对话出方案、用户拍板后经 `ticket-ops.sh open` 落卡；Triage/主 agent 负责定级拆分与本目录登记（需求登记册已退役，2026-10-14；存量项目旧 `../requests/` 登记冻结只读）。
-- 领取规则：**blocker 全部 `done` 的票才可领取**（frontier）；状态流转 `ready / in_progress / blocked / review_ready / review_pass / review_fail / done` 记录在票内与 `../index.json`（票内状态行与清单票表为派生投影：清单票表由索引派生生成块，见「目录清单」节），阻塞带原因（如 `blocked: scope-change`）；`superseded` 标签仅用于状态索引登记历史票据（保留原文用于历史追溯、不再领取），不属于状态机流转取值。历史票（done/superseded）只能作历史证据引用，不得当现行指令执行（R-DP-039 读取面纪律）；被推翻的票经 `superseded_by` 回链跳转替代票。
+- 领取规则：**blocker 全部 `done` 的票才可领取**（frontier）；状态流转 `planned / ready / in_progress / blocked / review_ready / review_pass / review_fail / done` 记录在票内与 `../index.json`（`planned`＝计划态：先排后做、只作文件记忆、零门禁、不计入待办前沿、不可被领取；经 `ticket-ops.sh authorize` 升为 `ready` 才算授权开工）（票内状态行与清单票表为派生投影：清单票表由索引派生生成块，见「目录清单」节），阻塞带原因（如 `blocked: scope-change`）；`superseded` 标签仅用于状态索引登记历史票据（保留原文用于历史追溯、不再领取），不属于状态机流转取值。历史票（done/superseded）只能作历史证据引用，不得当现行指令执行（R-DP-039 读取面纪律）；被推翻的票经 `superseded_by` 回链跳转替代票。
 
 ## 目录清单
 
@@ -25,7 +25,7 @@
 
 本目录的票在需求语境下叫**卡片**：用户提需求、agent 出方案、用户拍板之后，方案落成一张卡片存进本目录（一卡一文件）。卡片从头用到尾——存方案时是方案卡，开工后是任务单，做完后是留底档案；不换纸、不搬家、不设第二本账。卡片正面六格（全部为既有字段）：`goal` 要解决什么 / `out_of_scope` 不做什么 / `scope` 怎么做（允许改动的路径）/ `acceptance` 怎么算完 / `risks` 会牵动哪里 / `decision` 用户拍板原话＋日期；背面（开工后追加）＝Checkpoint 区：干到哪了、验证结果、审查结论。开卡同时声明类别 `category`（问题性质轴，定义见票模板节）——类别驱动流程：bug 卡的 `verification` 必须至少含一条回归验证句（复现路径或回归断言），enhancement 卡带验收口径，debt 卡带复发风险说明，chore 卡即做即走。bug 回归验证句的承载＝开票时自查＋Review 按 R-RR-002 验收核对职责间接核对，非机械门禁。kind=task 卡另必备 `user_stories`（用户故事）：至少一条，每条格式 `US<n>: 作为<角色>，我要<功能>，以便<收益>`，开票时点经 `ticket-ops.sh open` 机械拒收缺项／空数组／不合格式；完整口径见票模板节。
 
-卡片一生五态：**存好**（`ready`——用户拍板后落卡即停，等发令；停着的卡不算过期）/ **进行中**（`in_progress`——用户发令后按卡施工）/ **卡住**（`blocked`——报用户，不动手）/ **归档**（`done`——验收后留底，永不删）/ **弃案**（`superseded`——标注原因留底；重提开新卡不翻旧案）。需求变更＝卡面修订一版、用户重新拍板、重新等发令。
+卡片一生六态：**计划**（`planned`——先把要做的事排成卡：只带目标/缘由/范围提示/完成口径/依据五面，零门禁、不计入待办前沿；`ticket-ops.sh open`（缺省）落计划态，`authorize` 升为 `ready` 才授权开工）/ **存好**（`ready`——用户拍板后落卡即停，等发令；停着的卡片不算过期）/ **进行中**（`in_progress`——用户发令后按卡施工）/ **卡住**（`blocked`——报用户，不动手）/ **归档**（`done`——验收后留底，永不删）/ **弃案**（`superseded`——标注原因留底；重提开新卡不翻旧案）。需求变更＝卡面修订一版、用户重新拍板、重新等发令。
 
 证据三条：存卡必带用户拍板原话（落 `decision` 与账本行）；开工必带用户发令原话（领取账本行承载）；大需求拍板拍的是整套方案，落下来可以是一摞卡，卡与卡之间以 `blocked_by` 写明先后。
 

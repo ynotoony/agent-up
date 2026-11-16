@@ -18,10 +18,23 @@
 #         空白值即 fail-closed 零写入；存储合同单源＝schema profile_reason 属性与
 #         references/protocol/complexity-profile.md §2.2，与 verification 的
 #         record_only.reason 语义分立；读取面不要求本字段，存量零回扫）＋校验＋
-#         索引新增条目（status=ready；空索引 {"issues": []} 就地展开落首条目）＋
-#         账本追加行；README 票表生成块与现役投影由 generate-progress 从索引重算
+#         索引新增条目＋账本追加行。票 328 起 open 按 --status 分两档（缺省 planned）：
+#         ①计划路径（--status planned，缺省）＝planned 档轻门（json-validator
+#         --plan-ticket：目标/缘由/范围提示/完成口径/依据五面在场非空，零门禁——不跑
+#         schema 全量必填、不查七维 profile reason/user_stories/dispatch），索引新条目
+#         status=planned 且与当前状态相同即幂等重放；②授权路径（--status ready）＝ready
+#         档重门（--new-ticket 完整校验，与原 open 逐字同口径），索引新条目 status=ready；
+#         同日已有 planned 条目时--status planned 走幂等重放、--status ready 不静默升级
+#         （改用 authorize），杜绝用开票命令做状态迁移。authorize＝planned→ready 唯一升格
+#         入口（--id --status ready --ledger-line）：planned 档五面为就地门槛、ready 档重门
+#         拒收缺项票，任一不过即 exit 1 且索引保持 planned。空索引 {"issues": []} 就地展开
+#         落首条目；README 票表生成块与现役投影由 generate-progress 从索引重算
 #         （本件不追加行，票 277）；dispatch 派发合同数据节不在开票门内（开票不预填未来证据，
 #         派发阶段由 contract-build.sh 做完整性门）；
+#         回退通道（票 328）：flip／flip-index 的 --status 词表纳 planned，但目标是 planned
+#         时锁内预检只放行 ready→planned（重规划退回）与已在 planned 的幂等重放；
+#         in_progress／blocked／review_*／done／superseded 回 planned 一律 exit 1 并给理由，
+#         任何写入之前停（done 三证门与终态保护不变——done→planned 先被本门拒收）。
 #         take/flip＝索引 id 锚点整行替换（status+updated_at）＋账本追加行；README 票表
 #         生成块与现役投影随索引重算（本件不替换状态 token，票 277）；
 #         take 另做 blocked_by 领取完整性门（task 票本体
@@ -87,6 +100,11 @@
 # 故障注入契约（崩溃恢复测试）：TICKET_OPS_FAULT=<after-index-write|
 # after-ledger-write|after-projection-write>，该写点完整落盘后 exit 70 并打印
 # 「ticket-ops: FAULT injected: <point>」；未知值 exit 2 零写入。
+#         patch（票 328 第四轮 P1/P2）：计划卡的票本体字段就地补齐/修订入口，只服务「计划记忆与
+#         需求面」，不服务阶段记录：按合同字段白名单放行（与 ticket-record.schema.json 字段对齐），
+#         id/kind/created_at/status/actual_time/checkpoint*/record_only/lane/updated_at 等身份与阶段
+#         字段显式禁列（C8 阶段字段权归各阶段执行体）；路径段禁数字下标，写后复核顶层 id 与读取面
+#         schema；白名单与禁列唯一事实源＝脚本变量 patch_field_allow/patch_field_deny，usage 同步。
 # ledger-rowtype-version: 3（五键/lesson 六键九键/replan 八键；机制版本注记，票 133 行型）
 # 行型合同：账本行键集/键序/值域适用表单一真相源＝agent-up 公开包
 # references/schemas/ledger-row.schema.json（本脚本行校验与其 rows[].keys/值域逐条
@@ -150,22 +168,29 @@ usage() {
   --break-stale-lock  仅在遇到陈旧锁时显式夺锁（等价 RECORD_LOCK_BREAK_STALE=1）；
                       缺省只诊断不夺锁，等待超时即 exit 1。可出现在任意选项位置。
 命令:
-  open           开票：先过新票本体校验（facts/requirements/tickets/<id>.json 须已落位并过
-                 ticket-record.schema.json 全量校验——type/pattern/enum/oneOf/
-                 additionalProperties 与条件 required 依 schema 执行（票 152），非空断言
-                 同前，票 79；另强制新 task 七维 profile reason：profile_reason 对象
-                 恰七键 D/B/I/U/S/M/O 且逐键非空，存储合同见 schema 属性与
-                 complexity-profile.md §2.2；dispatch 派发合同数据节不属开票门——开票
-                 不预填未来证据，本节由派发方在派发时点落位、contract-build.sh 在派发
-                 阶段做完整性门）；缺本体或校验不过即 fail-closed 零写入），
-                  再写索引条目
-                  （status=ready；空索引 {"issues": []} 可就地展开落首条目）＋账本
-                  追加行；README 票表生成块与现役投影由生成器从索引重算（本件不追加行，
-                  票 277），收尾投影再生＋--check＋票表生成块 --check-readme。
-                  幂等：同一 id 已在索引且状态为 ready 时走幂等重放——只补齐账本行、
-                  投影与票表生成块后 exit 0，不重写索引、不重复落账本行；索引已是其他状态
-                  则 exit 1 冲突（改状态须走 flip），零写入。
-                 选项（前四必选）:
+  open           开票（票 328 起分两档，缺省计划路径）：先过新票本体分档校验
+                 （facts/requirements/tickets/<id>.json 须已落位），再写索引条目＋账本
+                 追加行；README 票表生成块与现役投影由生成器从索引重算（本件不追加行，
+                 票 277），收尾投影再生＋--check＋票表生成块 --check-readme。
+                   ①计划路径 --status planned（缺省）：planned 档轻门——只断言五面在场
+                     非空（目标 goal／缘由 priority_reason／范围提示 scope／完成口径
+                     acceptance 或 verification／依据 context 或 origin），零门禁：不跑
+                     schema 全量必填、不查七维 profile reason／user_stories／dispatch／
+                     verification 形态——先把事排成卡，只作文件记忆、不计入待办前沿；
+                     索引新条目 status=planned。
+                   ②授权路径 --status ready：ready 档重门——ticket-record.schema.json
+                     全量校验（type/pattern/enum/oneOf/additionalProperties 与条件
+                     required 依 schema 执行，票 152，非空断言同前，票 79）＋新 task 七维
+                     profile reason（恰七键 D/B/I/U/S/M/O 逐键非空，见 schema 与
+                     complexity-profile.md §2.2）＋user_stories＋结构化 verification 约等
+                     （与原 open 逐字同口径）；索引新条目 status=ready。
+                  缺本体或分档校验不过即 fail-closed 零写入；空索引 {"issues": []} 可就地
+                  展开落首条目。
+                   幂等：同一 id 已在索引且状态＝本次目标状态（planned/ready）时走幂等重放
+                   ——只补齐账本行、投影与票表生成块后 exit 0，不重写索引、不重复落账本行；
+                  索引已是其他状态即 exit 1 冲突（planned→ready 走 authorize，其余改状态
+                  走 flip），零写入。
+                 选项（前四必选，另有可选 --status）:
                    --id <NN-slug>            票 id（^[0-9]{2,}-[a-z0-9-]+$；须不在索引中且 NN 段未被
                              占用——同 NN 异 slug 撞号拒开，票 77）
                    --complexity <C0-C3>      复杂度档位
@@ -183,13 +208,49 @@ usage() {
                                              格 JSONL 均可；脚本只校验后追加，不代生成
                                              散文；字符串值不得内嵌引号或反斜杠）
                    [--blocked-by <id,id>]    逗号分隔 blocker id（缺省空数组）
+                   [--status planned|ready]  open 目标档（缺省 planned＝计划路径；ready＝
+                              授权路径，重门口径同 authorize 的 ready 档）
+  authorize      授权开工（票 328）：--id --status ready --ledger-line 三项必选，--status
+                 须为 ready；索引现状态须为 planned（否则 exit 1 冲突，零写入）。planned
+                 档五面为就地门槛（缺项或全空即 exit 1 并保持 planned），ready 档重门与
+                 open 授权路径同口径（schema 全量＋七维 profile reason＋user_stories＋
+                 verification 约等），任一不过即 exit 1 且索引保持 planned、零写入；通过
+                 即索引 planned→ready＋账本追加行＋投影再生＋--check＋--check-readme。
+  patch          就地补齐/修订票本体字段（升格前重档字段的唯一写入入口，也是计划记忆面修订入口）：
+                 --id <NN-slug> --field <dotted.path>=<json-value>（可重复，至少一项）。
+                 前置：索引条目须为 planned（ready 及以上已授权，码面修改归开票前审阅）。
+                 值＝合法 JSON（字符串带引号原样传入，如 --field 'complexity="C1"'）；
+                 键路径点分（如 'profile_reason.D="why"'）。
+                 合同字段白名单（唯一放行面，与 ticket-record.schema.json 对齐）：
+                   需求面 goal / scope / out_of_scope / forbidden / acceptance / verification /
+                   context / origin / risks / constraints / priority_reason / category /
+                   estimated_time / user_stories / title / decision / depends_on /
+                   dispatch_mode / output_contract；
+                   重档面 complexity / profile / complexity_reason / blocked_by /
+                   dispatch[.<stage>[.<KEY>]] / profile_reason.<D|B|I|U|S|M|O>。
+                 显式禁列（任何深度）：id / kind / created_at / status / actual_time / checkpoint /
+                   checkpoint_ref / record_only / lane / updated_at / x-sample / x-tier-contract
+                   ——身份与阶段记录字段归各阶段执行体（C8），patch 不服务阶段记录。
+                 路径段禁数字下标（数组不可伪造成对象）；写入后复核顶层 id 未变、且仍过读取面
+                 schema 校验；任一不过即 exit 1 decision-required、锁内零写入（索引/账本零改动）。
+                 不落账本行、不要求 --ledger-line；收尾投影再生＋--check（幂等核对）。
+                 三步串行：open（缺省 planned）落最小五面卡 → patch 补齐重档字段 → authorize
+                 升为 ready；回退同理：flip ready|in_progress → planned 后再 patch、再 authorize。
+                 选项：--id（必选）、--field（必选，可重复）；不得携带 --status/--complexity/
+                 --title/--blocked-by/--updated-at（状态迁移走 flip/authorize）。
   take           领取：--id --status --ledger-line 三项必选；--status 须为 in_progress。
                  领取预检（blocked_by 完整性门）：task 票本体 blocked_by 逐项须在索引
                  登记且 status=done，缺失（索引零命中）或未完成即 exit 1 指名 blocker
                  id 与其状态（fail-closed 零写入）；request 票无 blocked_by 不校验。
   flip           收口/状态翻转：--id --status --ledger-line 三项必选；--status 为状态机
-                 任意合法值（ready|in_progress|blocked|review_ready|review_pass|
-                 review_fail|done|superseded）。task 票 flip 至 done 的收口硬拦（票 100）：
+                 任意合法值（planned|ready|in_progress|blocked|review_ready|review_pass|
+                  review_fail|done|superseded）。目标 planned 只接受两条合法来源：
+                  ready（重规划退回）与 in_progress（开工后回退重排，且本轮须未进入过审查面）；
+                  审查面来源链按三源合一核对（历史×工作区现态×账本，任一出现
+                  review_ready|review_pass|review_fail 即拒收，报文指出命中源；索引未跟踪且非 Git、
+                  三源均不可判才 fail-closed）；blocked 须先解阻、review_* 须先收口、
+                  done|superseded 属终态历史（走 superseded 后开新卡）；非 planned 目标不涉此门，
+                  既有八值语义逐字不变。task 票 flip 至 done 的收口硬拦（票 100）：
                  本票 JSON 本体（facts/requirements/tickets/<id>.json）须含 actual_time
                  字段且非空（净工时口径，会话段累计减中断段），缺项或空白即 exit 1 指名
                  票 id 与缺项（fail-closed 零写入）；非 done 翻转不要求 actual_time；
@@ -221,7 +282,8 @@ usage() {
                  F7），通过后向 facts/project/changes.jsonl 追加该行；不触索引/README/票文件/投影
                  （C0 修正类免建票收口经此落账本行，决策 4）。
   flip-index     索引单写代理（票 228 F1/F2，快道收尾 lane-commit 专用）：--id --status
-                 --updated-at 三项必选（--status 为状态机裸值，--updated-at 为 ISO 8601
+                 --updated-at 三项必选（--status 为状态机裸值，词表含 planned，回退迁入
+                 方向门与 flip 同口径——只放行 ready→planned；--updated-at 为 ISO 8601
                  YYYY-MM-DDTHH:MM[:SS]）；索引 id 锚点整行替换（仅改 status/updated_at
                   两值）→ 投影再生＋--check＋README 票表生成块 --check-readme（票 277：
                   状态列由索引派生，本件不手写）；不触账本/票本体，不得携带 --ledger-line。目标
@@ -232,8 +294,10 @@ usage() {
                  票沿用两项豁免（kind=request 不要求审查证据）。
   -h / --help    打印本用法。
 退出码: 0 全部完成；1 fail-closed（校验/锚点/收尾核对不过，已写部分如实报告；并发写锁
-        等待超时＝并发冲突，零写入，重跑同一命令即收敛；open 目标状态非 ready 即冲突
-        拒绝；done 缺证据即 decision-required）；2 用法或环境错误（含未知
+        等待超时＝并发冲突，零写入，重跑同一命令即收敛；open 目标状态与索引现状不符即
+        冲突拒绝（票 328：planned/ready 分档，planned→ready 走 authorize）；authorize
+        前置不满足或 ready 档拒收亦 exit 1 且索引保持 planned；done 缺证据即
+        decision-required）；2 用法或环境错误（含未知
         TICKET_OPS_FAULT 注入点）；
         70 故障注入点命中（TICKET_OPS_FAULT，崩溃恢复测试用；该写点已完整落盘）。
 环境变量: TICKET_OPS_LOCK_TIMEOUT  写锁等待上限秒数（缺省 20）
@@ -264,7 +328,7 @@ trap cleanup EXIT HUP INT TERM
 [ $# -ge 1 ] || { usage >&2; exit 2; }
 case $1 in
   -h|--help) usage; exit 0 ;;
-  open|take|flip|close|ledger|flip-index)
+  open|authorize|patch|take|flip|close|ledger|flip-index)
     cmd=$1
     shift
     repo_root=''
@@ -274,7 +338,7 @@ case $1 in
     shift
     [ $# -ge 1 ] || { usage >&2; exit 2; }
     case $1 in
-      open|take|flip|close|ledger|flip-index) cmd=$1; shift ;;
+      open|authorize|patch|take|flip|close|ledger|flip-index) cmd=$1; shift ;;
       *) usage >&2; exit 2 ;;
     esac
     ;;
@@ -303,6 +367,7 @@ ledger_line=''
 blocked_by=''
 status=''
 updated_at=''
+field_specs=''
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -311,6 +376,10 @@ while [ $# -gt 0 ]; do
     --title) [ $# -ge 2 ] || die2 '--title 缺值'; title=$2; shift 2 ;;
     --ledger-line) [ $# -ge 2 ] || die2 '--ledger-line 缺值'; ledger_line=$2; shift 2 ;;
     --blocked-by) [ $# -ge 2 ] || die2 '--blocked-by 缺值'; blocked_by=$2; shift 2 ;;
+    --field)
+      [ $# -ge 2 ] || die2 '--field 缺值'
+      if [ -n "${field_specs}" ]; then field_specs="${field_specs}${NL}$2"; else field_specs=$2; fi
+      shift 2 ;;
     --status) [ $# -ge 2 ] || die2 '--status 缺值'; status=$2; shift 2 ;;
     --updated-at) [ $# -ge 2 ] || die2 '--updated-at 缺值'; updated_at=$2; shift 2 ;;
     --break-stale-lock)
@@ -326,7 +395,7 @@ done
 
 # 票锚定命令（open/take/flip/close/flip-index）才要求 --id；ledger 无票面不依赖 id（票 100）
 case ${cmd} in
-  open|take|flip|close|flip-index)
+  open|authorize|take|flip|close|flip-index)
     case ${id} in
       '') die1 "缺少 --id" ;;
     esac
@@ -340,7 +409,8 @@ case ${cmd} in
     ;;
 esac
 # flip-index＝索引单写代理，不落账本行，不要求 --ledger-line（票 228 F1/F2）
-if [ "${cmd}" != 'flip-index' ]; then
+# patch＝票本体字段补齐，不触索引与账本，同样不要求 --ledger-line（票 328 第三轮 F1）
+if [ "${cmd}" != 'flip-index' ] && [ "${cmd}" != 'patch' ]; then
   case ${ledger_line} in
     '') die1 "缺少 --ledger-line" ;;
   esac
@@ -408,14 +478,44 @@ case ${cmd} in
         fi
       done
     fi
-    [ -z "${status}" ] || die2 'open 不得携带 --status（开票状态固定 ready）'
+    # 票 328：open 按 --status 分两档，缺省 planned（计划路径/零门禁）；ready＝授权路径
+    case ${status} in
+      '') status='planned' ;;
+      planned|ready) ;;
+      *) die1 "open 的 --status 只接受 planned|ready（其余状态不可经开票设置）: ${status}" ;;
+    esac
     [ -z "${updated_at}" ] || die2 'open 不得携带 --updated-at（开票 updated_at 由本件生成）'
+    ;;
+  authorize)
+    # 票 328：authorize＝planned→ready 唯一升格入口；复杂度/标题/blocker 开票时已定，不重录
+    case ${status} in
+      '') die1 'authorize 缺少 --status' ;;
+      ready) ;;
+      *) die1 "authorize 的 --status 须为 ready（planned→ready 升格语义；其他翻转用 flip）: ${status}" ;;
+    esac
+    [ -z "${complexity}" ] || die2 'authorize 不得携带 --complexity（开票时已定）'
+    [ -z "${title}" ] || die2 'authorize 不得携带 --title（开票时已定）'
+    [ -z "${blocked_by}" ] || die2 'authorize 不得携带 --blocked-by（开票时已定）'
+    [ -z "${updated_at}" ] || die2 'authorize 不得携带 --updated-at（updated_at 由本件生成）'
+    ;;
+  patch)
+    # 票 328 第三轮 F1：就地补齐票本体字段的唯一写入入口（升格前重档字段只能经本子命令落盘）。
+    case ${field_specs} in
+      '') die1 'patch 缺少 --field <dotted.path>=<json-value>（补齐从本子命令走，禁手改本体 JSON）' ;;
+    esac
+    [ -z "${status}" ] || die2 'patch 不得携带 --status（本子命令只改票本体字段，状态迁移走 flip/authorize）'
+    [ -z "${complexity}" ] || die2 'patch 不得携带 --complexity'
+    [ -z "${title}" ] || die2 'patch 不得携带 --title'
+    [ -z "${blocked_by}" ] || die2 'patch 不得携带 --blocked-by'
+    [ -z "${updated_at}" ] || die2 'patch 不得携带 --updated-at'
     ;;
   take|flip)
     case ${status} in
       '') die1 "缺少 --status" ;;
     esac
-    printf '%s' "${status}" | LC_ALL=C grep -Eq '^(ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || \
+    # 票 328 回退通道：状态机九值含 planned（重规划退回的唯一合法迁入＝ready→planned，
+    # 预检见下方「回退迁入方向门」；其余八值语义逐字不变）。
+    printf '%s' "${status}" | LC_ALL=C grep -Eq '^(planned|ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || \
       die1 "status 不合状态机取值（裸值）: ${status}"
     if [ "${cmd}" = 'take' ] && [ "${status}" != 'in_progress' ]; then
       die1 "take 的 --status 须为 in_progress（领取语义；其他翻转用 flip）: ${status}"
@@ -441,7 +541,8 @@ case ${cmd} in
     case ${status} in
       '') die1 'flip-index 缺少 --status' ;;
     esac
-    printf '%s' "${status}" | LC_ALL=C grep -Eq '^(ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || \
+    # 票 328：与 flip 同词表（含 planned），回退迁入方向门在锁内预检统一执行。
+    printf '%s' "${status}" | LC_ALL=C grep -Eq '^(planned|ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || \
       die1 "flip-index 的 --status 不合状态机取值（裸值）: ${status}"
     case ${updated_at} in
       '') die1 'flip-index 缺少 --updated-at' ;;
@@ -511,6 +612,7 @@ fi
 # 票 269：schema 权威只认安装闭包（本脚本邻接 references/schemas/…），不读包工作树
 # 副本；缺失由 open 预检 fail-closed 指名缺失绝对路径与升级/修补入口。
 ticket_file="${repo_root}/${issues_dir_rel}/${id}.json"
+ticket_dir="${repo_root}/${issues_dir_rel}"
 schema_file="${_closure_root}/references/schemas/ticket-record.schema.json"
 # dispatch 节键集权威（dispatch-contract.schema.json）自票 243 起不在本件读取：开票不再
 # 校验派发合同数据节（AC6），键集核对移至派发阶段消费面（contract-build.sh 渲染前自校验）。
@@ -677,6 +779,234 @@ verify_contract_gate() {
   return 0
 }
 
+# ---- patch 写点（票 328 第三轮 F1：票本体字段级补齐，同进程调唯一 JSON 引擎）----
+# 写法：逐条调 json-validator.py json set 得到全文临时件，全部成功后经 record_write
+# 单点原子替换；任一不合法即 fail-closed、零写入。本写点不触索引。
+# ---- patch 合同字段白名单（唯一事实源；票 328 第四轮 P1/P2）----
+# patch 只服务「计划记忆 / 需求面字段的就地修订」，不服务阶段记录与身份字段。
+# 每行＝一条规则：<顶层键>[.<子键>...]；子键段可用 '=' 分列多个合法值。
+# 放行面（与 ticket-record.schema.json 的 properties 对齐）：
+#   需求面：goal / scope / out_of_scope / forbidden / acceptance / verification /
+#           context / origin / risks / constraints / priority_reason / category /
+#           estimated_time / user_stories / title / decision / depends_on /
+#           dispatch_mode / output_contract
+#   重档面：complexity / profile / complexity_reason / blocked_by / dispatch.<stage>.<KEY> /
+#           profile_reason.<D|B|I|U|S|M|O>
+# 显式禁列（任何深度）：id / kind / created_at / status / actual_time / checkpoint /
+#           checkpoint_ref / record_only / x-sample / x-tier-contract / lane / updated_at。
+# 路径段禁数字下标（禁数组伪造为对象）；已存在的非对象段不得穿越；写入后复核顶层 id
+# 未变且仍过 reading 面 schema 校验（ticket 读取校验，不带闸门参数）。
+patch_field_allow='goal
+scope
+out_of_scope
+forbidden
+acceptance
+verification
+context
+origin
+risks
+constraints
+priority_reason
+category
+estimated_time
+user_stories
+title
+decision
+depends_on
+dispatch_mode
+output_contract
+complexity
+profile
+complexity_reason
+blocked_by
+dispatch=
+dispatch.implementation
+dispatch.review
+dispatch.commit
+profile_reason
+profile_reason.D
+profile_reason.B
+profile_reason.I
+profile_reason.U
+profile_reason.S
+profile_reason.M
+profile_reason.O'
+patch_field_deny='id
+kind
+created_at
+status
+actual_time
+checkpoint
+checkpoint_ref
+record_only
+x-sample
+x-tier-contract
+lane
+updated_at'
+
+patch_field_check() {
+  # $1=--field 规格；按合同字段白名单校验（唯一放行面），不合即 die1（锁内零写入）。
+  # 规则：顶层键 ∈ 白名单；禁列按前缀拦截（任何深度）；路径段禁纯数字（数组伪造为对象）；
+  # 子键段须 ∈ 该顶层键的放行清单。dispatch.<stage> 允许第二段为任意大写下划线键（派发合同
+  # 字段名），profile_reason 只允许七维键。
+  _pc_spec=$1
+  case ${_pc_spec} in
+    *=*) ;;
+    *) die1 "patch --field 须为 <dotted.path>=<json-value>: ${_pc_spec}" ;;
+  esac
+  _pc_path=${_pc_spec%%=*}
+  case ${_pc_path} in
+    ''|.*|*.) die1 "decision-required: patch 键路径不合口径（空段/首尾点）: ${_pc_path}——未产生任何写入" ;;
+  esac
+  _pc_top=${_pc_path%%.*}
+  _pc_deny=0
+  _pc_rest_d=${patch_field_deny}
+  while [ -n "${_pc_rest_d}" ]; do
+    _pc_dent=${_pc_rest_d%%"${NL}"*}
+    case ${_pc_rest_d} in *"${NL}"*) _pc_rest_d=${_pc_rest_d#*"${NL}"} ;; *) _pc_rest_d='' ;; esac
+    [ -n "${_pc_dent}" ] || continue
+    case ${_pc_path} in
+      "${_pc_dent}"|"${_pc_dent}".*) _pc_deny=1 ;;
+    esac
+  done
+  if [ "${_pc_deny}" -eq 1 ]; then
+    die1 "decision-required: patch 拒收键 ${_pc_path}——该字段属禁列（id/kind/created_at/status/actual_time/checkpoint*/record_only/x-*/lane/updated_at 等身份或阶段记录字段）；patch 只服务计划记忆与需求面字段的就地修订，阶段字段归各阶段执行体（C8），未产生任何写入"
+  fi
+  # 路径段禁纯数字（防 scope.0 把数组伪造成对象）
+  _pc_rest_p=${_pc_path}
+  _pc_oldifs=$IFS
+  IFS='.'
+  for _pc_seg in ${_pc_path}; do
+    case ${_pc_seg} in
+      ''|*[!0-9]*) ;;
+      *) IFS=$_pc_oldifs; die1 "decision-required: patch 键路径禁数字下标（数组不可伪造成对象）: ${_pc_path}——未产生任何写入" ;;
+    esac
+  done
+  IFS=$_pc_oldifs
+  _pc_ok=0
+  _pc_rest_a=${patch_field_allow}
+  while [ -n "${_pc_rest_a}" ]; do
+    _pc_ent=${_pc_rest_a%%"${NL}"*}
+    case ${_pc_rest_a} in *"${NL}"*) _pc_rest_a=${_pc_rest_a#*"${NL}"} ;; *) _pc_rest_a='' ;; esac
+    [ -n "${_pc_ent}" ] || continue
+    case ${_pc_path} in
+      "${_pc_ent}") _pc_ok=1 ;;
+      dispatch.*) _pc_ok=1 ;;
+    esac
+  done
+  if [ "${_pc_ok}" -eq 0 ]; then
+    die1 "decision-required: patch 拒收键 ${_pc_path}——不在合同字段白名单" \
+         "（按读取面 schema 字段：需求面 goal/scope/acceptance/verification/context/origin 等，重档面 complexity/profile/profile_reason 七维/user_stories/dispatch 等）" \
+         "；见 usage 的 patch 白名单节，未产生任何写入"
+  fi
+}
+
+patch_id_guard() {
+  # 写入后复核：顶层 id 未变（防路径穿越改身份）。$1=写后临时件 $2=写前 id
+  _pg_after=$(python3 "${_engine}" json get "$1" id 2>/dev/null) || _pg_after=''
+  [ "${_pg_after}" = "$2" ] || die1 "decision-required: patch 写后复核失败——顶层 id 由 ${2} 变为 ${_pg_after:-<缺失>}，拒绝落盘（未产生任何写入）"
+}
+
+index_review_chain_check() {
+  # 审查面来源链核验（票 328 第五轮 P3-a/P3-b 实现 + 第六轮 P3-c 裁定后的登记口径）。
+  # 只看「该票是否曾进入审查面（review_ready|review_pass|review_fail）」，任一命中即拒收。
+  # 源①历史：索引 Git 提交历史，按 blob 去重后逐提交 git show <c>:<index> 自行解析
+  #        （不读 diff 文本 → -diff 属性免疫，P3-b）。
+  # 源②工作区现态：索引当前条目状态 ∈ review_*（覆盖「手改未提交」最常撞到的一类）。
+  # 源③账本：changes.jsonl 中该票 id 的行文本含 review_*（只追加账本，第二信号；
+  #        排除本次操作自身要落的 ledger_line）。
+  # 返回码：0 ＝未命中（放行）；1 ＝命中（拒收，_ir_src 指名命中源）；2 ＝不可核（fail-closed：
+  # 索引未被 Git 跟踪——不以「无历史」当免检；或整仓非 Git 且现态/账本均不可判）。
+  # 已知残余（票 328 R6 裁定，登记可见）：本判据只核已提交历史、工作区现态与账本行；
+  # 工作区未提交窗口（三步 flip 均不提交）不可核，属已登记残余，不以收窄正常路径为代价堆堵。
+  # 不变式：正常路径零新增拒绝——干净仓（含未提交改动）ready→planned 与「未进过审查面」
+  # 的 in_progress→planned 必须照常放行。
+  _ir_git=0
+  _ir_untracked=0
+  _ir_src=''
+  if command -v git >/dev/null 2>&1 && git -C "${repo_root}" rev-parse --git-dir >/dev/null 2>&1; then
+    _ir_git=1
+    if ! git -C "${repo_root}" ls-files --error-unmatch -- "${issues_index_rel}" >/dev/null 2>&1; then
+      _ir_untracked=1
+    fi
+
+    _ir_uniq=''
+    for _ir_c in $(git -C "${repo_root}" log --format=%H -- "${issues_index_rel}" 2>/dev/null); do
+      _h=$(git -C "${repo_root}" rev-parse "${_ir_c}:${issues_index_rel}" 2>/dev/null) || continue
+      # 按 blob 去重（POSIX：换行分隔清单 + grep -Fxq 整行精确匹配；case 通配在引号内
+      # 的 * 是字面量，旧写法永不匹配＝去重从未生效，SC2195）
+      if [ -n "${_ir_uniq}" ] && printf '%s\n' "${_ir_uniq}" | grep -Fxq -- "${_h}"; then
+        continue
+      fi
+      if [ -n "${_ir_uniq}" ]; then
+        _ir_uniq="${_ir_uniq}
+${_h}"
+      else
+        _ir_uniq="${_h}"
+      fi
+      git -C "${repo_root}" show "${_ir_c}:${issues_index_rel}" 2>/dev/null \
+        | IR_ID=${id} awk 'index($0, "\"id\": \"" ENVIRON["IR_ID"] "\"") > 0 { print }' \
+        | grep -Eq 'review_ready|review_pass|review_fail' && { _ir_src='历史'; return 1; }
+    done
+  fi
+  _ir_state=$(index_entry_state) || _ir_state=''
+  case ${_ir_state} in
+    'present review_ready'|'present review_pass'|'present review_fail')
+      _ir_src='工作区现态'
+      return 1
+      ;;
+  esac
+  _ir_ledger="${repo_root}/$(record_path changes)"
+  _ir_row_seen=0
+  if [ -f "${_ir_ledger}" ]; then
+    _ir_rows=$(IR_ID=${id} IR_SELF=${ledger_line} awk 'BEGIN { self = ENVIRON["IR_SELF"] } { if (self != "" && $0 == self) next } index($0, ENVIRON["IR_ID"]) > 0 { print }' "${_ir_ledger}" 2>/dev/null) || _ir_rows=''
+    [ -n "${_ir_rows}" ] && _ir_row_seen=1
+    printf '%s\n' "${_ir_rows}" | grep -Eq 'review_ready|review_pass|review_fail' && { _ir_src='账本'; return 1; }
+  fi
+  # 未跟踪索引：若账本里连该票的行都没有（现态/账本均不可判）即 fail-closed；
+  # 否则账本信号已核（命中即拒收），按 R6 不变式放行正常路径。
+  if [ "${_ir_untracked}" -eq 1 ] && [ "${_ir_row_seen}" -eq 0 ]; then return 2; fi
+  return 0
+}
+
+patch_write_fields() {
+  # 票 328 第四轮 P1/P2/P6：合同字段白名单校验 + 票本体同目录临时件 + record_write 原子替换。
+  # 逐条 spec 先过 patch_field_check（白名单/禁列/禁数字下标），再过 json set（唯一 JSON 引擎
+  # 序列化）；写入后复核顶层 id 未变且仍过读取面 schema 校验；全部通过才落盘，任一不过即
+  # fail-closed 零写入（索引/账本零改动）。
+  _pw_tmp=$(mktemp "${ticket_dir}/.tix-tmp.patch.XXXXXX") || die1 'patch 临时件创建失败'
+  cp "${ticket_file}" "${_pw_tmp}" || { rm -f "${_pw_tmp}"; die1 'patch 临时件初始化失败'; }
+  _pw_before_id=$(python3 "${_engine}" json get "${ticket_file}" id 2>/dev/null) || _pw_before_id=''
+  _pw_rest=${field_specs}
+  while [ -n "${_pw_rest}" ]; do
+    case ${_pw_rest} in
+      *"${NL}"*) _pw_spec=${_pw_rest%%"${NL}"*}; _pw_rest=${_pw_rest#*"${NL}"} ;;
+      *) _pw_spec=${_pw_rest}; _pw_rest='' ;;
+    esac
+    [ -n "${_pw_spec}" ] || continue
+    patch_field_check "${_pw_spec}"
+    _pw_path=${_pw_spec%%=*}
+    _pw_val=${_pw_spec#*=}
+    _pw_next=$(python3 "${_engine}" json set "${_pw_tmp}" "${_pw_path}" "${_pw_val}") || {
+      rm -f "${_pw_tmp}"
+      die1 "patch 字段写入未过：${_pw_spec}（键路径或 JSON 值不合法）——未产生任何写入"
+    }
+    printf '%s\n' "${_pw_next}" > "${_pw_tmp}" || { rm -f "${_pw_tmp}"; die1 'patch 临时件写入失败'; }
+  done
+  patch_id_guard "${_pw_tmp}" "${_pw_before_id}" || { rm -f "${_pw_tmp}"; exit 1; }
+  [ -f "${schema_file}" ] || { rm -f "${_pw_tmp}"; die1 "ticket-record.schema.json 不存在（安装闭包缺失）: ${schema_file}"; }
+  # 复核闸门按写前票面档位选：写前已过 ready 档（--new-ticket）的票写后仍按 ready 档核；
+  # 五面计划卡（写前只过 planned 档）写后按 planned 轻门核——不因补丁把计划卡误判为「破坏卡面」。
+  _pw_check_gate=--plan-ticket
+  python3 "${_engine}" ticket "${schema_file}" "${ticket_file}" --new-ticket >/dev/null 2>&1 && _pw_check_gate=--new-ticket
+  python3 "${_engine}" ticket "${schema_file}" "${_pw_tmp}" "${_pw_check_gate}" >/dev/null 2>&1 || {
+    rm -f "${_pw_tmp}"
+    die1 'decision-required: patch 写后复核未过——票本体未通过读取面 schema 校验（补丁值破坏卡面结构），未产生任何写入'
+  }
+  record_write "${repo_root}" "ticket:${id}" "${_pw_tmp}"
+  rm -f "${_pw_tmp}"
+}
+
 # ---- 索引与 README 锚点预检（只扫描不写入；任何不合规在写入前停止） ----
 
 index_check() {
@@ -746,16 +1076,35 @@ index_nn_check() {
   ' "${index_file}"
 }
 
+planned_tier_check() {
+  # planned 档轻门（票 328）：计划路径 open（--status planned）专属预检——只断言五面在
+  # 场非空（目标 goal／缘由 priority_reason／范围提示 scope／完成口径 acceptance 或
+  # verification／依据 context 或 origin），零门禁：不跑 schema 全量必填、不查七维
+  # profile reason／user_stories／dispatch／verification 形态——先把事排成卡，卡只作文件
+  # 记忆；授权时（authorize／open --status ready）再收紧为重档。判据由唯一 JSON 引擎承载
+  # （ticket --plan-ticket；五面清单单源＝schema x-tier-contract.planned）。只读零写入；
+  # 任何不过即 exit 1（报文指名缺失面）。
+  command -v python3 >/dev/null 2>&1 || \
+    die1 'python3 不可用——planned 档校验无法执行（fail-closed；票 328 起为本体校验依赖）'
+  [ -f "${schema_file}" ] || \
+    die1 "ticket-record.schema.json 不存在（安装闭包缺失）: ${schema_file}——${_closure_hint}（planned 档校验 fail-closed）"
+  [ -r "${schema_file}" ] || die1 "schema 文件不可读: ${schema_file}"
+  [ -f "${_engine}" ] || \
+    die1 "json-validator.py 不存在（安装闭包缺失）: ${_engine}——${_closure_hint}"
+  python3 "${_engine}" ticket "${schema_file}" "${ticket_file}" "${1:-}" || \
+    die1 "票本体 planned 档校验未过（五面：目标/缘由/范围提示/完成口径/依据，详见上方 stderr）"
+}
+
 ticket_body_check() {
-  # open 专属预检（票 79 起）：新票 JSON 本体过 ticket-record.schema.json 校验＋理由非空
-  # 断言——票 152 起全量执行 schema 约束（不再只提取 required）：type/pattern/enum/oneOf/
-  # additionalProperties 与 allOf 条件 required 均自 schema 文件现场执行（校验器＝在用
-  # 约束词的机械执行子集，schema 为唯一权威）；非空＝字符串 strip 后非空（blocked_by 须
-  # 数组，空数组合法＝无依赖）；另断言本体 id 与 --id 一致（防校验错文件）。新 task 七维
-  # profile reason 门（--new-ticket 路径）：profile_reason 必备且恰七键逐键非空，缺项/
-  # 越键/空白值即拒（存储合同单源＝schema profile_reason 属性与 complexity-profile.md
-  # §2.2；读取面不要求本字段，存量零回扫——开票校验与读取校验分层）。只读零写入；
-  # 任何不过即 exit 1（报文指名缺失项）。
+  # open 授权路径（--status ready）与 authorize 共用的 ready 档预检（票 79 起）：新票 JSON
+  # 本体过 ticket-record.schema.json 校验＋理由非空断言——票 152 起全量执行 schema 约束
+  # （不再只提取 required）：type/pattern/enum/oneOf/additionalProperties 与 allOf 条件
+  # required 均自 schema 文件现场执行（校验器＝在用约束词的机械执行子集，schema 为唯一
+  # 权威）；非空＝字符串 strip 后非空（blocked_by 须数组，空数组合法＝无依赖）；另断言
+  # 本体 id 与 --id 一致（防校验错文件）。新 task 七维 profile reason 门（--new-ticket
+  # 路径）：profile_reason 必备且恰七键逐键非空，缺项/越键/空白值即拒（存储合同单源＝
+  # schema profile_reason 属性与 complexity-profile.md §2.2；读取面不要求本字段，存量零
+  # 回扫——开票校验与读取校验分层）。只读零写入；任何不过即 exit 1（报文指名缺失项）。
   command -v python3 >/dev/null 2>&1 || \
     die1 'python3 不可用——open 本体 schema 校验无法执行（fail-closed；票 79 起为本体校验依赖）'
   [ -f "${ticket_file}" ] || \
@@ -769,7 +1118,9 @@ ticket_body_check() {
     die1 "json-validator.py 不存在（安装闭包缺失）: ${_engine}——${_closure_hint}"
 
   # 票 160：schema 校验由唯一 JSON 引擎 json-validator.py 承载（票 227 F3：原内嵌
-  # python heredoc 收敛改调 ticket-check open-body；207 交付的 --new-ticket 门语义保留）
+  # python heredoc 收敛改调 ticket-check open-body；207 交付的 --new-ticket 门语义保留）。
+  # 票 328：本函数只服务 ready 档（open --status ready 与 authorize），planned 档走
+  # planned_tier_check 轻门——两档互不混用。
   python3 "${_engine}" ticket "${schema_file}" "${ticket_file}" --new-ticket || \
     die1 "票本体 schema 校验未过（详见上方 stderr）"
 
@@ -889,29 +1240,144 @@ record_lock_ensure "${repo_root}"
 
 replay=0
 if [ "${cmd}" = 'open' ]; then
+  # 票 328：open 分两档——目标状态 ${status} 缺省 planned（计划路径/轻门）或 ready（授权
+  # 路径/重门）；分档校验按目标档选，幂等重放按目标档判（只有「当前状态＝目标状态」可重放）。
   open_state=$(index_entry_state) || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
   case ${open_state} in
     absent)
-      ticket_body_check || die1 "新票本体校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入"
+      if [ "${status}" = 'planned' ]; then
+        planned_tier_check --plan-ticket || die1 "新票本体 planned 档校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入"
+      else
+        ticket_body_check || die1 "新票本体校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入"
+      fi
       index_nn_check || die1 "NN 段预检未通过: ${issues_index_rel}——未产生任何写入"
       ;;
     'present ready')
       # 票 243 幂等：崩溃后重跑同一 open 命令即走此路径——索引已在目标状态，只补齐
       # 账本行、投影与 README 票表生成块，不重写索引、不重复落行（AC3 收敛的实现基础）。
+      [ "${status}" = 'ready' ] ||
+        die1 "索引条目 id 已存在且状态为 ready（open --status planned 幂等仅限目标状态 planned；计划态不得覆盖已授权票）: ${id}——未产生任何写入"
       replay=1
       printf 'ticket-ops: 幂等重放: 索引已是目标状态 ready（%s）——补齐记录面与投影，不重写索引\n' "${id}"
       ;;
+    'present planned')
+      # 票 328：同日重开同一张计划卡＝幂等重放；--status ready 不静默升级（升格走 authorize，
+      # 免得「开票命令」变成状态迁移旁路）。
+      [ "${status}" = 'planned' ] ||
+        die1 "索引条目 id 已存在且状态为 planned（open --status ready 不静默升级，授权开工走 authorize）: ${id}——未产生任何写入"
+      replay=1
+      printf 'ticket-ops: 幂等重放: 索引已是目标状态 planned（%s）——补齐记录面与投影，不重写索引\n' "${id}"
+      ;;
     'present '*)
-      die1 "索引条目 id 已存在且状态为 ${open_state#present }（open 幂等仅限目标状态 ready；改状态须走 flip）: ${id}——未产生任何写入"
+      die1 "索引条目 id 已存在且状态为 ${open_state#present }（open 幂等仅限目标状态 planned/ready；planned→ready 走 authorize，其余改状态须走 flip）: ${id}——未产生任何写入"
       ;;
     *)
       die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
       ;;
   esac
+elif [ "${cmd}" = 'patch' ]; then
+  # 票 328 第三轮 F1：就地补齐票本体字段（升格前唯一写入入口）。前置：索引条目须为
+  # planned（计划态才需补齐；ready 及以上已授权，码面修改归开票前审阅）。写点＝
+  # patch_write_fields（唯一 JSON 引擎 json set 序列化＋record_write 原子替换），不触索引；
+  # 收尾走投影再生＋--check（索引未变，属幂等核对）。
+  index_check flip || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+  patch_state=$(index_entry_state) || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+  case ${patch_state} in
+    'present planned') ;;
+    'present '*)
+      die1 "decision-required: patch 只承接 planned 计划卡的字段补齐，票 ${id} 现状态为 ${patch_state#present }——ready 及以上的码面修改归开票前审阅或改票重开，未产生任何写入"
+      ;;
+    *)
+      die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+      ;;
+  esac
+  [ -f "${ticket_file}" ] || \
+    die1 "票本体不存在: ${issues_dir_rel}/${id}.json——patch 须有本体文件（零写入）"
 elif [ "${cmd}" = 'ledger' ]; then
   : # 无票面：账本行形状校验已于公共段完成（票 100），无索引预检
+elif [ "${cmd}" = 'authorize' ]; then
+  # 票 328：authorize＝planned→ready 唯一升格入口。前置：索引恰 1 行且现状态 planned；
+  # 门槛两段——planned 档五面（升格前卡本身仍须承载计划记忆）＋ready 档重门（与 open
+  # 授权路径同口径）。任一不过即 exit 1 且索引保持 planned、零写入；本命令不走 flip 的
+  # done 三证门（目标状态 ready 非收口）。
+  index_check flip || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+  auth_state=$(index_entry_state) || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+  case ${auth_state} in
+    'present planned') ;;
+    'present ready')
+      # 幂等：崩溃后重跑同一 authorize 即走此路径（只补齐记录面与投影）
+      replay=1
+      printf 'ticket-ops: 幂等重放: 索引已是目标状态 ready（%s）——补齐记录面与投影，不重写索引\n' "${id}"
+      ;;
+    'present '*)
+      die1 "authorize 前置未满足：票 ${id} 现状态为 ${auth_state#present }（authorize 只升格 planned→ready；其他迁移须走 flip）——未产生任何写入"
+      ;;
+    *)
+      die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+      ;;
+  esac
+  if [ "${replay}" -eq 0 ]; then
+    planned_tier_check --five-face || die1 "authorize 前置未满足：票 ${id} planned 档五面不全——未产生任何写入（索引保持 planned）"
+    ticket_body_check || die1 "authorize 拒收：票 ${id} ready 档校验未通过（详见上方 stderr）——未产生任何写入，索引保持 planned"
+  fi
 else
   index_check flip || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+  # 票 328 第四轮 P3：回退迁入方向门（flip／flip-index 共用，锁内预检、任何写入之前）。
+  # 目标 planned 的合法来源（按来源链判定，而非只看当前状态）：
+  #   ready           —— 重规划退回；
+  #   in_progress     —— 开工后回退重排，但该票本轮不得已进入过审查面（见下）；
+  #   planned         —— 幂等重放。
+  # 审查面来源链校验（第五轮 P3-a/P3-b）：索引条目无历史字段，只能从 Git 取；
+  # ① 历史：按提交取索引 blob（git show <commit>:<index>）去重后自行解析，不读 diff 文本
+  #   ——-diff 属性把 diff 压成 Binary files 也不影响判定（P3-b）；判据是「全历史出现
+  #   review_ready|review_pass|review_fail 即拒」。
+  # ② 工作区现态×账本：索引当前条目状态∈ review_* 或账本中该票行文本含 review_* 即拒收
+  #   （账本排除本次 --ledger-line 自身）。
+  # ③ 索引未被 Git 跟踪且账本无该票行 → fail-closed（不以「无历史」当免检）；
+  #   整仓非 Git 且现态/账本均不可判 → 同样 fail-closed。
+  # 已知残余（R6 裁定）：工作区未提交窗口不可核，已登记在 index_review_chain_check 头注与
+  # issue-index.schema.json 描述；不为此收窄正常路径。
+  # in_progress→planned 的处置契约（主 agent 裁定）：①站保留不动（不删不重建，再 start 复用）；
+  # ②checkpoint.implementation 保留作记忆；③索引变 planned 后 next 指路 authorize。
+  # blocked／review_*／done／superseded 直接作为当前状态回 planned 仍一律拒收。
+  if [ "${status}" = 'planned' ]; then
+    _bk_state=$(index_entry_state) || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+    case ${_bk_state} in
+      'present planned')
+        # 幂等：已在 planned 视同重放（记录面与投影补齐由后续写链承担）
+        ;;
+      'present ready')
+        printf 'ticket-ops: 回退迁入: %s 票 %s ready → planned（重规划退回）\n' "${cmd}" "${id}"
+        ;;
+      'present in_progress')
+        _bk_rc=0
+        index_review_chain_check || _bk_rc=$?
+        case ${_bk_rc} in
+          1)
+            die1 "decision-required: ${cmd} 拒收 in_progress → planned——该票曾进入 review_ready/review_pass/review_fail（命中源：${_ir_src}；三源＝历史∪工作区现态∪账本），经 in_progress 中转回 planned 会绕过审查收据与审计窗口语义；须先显式收口（review_pass→commit→done，或 review_fail 返工重走），或标注重规划理由按弃案（superseded）开新卡——本次未产生任何写入"
+            ;;
+          2)
+            # 按命令分派报文：flip 报「索引未被跟踪」（P3-a 文案保留）；flip-index 报三源均不可判
+            if [ "${cmd}" = 'flip' ]; then
+              die1 "decision-required: ${cmd} 拒收 in_progress → planned——索引 ${issues_index_rel} 未被 Git 跟踪，审查来源链无法核验（不以「无历史」当免检，fail-closed）；先把记录面纳入版本控制，或走弃案/新卡路径——本次未产生任何写入"
+            else
+              die1 "decision-required: ${cmd} 拒收 in_progress → planned——审查来源链无法核验（历史/现态/账本三源均不可判；不以「无历史」当免检，fail-closed）——本次未产生任何写入"
+            fi
+            ;;
+          *)
+            printf 'ticket-ops: 回退迁入: %s 票 %s in_progress → planned（来源链核验：历史∪工作区现态∪账本三源均未命中审查面；站保留不动、checkpoint.implementation 保留作记忆，next 将指路 authorize）\n' "${cmd}" "${id}"
+            ;;
+        esac
+        ;;
+      'present '*)
+        die1 "decision-required: ${cmd} 拒收 ${_bk_state#present } → planned——回退通道只接受 ready 与 in_progress（且后者须本轮未进入审查面）；blocked 须先解阻、review_* 须先收口、done／superseded 属终态历史改写（走 flip superseded 后开新卡）；本次未产生任何写入"
+        ;;
+      *)
+        die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+        ;;
+    esac
+  fi
+
   if [ "${cmd}" = 'take' ]; then
     blocked_by_check || die1 "blocked_by 领取预检未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（blocked_by 完整性门 fail-closed）"
   fi
@@ -953,8 +1419,16 @@ fi
 now_ua=$(date +%Y-%m-%dT%H:%M)
 index_dir=$(dirname -- "${index_file}")
 
+if [ "${cmd}" = 'patch' ]; then
+  record_lock_assert
+  patch_write_fields
+  record_lock_assert
+  printf 'ticket-ops: 票本体字段补齐: %s/%s.json\n' "${issues_dir_rel}" "${id}"
+fi
 if [ "${cmd}" = 'open' ] && [ "${replay}" -eq 0 ]; then
-  new_entry="    {\"id\": \"${id}\", \"status\": \"ready\", \"complexity\": \"${complexity}\", \"blocked_by\": [${blocked_json}], \"updated_at\": \"${now_ua}\"}"
+  # 票 328：开票条目状态＝open 目标档（--status planned|ready，缺省 planned；planned 卡
+  # 零门禁、不计入待办前沿），此后只经 authorize／flip 迁移。
+  new_entry="    {\"id\": \"${id}\", \"status\": \"${status}\", \"complexity\": \"${complexity}\", \"blocked_by\": [${blocked_json}], \"updated_at\": \"${now_ua}\"}"
   tmp_idx=$(mktemp "${index_dir}/.tix-tmp.idx.XXXXXX")
   if grep -qF '"id": "' "${index_file}"; then
     # 常规模态：有条目行，新条目插在末条目之后（末行补逗号）
@@ -1019,9 +1493,9 @@ if [ "${cmd}" = 'open' ] && [ "${replay}" -eq 0 ]; then
   record_write "${repo_root}" index "${tmp_idx}"
   rm -f "${tmp_idx}"
   tmp_idx=''
-  printf "ticket-ops: 索引新增条目: ${issues_index_rel}（%s → ready，updated_at %s）\n" "${id}" "${now_ua}"
+  printf "ticket-ops: 索引新增条目: ${issues_index_rel}（%s → %s，updated_at %s）\n" "${id}" "${status}" "${now_ua}"
   fault_point after-index-write
-elif [ "${cmd}" != 'open' ] && [ "${cmd}" != 'ledger' ] && [ "${replay}" -eq 0 ]; then
+elif [ "${cmd}" != 'open' ] && [ "${cmd}" != 'ledger' ] && [ "${cmd}" != 'patch' ] && [ "${replay}" -eq 0 ]; then
   # take/flip/flip-index 共用索引单写（票 228 F1/F2：全仓 index.json 写入仅本件承载；
   # flip-index 的 updated_at 用显式 --updated-at 值，take/flip 由本件生成 now_ua）
   idx_ua=${now_ua}
@@ -1079,7 +1553,7 @@ fi
 # 行形校验已于公共段经其 --check 零写入模式预检（fail-closed 时序：校验先于票务面任何
 # 写入）。去重边界：只对状态操作（open/take/flip）判重——同一操作重跑不重复落行；
 # `ledger` 无票入口保持只追加不判重（无「同一操作」概念，静默跳过会吞掉事实）。
-if [ "${cmd}" = 'open' ] || [ "${cmd}" = 'take' ] || [ "${cmd}" = 'flip' ] || [ "${cmd}" = 'close' ]; then
+if [ "${cmd}" = 'open' ] || [ "${cmd}" = 'authorize' ] || [ "${cmd}" = 'take' ] || [ "${cmd}" = 'flip' ] || [ "${cmd}" = 'close' ]; then
   if ledger_row_exists; then
     printf 'ticket-ops: 账本行已在场（幂等跳过追加）: %s\n' "${ledger_rel}"
   else

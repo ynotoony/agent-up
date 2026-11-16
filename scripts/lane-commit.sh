@@ -723,7 +723,9 @@ for flip in ${flips}; do
     f_updated=$(lc_flip_field "${flip}" 5)
     printf '%s' "${f_id}" | grep -Eq '^[0-9]{2,}-[a-z0-9-]+$' || \
       die1 "索引条目 id 不合 issue-index schema 口径（^[0-9]{2,}-[a-z0-9-]+\$）: ${f_id}"
-    printf '%s' "${f_status}" | grep -Eq '^(ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || \
+    # 票 328：状态机九值含 planned 计划态（索引枚举同源 issue-index.schema.json）；快道
+    # 翻转与投影识别口径与 ticket-ops flip-index 逐字一致。
+    printf '%s' "${f_status}" | grep -Eq '^(planned|ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || \
       die1 "索引条目 status 不合状态机取值（裸值，不带冒号后缀）: ${f_status}"
     printf '%s' "${f_updated}" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$' || \
       die1 "索引条目 updated_at 不合 ISO 8601 口径（YYYY-MM-DDTHH:MM[:SS]）: ${f_updated}"

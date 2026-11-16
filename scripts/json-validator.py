@@ -140,9 +140,12 @@ def print_usage():
     print("""用法: python3 json-validator.py <mode> [options]
 
 模式:
-  ticket <schema> <ticket.json> [--new-ticket]
-      验证任务票 JSON 是否符合 schema
-      退出码: 0=通过, 1=不合规
+  ticket <schema> <ticket.json> [--new-ticket|--plan-ticket|--five-face]
+      验证任务票 JSON 是否符合 schema；两门互斥（票 328 分档）：
+      --new-ticket  ready 档重门（open 授权路径与 authorize 共用）；
+      --plan-ticket planned 档轻门（只断言目标/缘由/范围/完成口径/依据五面
+                    在场非空，跳过 schema 必填与重门——计划态零门禁）
+      退出码: 0=通过, 1=不合规, 2=用法
 
   grade <profile.md> <ticket.json> [...]
       评估任务票复杂度并输出建议
@@ -215,12 +218,18 @@ def main():
     mode = sys.argv[1]
 
     if mode == 'ticket':
-        if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != '--new-ticket'):
-            print("用法: python3 json-validator.py ticket <schema> <ticket.json> [--new-ticket]", file=sys.stderr)
+        # 票 328：开票门分两档——缺省＝读取面校验；--new-ticket＝ready 档重门（open 授权
+        # 路径与 authorize 共用）；--plan-ticket＝planned 档轻门（五面在场非空，零门禁）。
+        gate = sys.argv[4] if len(sys.argv) == 5 else None
+        if len(sys.argv) not in (4, 5) or (gate not in (None, '--new-ticket', '--plan-ticket', '--five-face')):
+            print("用法: python3 json-validator.py ticket <schema> <ticket.json> [--new-ticket|--plan-ticket|--five-face]", file=sys.stderr)
             sys.exit(2)
         schema_path = sys.argv[2]
         ticket_path = sys.argv[3]
-        sys.exit(validate_ticket(schema_path, ticket_path, new_ticket=(len(sys.argv) == 5)))
+        sys.exit(validate_ticket(schema_path, ticket_path,
+                                 new_ticket=(gate == '--new-ticket'),
+                                 plan_ticket=(gate == '--plan-ticket'),
+                                 five_face_only=(gate == '--five-face')))
 
     elif mode == 'grade':
         if len(sys.argv) < 4:

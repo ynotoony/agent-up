@@ -4,7 +4,11 @@
 #        与可选参数：--check／--check-readme 开关、仓库根目录（缺省按脚本落位分派推导，
 #        agent-up/scripts/ 两层或 rules/implementation/scripts/ 三层布局可正确推导，
 #        其余落位兜底上两级；check-stale-claims 的严格两布局口径见其专节）。
-# Output: 两处索引派生投影（同一生成器独占写，agent 不手写）：
+# Output: 两处索引派生投影（同一生成器独占写，agent 不手写）；planned 计划态口味（票 328）：
+#         状态列原样取索引值（planned 亦然），故两处投影天然识别 planned——派生口径与其它
+#         状态一致，无手写、无第二本账；待办前沿（frontier）语义＝只认 ready 及以上可领取
+#         票，planned 卡不计入前沿——frontier 的消费面是 ticket-run next/start（planned 卡
+#         推导 decision-required 并指路 authorize），本生成器不另造第二套前沿计算：
 #         ①facts/requirements/tickets/progress-current.md 现役状态投影——Derived 四标注头部
 #         （generated_from、生成时间、覆盖范围、失效条件）＋每票一行
 #         `| id | status | checkpoint_ref | updated_at |` 状态表，按 id 升序；

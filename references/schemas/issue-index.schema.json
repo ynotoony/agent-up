@@ -22,8 +22,8 @@
           },
           "status": {
             "type": "string",
-            "pattern": "^(ready|in_progress|blocked(:[ a-zA-Z0-9-]+)?|review_ready|review_pass|review_fail|done|superseded)$",
-            "description": "Task 状态机取值（rules/project.md §12.1）＋票据生命周期标签 `superseded`（语义权威＝facts/requirements/tickets/README.md，仅用于索引登记历史票据，非 Task 流转取值）。"
+            "pattern": "^(planned|ready|in_progress|blocked(:[ a-zA-Z0-9-]+)?|review_ready|review_pass|review_fail|done|superseded)$",
+            "description": "Task 状态机取值（rules/project.md §12.1）＋计划态 `planned`（先排后做——只作文件记忆的轻量卡，零门禁、不计入待办前沿、不可被 start 领取；经 ticket-ops patch（合同字段白名单，禁列 id/kind/created_at/status/actual_time/checkpoint*/record_only 等）就地补齐重档字段后由 authorize 升为 ready 才算授权开工；ready 与 in_progress 两种来源可 flip 回 planned 重规划（回退不动站与 checkpoint），in_progress 来源还须本轮未进入过 review_ready/review_pass/review_fail（来源链由索引 Git 提交历史（按提交取 blob 自行解析，不受 diff 属性影响）与工作区现态×账本合并核对；本判据只核已提交历史与账本，工作区未提交窗口不可核、属已登记残余（R6 裁定）；索引未被 Git 跟踪且账本无该票行即 fail-closed（不以「无历史」免检）（按提交取索引 blob 自行解析，不受 diff 属性影响；索引未被 Git 跟踪即 fail-closed 拒收，不以「无历史」免检；仅整仓非 Git 语境才 WARN 退化））；blocked/review_*/done/superseded 直接回 planned 一律拒收）＋票据生命周期标签 `superseded`（语义权威＝facts/requirements/tickets/README.md，仅用于索引登记历史票据，非 Task 流转取值）。`planned` 只能经 ticket-ops open（计划路径）写入、经 ticket-ops authorize 或 flip 迁出，不设旁路写入；ready 及以上取值语义不变，存量条目零回扫。"
           },
           "lane": {
             "type": "string",
