@@ -3,7 +3,14 @@
 含两档开票门（票 328），语义归 ticket-ops open／authorize：
   --plan-ticket planned 档轻门（五面在场非空，零门禁）；
   --new-ticket  ready 档重门（kind 枚举收窄＋七维 profile reason＋user_stories＋
-                structured verification 约等于 open 授权路径与 authorize 共用）。
+                两段式意图与边界＋dispatch 节约等于 open 授权路径与 authorize 共用）。
+
+票 329 两段式证据：ready 档不再要求结构化 verification，也不再要求「verification 与
+scope 等数」；开工只写意图（intent: goal/why/design/decisions）与边界（boundaries:
+must_change/may_change/wont_do/forbidden），收口按真实 diff 对账（evidence.covers，
+越界与缺覆盖由 verify-contract.sh --coverage 与 ticket-ops 收口门裁决）。verification
+在场时的形状校验（name/check 非空、expect 与 expect_exit 二选一）原样保留——旧形态票
+读取面与收口面都不受影响。
 """
 import re
 import sys
@@ -23,7 +30,7 @@ PLANNED_TIER_REQUIRED = (
     ('goal', ()),
     ('priority_reason', ()),
     ('scope', ()),
-    ('acceptance', ('verification',)),
+    ('acceptance', ('verification', 'intent')),  # 票 329：两段式后意图节即完成口径
     ('context', ('origin',)),
 )
 
@@ -248,6 +255,66 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
                         f'user_stories[{i}] 不合格式（须为 US<n>: 作为<角色>，我要<功能>，以便<收益>）: {item!r}'
                     )
 
+    # ---- 票 329 两段式证据：开票只写意图与边界（AC1）----
+    # 语义：新 task 票（非纯记录）开工时点必须给出「要做什么、为什么、怎么做、已定什么」
+    # 与「必改/可砍/不做/禁区」，不再要求写死验收命令——验收改为收口按真实 diff 对账
+    # （ticket-ops close|flip|flip-index 至 done 调 verify-contract.sh --coverage）。
+    # 形状单源＝schema intent/boundaries 属性；本门只做在场与非空判定（与 schema required 同步）。
+    # 存量票零回扫：只在 --new-ticket（authorize 升格到 ready）时点生效。
+    if new_ticket and body.get('kind') == 'task' and 'record_only' not in body:
+        intent_rules = props.get('intent', {})
+        intent = body.get('intent')
+        if not isinstance(intent, dict):
+            errs.append(
+                '新 task 票必须提供 intent 节（两段式第一段·意图：goal 目标 / why 缘由 / '
+                'design 设计 / decisions 决定；不再要求验收命令），见 ticket-record.schema.json intent 属性'
+            )
+        else:
+            for key in intent_rules.get('required', []):
+                value = intent.get(key)
+                if isinstance(value, list):
+                    if not value or any(not schema_string_valid(item, {'minLength': 1}) for item in value):
+                        errs.append(f'intent.{key} 必须是非空字符串数组（每项一条）')
+                elif not schema_string_valid(value, intent_rules.get('properties', {}).get(key, {})):
+                    errs.append(f'intent 缺意图面或为空: {key}（两段式第一段须写目标/缘由/设计/决定）')
+            for key in intent:
+                if key not in intent_rules.get('properties', {}):
+                    errs.append(f'intent 含未定义字段: {key}（允许 goal/why/design/decisions）')
+        boundaries_rules = props.get('boundaries', {})
+        boundaries = body.get('boundaries')
+        if not isinstance(boundaries, dict):
+            errs.append(
+                '新 task 票必须提供 boundaries 节（两段式第一段·边界：must_change 必改 / '
+                'may_change 可砍 / wont_do 不做 / forbidden 禁区 / budget 预算），见 ticket-record.schema.json boundaries 属性'
+            )
+        else:
+            bd_props = boundaries_rules.get('properties', {})
+            # 收口越界门以 must_change|may_change 为唯一允许面：两键只要求在场且为数组，
+            # 至少一面非空即可（另一面可为空数组）；两面全空等于「允许改任何东西」，
+            # 与 fail-closed 相反。wont_do/forbidden 仍各须非空数组。
+            single_face = ('must_change', 'may_change')
+            for key in single_face:
+                if key not in boundaries:
+                    errs.append(f'boundaries 缺边界面或为空: {key}（必改/可砍/不做/禁区）')
+                elif not isinstance(boundaries[key], list):
+                    errs.append(f'boundaries.{key} 必须是非空字符串数组（每项一条）')
+                elif any(not schema_string_valid(item, {'minLength': 1}) for item in boundaries[key]):
+                    errs.append(f'boundaries.{key} 必须是非空字符串数组（每项一条）')
+            if all(isinstance(boundaries.get(k), list) and not boundaries.get(k) for k in single_face):
+                errs.append('boundaries.must_change 与 may_change 至少一面须为非空数组（收口越界门以两者为允许面，二者全空即无边界）')
+            for key in boundaries_rules.get('required', []):
+                if key in single_face:
+                    continue
+                value = boundaries.get(key)
+                if isinstance(value, list):
+                    if not value or any(not schema_string_valid(item, {'minLength': 1}) for item in value):
+                        errs.append(f'boundaries.{key} 必须是非空字符串数组（每项一条）')
+                elif not schema_string_valid(value, bd_props.get(key, {})):
+                    errs.append(f'boundaries 缺边界面或为空: {key}（必改/可砍/不做/禁区）')
+            for key in boundaries:
+                if key not in bd_props:
+                    errs.append(f'boundaries 含未定义字段: {key}（允许 must_change/may_change/wont_do/forbidden/budget）')
+
     # blocked_by array items pattern
     if 'blocked_by' in body and 'blocked_by' in props:
         if not isinstance(body['blocked_by'], list):
@@ -260,12 +327,10 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
                     if not isinstance(item, str) or not re.fullmatch(item_pat, item):
                         errs.append(f"blocked_by[{i}] 不合 pattern: {item!r}")
 
-    # Preserve historical ticket forms. Scope/predicate parity is checked on
-    # new-ticket creation only, so reading an existing ticket remains stable.
-    if new_ticket and body.get('kind') == 'task' and 'record_only' not in body:
-        ver = body.get('verification')
-        if not isinstance(ver, list) or not ver or not all(isinstance(item, dict) for item in ver):
-            errs.append('新 task 票必须提供非空对象数组 verification；纯记录须使用 record_only.reason + verification="N/A"')
+    # 票 329 两段式（AC1/AC6）：开票不再要求结构化 verification——开工只写意图与边界，
+    # 验收在收口按真实 diff 对账（evidence.covers）。旧的「改几个文件就要几条验收」等数门
+    # 已删：verification 在场时只做形状校验（见下方 verification 逐条判读），不再与 scope 等数，
+    # 也不再为旧等数规则保留旁路——没有第二条路径可以让它复活。
 
     # Seven-dimension profile reason is mandatory for new task tickets at open
     # time (fail-closed); existing tickets never carried this field and are not
@@ -308,17 +373,6 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
                 pass
             else:
                 errs.append('verification 数组不得混用字符串与对象形态')
-            scope = body.get('scope')
-            if new_ticket and body.get('kind') == 'task' and ver and all(isinstance(item, dict) for item in ver):
-                if not isinstance(scope, list):
-                    errs.append('结构化 verification 新票必须提供 scope 数组')
-                else:
-                    if any(not isinstance(item, str) or not item.strip() for item in scope):
-                        errs.append('结构化 verification 新票的 scope 每项必须是非空字符串')
-                    if len(ver) != len(scope):
-                        errs.append(
-                            f'verification 与 scope 条目数不一致: verification={len(ver)}, scope={len(scope)}'
-                        )
             for i, predicate in enumerate(ver):
                 if isinstance(predicate, str):
                     if not schema_string_valid(predicate, legacy_item_rules):

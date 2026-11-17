@@ -779,6 +779,98 @@ verify_contract_gate() {
   return 0
 }
 
+# ---- 收口覆盖/越界对账门（票 329 AC2/AC3：按真实 diff 对账，fail-closed）----
+# 适用面＝新形态票（badeclares 两段式）：防线在「票面是否带 evidence 节」——带 evidence
+# （或 intent/boundaries）的票走本门；不带三节的存量票形态零回扫、零差异（与 ticket-ops
+# 既有「开票校验与读取校验分层」同口径：向前生效，旧票可读可走）。带 evidence 却过不了
+# 对账＝fail-closed 拒收并指名文件，绝无默认放行分支。
+coverage_scope_ticket() {
+  # $1=票本体：0＝新形态（须对账）；1＝存量形态（跳过并如实登记）；2＝判读失败（不可读）
+  [ -r "$1" ] || return 2
+  _cs_kind=$(python3 "${_engine}" json type "$1" 'evidence' 2>/dev/null) || _cs_kind=''
+  _cs_bd=$(python3 "${_engine}" json type "$1" 'boundaries' 2>/dev/null) || _cs_bd=''
+  # 任一面在场（object）即新形态；两面皆缺（引擎对缺失路径报 none/SM）即存量形态
+  case ${_cs_kind} in
+    object) return 0 ;;
+  esac
+  case ${_cs_bd} in
+    object) return 0 ;;
+  esac
+  return 1
+}
+
+coverage_gate() {
+  # $1=入口名（close|flip|flip-index）：done 三证之后、任何写入之前执行。
+  # 改动清单＝git diff --name-only <基线> -- . ＋ git ls-files --others --exclude-standard
+  # 的未跟踪新件，其中基线取当前分支与本仓主分支
+  # （main 优先、master 次之）的合并基；取不到主分支时代替为 HEAD。合并基口径覆盖
+  # 「本票的已提交改动＋尚未提交的工作区改动」，不把此前已收口的改动算进本票（与
+  # lane-commit 白名单门、ticket-audit 审查窗口的合并基口径同源）。
+  # 逐路径判：①越界（须命中 boundaries.must_change/may_change）；②缺覆盖（须命中
+  # evidence.covers[].paths，或已在 uncovered_justified 写明理由与兜底覆盖）；③未跑不算数
+  # （covers 缺 check/ran_at/output 即拒）。任一不过即 decision-required 拒收并指名文件，零写入。
+  _cv_entry=$1
+  coverage_scope_ticket "${ticket_file}" || _cv_scope_rc=$?
+  _cv_scope_rc=${_cv_scope_rc:-0}
+  case ${_cv_scope_rc} in
+    0) ;;
+    1)
+      printf 'ticket-ops: 覆盖对账门: %s 票 %s 为存量形态（无 evidence/boundaries 两节）——跳过覆盖对账（存量票零回扫，跳过事实如实登记）\n' "${_cv_entry}" "${id}"
+      return 0
+      ;;
+    *)
+      die1 "票 ${id} 覆盖对账门：票本体不可读、非合法 JSON 或缺引擎（ticket file=${ticket_file}）——未产生任何写入"
+      ;;
+  esac
+  [ -n "${verify_cmd}" ] || \
+    die1 "覆盖对账执行器 verify-contract.sh 不可用（同目录与 PATH 均未找到）——${_cv_entry} 预检停止：收口须按真实改动对账（票 329），落位后重跑；未产生任何写入"
+  if ! command -v git >/dev/null 2>&1 || ! git -C "${repo_root}" rev-parse --git-dir >/dev/null 2>&1; then
+    die1 "decision-required: ${_cv_entry} 至 done 覆盖对账不可核——当前不是 Git 仓库，拿不到真实改动清单（票 329 不允许无 diff 收口）；未产生任何写入"
+  fi
+  # 基线＝当前分支与主分支（main/master）的合并基。不用 HEAD：收口在 lane-commit 里发生在
+  # 产品提交之后，「相对 HEAD 的 diff」恒为空，会把真实改动误判为零改动。仓内没有主分支
+  # （纯记录仓/夹具）时才退到根提交，再由下方零改动分支如实登记。
+  #
+  # 落点不定（$repo_root 可以落在仓库子目录；ticket-ops 也支持 repo-root 参数与子目录语境），
+  # 所以先求 Git 顶再跑 git：同一仓库里的同一批改动必须给出同一份清单，与调用方 cwd 无关。
+  _cv_top=''
+  _cv_top=$(git -C "${repo_root}" rev-parse --show-toplevel 2>/dev/null) || _cv_top=''
+  [ -n "${_cv_top}" ] || _cv_top=${repo_root}
+  _cv_base=''
+  for _cv_main in main master; do
+    if (cd "${_cv_top}" && git rev-parse --verify --quiet "${_cv_main}^{commit}") >/dev/null 2>&1; then
+      _cv_base=$(cd "${_cv_top}" && git merge-base HEAD "${_cv_main}" 2>/dev/null) || _cv_base=''
+      break
+    fi
+  done
+  if [ -z "${_cv_base}" ]; then
+    _cv_base=$(cd "${_cv_top}" && git rev-list --max-parents=0 HEAD 2>/dev/null | tail -n 1) || _cv_base=''
+  fi
+  [ -n "${_cv_base}" ] || \
+    die1 "decision-required: ${_cv_entry} 至 done 覆盖对账不可核（拿不到基线提交）——未产生任何写入"
+  _cv_changed=$(mktemp "${TMPDIR:-/tmp}/tix-coverage.XXXXXX") || die1 '覆盖对账临时文件创建失败'
+  # 改动清单＝已提交/未提交的 diff＋未跟踪新文件：新增件同属「改过的文件」，只取 diff
+  # 会让新文件同时逃过覆盖门与越界门（fail-open），故一并列出。
+  (cd "${_cv_top}" && { git diff --name-only "${_cv_base}" -- .; git ls-files --others --exclude-standard -- .; }) > "${_cv_changed}" 2>/dev/null || { rm -f "${_cv_changed}"; die1 "${_cv_entry} 覆盖对账：取改动清单失败（git diff/ls-files exit 非 0）——未产生任何写入"; }
+  if [ ! -s "${_cv_changed}" ]; then
+    # 零改动不构成「通过」：AC2 要求按真实 diff 对账，没有 diff 说明没交付或基线取错，
+    # 一律 fail-closed 指名，不给出静默放行分支。
+    rm -f "${_cv_changed}"
+    die1 "decision-required: ${_cv_entry} 至 done 覆盖对账门：票 ${id} 相对基线 ${_cv_base} 零改动——无可对账的真实 diff（AC2 要求改过的每个文件被真实跑过的检查覆盖）；若确属纯记录收口请走 record_only 归档面，未产生任何写入"
+  fi
+  _cv_rc=0
+  sh "${verify_cmd}" --coverage "${ticket_file}" "${_cv_changed}" || _cv_rc=$?
+  rm -f "${_cv_changed}"
+  if [ "${_cv_rc}" -eq 2 ]; then
+    die2 "覆盖对账执行器用法/环境错误（exit 2）——${_cv_entry} 预检停止，未产生任何写入"
+  fi
+  if [ "${_cv_rc}" -ne 0 ]; then
+    die1 "decision-required: ${_cv_entry} 至 done 被覆盖对账门拒收——票 ${id} 的真实改动未全部覆盖或越出边界（verify-contract --coverage exit ${_cv_rc}，逐条明细见上方输出；缺覆盖请补 evidence.covers，确实无法覆盖的走 uncovered_justified 写明理由，越界须改回或按流程扩边界）——未产生任何写入"
+  fi
+  printf 'ticket-ops: 覆盖对账门: %s 放行（每个改动路径均被真实跑过的检查覆盖且不越界）\n' "${_cv_entry}"
+  return 0
+}
+
 # ---- patch 写点（票 328 第三轮 F1：票本体字段级补齐，同进程调唯一 JSON 引擎）----
 # 写法：逐条调 json-validator.py json set 得到全文临时件，全部成功后经 record_write
 # 单点原子替换；任一不合法即 fail-closed、零写入。本写点不触索引。
@@ -792,6 +884,8 @@ verify_contract_gate() {
 #           dispatch_mode / output_contract
 #   重档面：complexity / profile / complexity_reason / blocked_by / dispatch.<stage>.<KEY> /
 #           profile_reason.<D|B|I|U|S|M|O>
+#   两段式面（票 329）：intent / boundaries / evidence——开工写意图与边界、收口按真实 diff
+#           填证据覆盖，是计划卡就地补齐与重规划修订的正规面。
 # 显式禁列（任何深度）：id / kind / created_at / status / actual_time / checkpoint /
 #           checkpoint_ref / record_only / x-sample / x-tier-contract / lane / updated_at。
 # 路径段禁数字下标（禁数组伪造为对象）；已存在的非对象段不得穿越；写入后复核顶层 id
@@ -830,7 +924,24 @@ profile_reason.I
 profile_reason.U
 profile_reason.S
 profile_reason.M
-profile_reason.O'
+profile_reason.O
+intent
+intent=
+intent.goal
+intent.why
+intent.design
+intent.decisions
+boundaries
+boundaries=
+boundaries.must_change
+boundaries.may_change
+boundaries.wont_do
+boundaries.forbidden
+boundaries.budget
+evidence
+evidence=
+evidence.covers
+evidence.uncovered_justified'
 patch_field_deny='id
 kind
 created_at
@@ -1384,12 +1495,16 @@ else
   # 票 237：close/flip/flip-index 三入口至 task 票 done 同一双证门——actual_time 先于
   # 证据门（既有票 100 报文不变），证据门只认 ticket-audit --operation merge conformant。
   # 票 319：双证之后、任何写入之前追加谓词复跑门（三证制；门序不重排，只追加在双证后）。
+  # 票 329：覆盖对账门排在最后，且对 request 票与 task 票一视同仁——AC2 要求「改过的每个
+  # 文件都被真实跑过的检查覆盖」，request 票同样会改产品面；actual_time/证据门/谓词门对
+  # request 的既有豁免不变，覆盖门不继承该豁免（带 evidence 的新形态票一律对账）。
   case ${cmd} in
     flip|close)
       if [ "${status}" = 'done' ]; then
         actual_time_check || die1 "actual_time 收口校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（票 100 fail-closed）"
         audit_gate "${cmd}"
         verify_contract_gate "${cmd}"
+        coverage_gate "${cmd}"
       fi
       ;;
     flip-index)
@@ -1397,6 +1512,7 @@ else
         actual_time_check || die1 "actual_time 收口校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（票 100 fail-closed）"
         audit_gate 'flip-index'
         verify_contract_gate 'flip-index'
+        coverage_gate 'flip-index'
       fi
       ;;
   esac

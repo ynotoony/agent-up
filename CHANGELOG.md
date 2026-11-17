@@ -8,6 +8,15 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-11-17（两段式证据波：开工写意图与边界，收口按真实改动对账）
+
+- **票合同改为两段式**（本波）：开票只写**意图**（`intent`：目标／缘由／设计／决定）与**边界**（`boundaries`：必改／可砍／不做／禁区／预算），**不再要求写死验收命令**——`ticket-record.schema.json` 增三节（另增 `evidence`），ready 档开票门（`json-validator --new-ticket`）改断言意图与边界齐备；`boundaries.must_change` 与 `may_change` 至少一面非空（单面可为空数组，两面全空等于无边界；`wont_do`/`forbidden` 仍各须非空）。
+- **删掉等数规则**（本波）：`verification` 不再与 `scope` 条目等数——开票不再要求结构化谓词，谓词在场时只保留形状校验（`name`/`check` 非空、`expect` 与 `expect_exit` 二选一），旧形态票读取面无变化。
+- **收口按真实 diff 对账**（本波）：`verify-contract.sh --coverage <票本体> <改动清单>` 逐路径判两门——覆盖（须命中 `evidence.covers[].paths`，且每条 covers 带 `check`/`ran_at`/`output`，未跑不算数）与越界（须落在 `boundaries.must_change`/`may_change` 内）；`ticket-ops.sh close|flip|flip-index` 至 done 在原有三证之后接入该门，缺覆盖或越界即拒收并指名文件、零写入；`uncovered_justified` 须同时写理由与兜底覆盖，不是默认放行。基线取当前分支与主分支的合并基（与 lane-commit 白名单门同源），仓内无主分支时退回根提交；**无 diff 即拒收**，不给静默放行分支。
+- **派发合同改为派生**（本波）：`contract-build.sh --derive <stage> <NN>`（及 `check-dispatch-contract.sh --derive`）从 `intent`/`boundaries` 机械派生合同字段实值，输出与读 `dispatch` 节渲染逐字同形；手写的 `dispatch` 节路径保留（存量票零回扫）。
+- **存量票机械转换**（本波）：新增 `dev/tools/migrate-tickets.sh [--check] [NN...]`——`scope` 原样成为 `must_change`（问句形态进 `may_change`）、`out_of_scope`→`wont_do`、`forbidden`→`forbidden`（行为禁令原样搬迁，越界门只读 must_change/may_change）、`verification` 的检查原样进 `evidence.covers` 并标明「转换前定稿、未重跑」；派生不出意图的票拒转并列名，不替票主编造。
+- **跟不跟**：已初始化项目升级后，新票按两段式写；旧票照常可读可走（无 `evidence`/`boundaries` 的票跳过覆盖对账并如实登记）。
+
 ## 2026-11-16（计划态波 328：先排后做、文件即记忆）
 
 - **索引新增 `planned` 状态**（本波）：`issue-index.schema.json` 的 status 枚举纳入 `planned`（计划态）——只作文件记忆，零门禁、不计入待办前沿、不可被 `ticket-run start` 领取；`ready` 及以上取值语义不变，存量条目零回扫。

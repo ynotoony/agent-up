@@ -2,6 +2,14 @@
 # verify-contract.sh - 结构化验收谓词执行器
 # 严格校验对象数组字段后，逐条执行 check 并比对 expect 或 expect_exit。
 # 普通任务禁止空 verification；纯记录任务必须显式 record_only.reason + verification=N/A。
+# 票 329 两段式：新增 --coverage 模式——按真实 diff 对账（covers × boundaries），
+#   <changed-files> 为相对仓库根的路径清单（每行一条，通常为 git diff --name-only 输出）：
+#   ① 覆盖门：每个改动路径须被 evidence.covers[].paths 的某条命中（前缀匹配），否则拒收并指名文件；
+#      evidence.uncovered_justified 可逐条豁免，但必须写明理由，且其覆盖须在场（不是默认放行）；
+#   ② 越界门：每个改动路径须落在 boundaries.must_change 或 boundaries.may_change 内（前缀匹配），
+#      否则拒收并指名路径与两个允许集合。
+#   ③ 未跑不算数：每条被用到的 covers 须带 ran_at（真实执行时间）；缺即拒收。
+#   两门均 fail-closed：evidence/boundaries 缺失即拒收（旧形态票走收口门时须先补三节）。
 # JSON 解析唯一引擎＝同目录 json-validator.py（票 318：外部 JSON 解释器依赖移除；
 # 安装闭包同目录定位，python3 或引擎缺失即 fail-closed 非零退出，不静默降级）。
 set -eu
@@ -14,6 +22,125 @@ if [ $# -lt 1 ]; then
 fi
 
 ticket_file="$1"
+# 票 329：--coverage <ticket.json> <changed-files> —— 收口按真实 diff 对账（覆盖 + 越界）。
+if [ "${1:-}" = "--coverage" ]; then
+  if [ $# -ne 3 ]; then
+    echo "用法: $0 --coverage <ticket-file.json> <changed-files>" >&2
+    exit 2
+  fi
+  _self_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
+  _engine_cov="${_self_dir}/json-validator.py"
+  [ -f "${_engine_cov}" ] || { echo "错误: json-validator.py 不存在（安装闭包缺失）: ${_engine_cov}" >&2; exit 1; }
+  command -v python3 >/dev/null 2>&1 || { echo '错误: 需要 python3（覆盖对账依赖）' >&2; exit 1; }
+  [ -f "$2" ] || { echo "错误: 票本体不存在: $2" >&2; exit 1; }
+  [ -f "$3" ] || { echo "错误: 改动清单不存在: $3" >&2; exit 1; }
+  exec python3 - "$2" "$3" <<'PY'
+import json
+import sys
+
+
+def under(path, prefixes):
+    for pre in prefixes:
+        if not isinstance(pre, str):
+            continue
+        p = pre.rstrip('/')
+        if path == p or path.startswith(p + '/'):
+            return True
+    return False
+
+
+def main(ticket_path, changed_path):
+    try:
+        with open(ticket_path, encoding='utf-8') as fh:
+            body = json.load(fh)
+    except Exception as exc:  # noqa: BLE001
+        print(f'错误: 票本体不可读或非合法 JSON: {ticket_path}（{exc}）', file=sys.stderr)
+        return 1
+    ev = body.get('evidence')
+    bd = body.get('boundaries')
+    errs = []
+    if not isinstance(ev, dict):
+        errs.append('缺 evidence 节：收口须按真实改动对账（先补 evidence.covers）')
+    if not isinstance(bd, dict):
+        errs.append('缺 boundaries 节：收口须核对越界（先补 boundaries.must_change/may_change）')
+    if errs:
+        for e in errs:
+            print(f'coverage: FAIL: {e}', file=sys.stderr)
+        return 1
+
+    covers = ev.get('covers') or []
+    if not isinstance(covers, list) or not covers:
+        errs.append('evidence.covers 为空：未跑不算数')
+        covers = []
+    # 未跑不算数（AC2）：每条 covers 须同时留 check 原文、真实执行时间 ran_at 与输出位置
+    # output——只写命令不算跑过。形状与 ticket-record.schema.json evidence.covers 同源。
+    for idx, c in enumerate(covers):
+        if not isinstance(c, dict):
+            errs.append(f'evidence.covers[{idx}] 须为对象')
+            continue
+        for key in ('check', 'ran_at', 'output'):
+            if not str(c.get(key, '')).strip():
+                errs.append(f'evidence.covers[{idx}].{key} 为空：未跑不算数（须留命令原文、真实执行时间与输出位置）')
+    # 豁免口不得默认放行（AC2）：uncovered_justified 每条须写明理由，且指明哪条真实跑过的
+    # 检查为该路径兜底（covers 指向 evidence.covers[].check）；空理由或空兜底一律拒收。
+    just = {}
+    for item in (ev.get('uncovered_justified') or []):
+        if not isinstance(item, dict) or not str(item.get('path', '')).strip():
+            errs.append('uncovered_justified 条目须有非空 path')
+            continue
+        if not str(item.get('reason', '')).strip():
+            errs.append(f"uncovered_justified[{item.get('path')}] 缺理由：显式豁免不得无据")
+            continue
+        if not str(item.get('covers', '')).strip():
+            errs.append(f"uncovered_justified[{item.get('path')}] 缺兜底覆盖（covers 指向真实跑过的检查）：豁免不得默认放行")
+            continue
+        just[item['path'].rstrip('/')] = item['reason']
+
+    try:
+        with open(changed_path, encoding='utf-8') as fh:
+            changed = [ln.strip() for ln in fh if ln.strip()]
+    except Exception as exc:  # noqa: BLE001
+        print(f'错误: 改动清单不可读: {changed_path}（{exc}）', file=sys.stderr)
+        return 1
+
+    allowed = [x for x in (bd.get('must_change') or [])] + [x for x in (bd.get('may_change') or [])]
+    if not allowed:
+        errs.append('boundaries.must_change 与 may_change 同时为空：无允许范围，fail-closed')
+
+    for path in changed:
+        if allowed and not under(path, allowed):
+            errs.append(f'越界: {path}（不在 boundaries.must_change/may_change 内）')
+        hit = None
+        for c in covers:
+            if not isinstance(c, dict):
+                continue
+            if under(path, c.get('paths') or []):
+                hit = c
+                break
+        # 显式豁免只换「直接命中」，不换「不越界」——越界判定独立于覆盖判定，先于豁免。
+        if hit is None:
+            if path.rstrip('/') in just or path in just:
+                continue
+            errs.append(f'缺覆盖: {path}（无 evidence.covers 命中，且未在 uncovered_justified 登记理由与兜底覆盖）')
+        elif not str(hit.get('ran_at', '')).strip() or not str(hit.get('output', '')).strip():
+            errs.append(f'未跑不算数: 覆盖 {path} 的检查缺 ran_at/output: {hit.get("check", "")}')
+
+    if errs:
+        for e in errs:
+            print(f'coverage: FAIL: {e}', file=sys.stderr)
+        return 1
+    print(f'verify-contract: PASS（覆盖/越界对账通过：{len(changed)} 个改动路径，{len(covers)} 条覆盖记录）')
+    return 0
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        print('用法: coverage-core <ticket.json> <changed-files>', file=sys.stderr)
+        sys.exit(2)
+    sys.exit(main(sys.argv[1], sys.argv[2]))
+PY
+fi
+
 
 if [ ! -f "$ticket_file" ]; then
   echo "错误: 文件不存在 $ticket_file" >&2

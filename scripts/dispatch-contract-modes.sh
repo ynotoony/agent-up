@@ -282,4 +282,94 @@ check_template_drift() {
   return 0
 }
 
+# 从票面意图与边界派生派发合同字段实值（票 329 AC5）。
+# 语义：派发合同不再手写第二份——合同字段实值由票本体 intent / boundaries 两节机械派生：
+# goal→GOAL、why+design→TASK_DESCRIPTION、must_change→SCOPE_TREE、wont_do+out_of_scope→
+# OUT_OF_SCOPE、forbidden→FORBIDDEN_CHANGES、constraints→CONSTRAINTS、blocked_by→
+# DEPENDENCIES_BLOCKERS、risks+decisions→RISKS、budget→BUDGET_CHECKPOINTS；边界派生不出
+# 验收命令，VERIFICATION_COMMANDS 的实值是「收口按 evidence.covers 对账」的说明而非手写
+# 命令清单（两段式：开工不写验收）。REPOSITORY_PATH 与收口事实键不派生（现场取值）。
+# 输出＝逐字段 TAB 分隔（KEY<TAB>value，一行一键），由调用方按合同形态拼接。
+# 退出码：0 派生成功；1 fail-closed（缺 intent/boundaries）；2 环境错误（票本体不可读、键集权威缺失）。
+derive_stage_values() {
+  _dv_stage=$1
+  _dv_ticket=$2
+  _dv_schema=$3
+  _dv_required=$4
+  python3 - "$_dv_ticket" "$_dv_schema" "$_dv_stage" "$_dv_required" <<'PY'
+import json
+import sys
+
+ticket_path, schema_path, stage, required_raw = sys.argv[1:5]
+with open(ticket_path, encoding='utf-8') as fh:
+    body = json.load(fh)
+with open(schema_path, encoding='utf-8') as fh:
+    schema = json.load(fh)
+fields = required_raw.split()
+missing = [f for f in fields if f not in schema.get('contract_fields', {}).get(stage, [])]
+if missing:
+    sys.stderr.write('derive: FAIL: 字段清单来源不可核（%s）\n' % ','.join(missing))
+    sys.exit(2)
+
+
+def flat(value):
+    if isinstance(value, str):
+        return ' '.join(value.split())
+    if isinstance(value, list):
+        return '；'.join(x for x in (flat(v) for v in value) if x)
+    if isinstance(value, dict):
+        return '；'.join('%s=%s' % (k, flat(v)) for k, v in value.items() if flat(v))
+    return ''
+
+
+intent = body.get('intent')
+boundaries = body.get('boundaries')
+if not isinstance(intent, dict) or not isinstance(boundaries, dict):
+    sys.stderr.write('derive: FAIL: 票 %s 缺 intent/boundaries 两节（派发合同由意图与边界派生，两段式后的票须先写意图与边界）\n' % body.get('id', '?'))
+    sys.exit(1)
+
+decisions = intent.get('decisions') or []
+values = {}
+for key in fields:
+    if stage != 'implementation':
+        values[key] = ''
+        continue
+    if key == 'GOAL':
+        values[key] = flat(intent.get('goal'))
+    elif key == 'TASK_DESCRIPTION':
+        values[key] = flat([intent.get('why'), intent.get('design')])
+    elif key == 'SCOPE_TREE':
+        values[key] = '\n'.join(boundaries.get('must_change') or [])
+    elif key == 'OUT_OF_SCOPE':
+        values[key] = '；'.join(flat(v) for v in (boundaries.get('wont_do') or []) + (body.get('out_of_scope') or []))
+    elif key == 'FORBIDDEN_CHANGES':
+        values[key] = '；'.join(flat(v) for v in boundaries.get('forbidden') or [])
+    elif key == 'CONSTRAINTS':
+        values[key] = flat(body.get('constraints'))
+    elif key == 'CONTEXT_EVIDENCE':
+        values[key] = flat([intent.get('design'), body.get('context')])
+    elif key == 'ACCEPTANCE_CRITERIA':
+        values[key] = '验收按 evidence.covers 收口对账：改过的每个文件须被至少一条真实跑过的检查覆盖，且改动落在 boundaries.must_change/may_change 内（两门 fail-closed）'
+    elif key == 'VERIFICATION_COMMANDS':
+        values[key] = '开工不写验收（两段式）；收口跑 sh agent-up/scripts/verify-contract.sh --coverage <票本体> <git diff --name-only 清单>，覆盖与越界两门 fail-closed'
+    elif key == 'DEPENDENCIES_BLOCKERS':
+        deps = body.get('blocked_by') or []
+        values[key] = '；'.join(deps) if deps else '无'
+    elif key == 'RISKS':
+        values[key] = '；'.join(flat(r) for r in list(body.get('risks') or []) + list(decisions))
+    elif key == 'BUDGET_CHECKPOINTS':
+        values[key] = flat(boundaries.get('budget')) or '按合同 Budget/Checkpoints 执行'
+    elif key == 'ESTIMATED_TIME':
+        values[key] = flat(body.get('estimated_time')) or '未估算'
+    elif key == 'TICKET_ID':
+        values[key] = str(body.get('id', ''))
+    else:
+        # REPOSITORY_PATH 与收口事实键（ACTUAL_TIME 等）不派生：由调用方/Git 现场取值
+        values[key] = ''
+for key in fields:
+    sys.stdout.write(key + '\t' + values.get(key, '') + '\n')
+sys.exit(0)
+PY
+}
+
 # 主入口

@@ -48,7 +48,7 @@ Actual Time:
 
 `Goal` 用可观察结果；`Scope` 以树结构列允许修改的路径（首行仓库绝对根，其下 `├──`/`└──` 列相对路径，目录以 `/` 结尾）；`Context / Evidence` 列必读文件；`Output Contract` 规定报告格式。`Budget / Checkpoints` 未写明默认每段 80 次工具调用，超预算先落盘 Checkpoint（C7）。`Estimated Time` 四档 `≤0.5h/0.5-2h/半天/多天`，C0 票记 `N/A`；`Actual Time` 收口填净工作时长。
 
-派发配套：改动面随 `Scope` 逐条列出，验收谓词随 `Verification` 逐条对应（条数相等，不等即合同不完整）；澄清答案补进合同原文；派发前核对改动牵连面写入 `Out of Scope`。
+派发配套：两段式票开工只写意图与边界，合同由 `contract-build.sh --derive` 派生；收口按 `git diff` 对账 `evidence.covers`。澄清答案补进合同原文；派发前核对改动牵连面写入 `Out of Scope`。
 
 ### 检查点纪律
 

@@ -1,5 +1,7 @@
 #!/bin/sh
-# Input: <stage> <NN> [repo-root]——stage ∈ implementation|review|commit（派发阶段），
+# Input: <stage> <NN> [repo-root]（读票面 dispatch 节渲染）／--derive <stage> <NN> [repo-root]
+#        （票 329：按票面 intent/boundaries 两节机械派生同一份合同，不再手写第二份）——
+#        stage ∈ implementation|review|commit（派发阶段），
 #        NN＝票号段（^[0-9]{2,}$，定位 facts/requirements/tickets/<NN>-<slug>.json，
 #        按票本体 id 口径筛选后恰一命中方渲染；派生件如 <id>.review-evidence.json 带
 #        点号、不参与计数，同 NN 多件真实本体仍 fail-closed 指名）；repo-root 可选
@@ -40,8 +42,11 @@ NL='
 
 usage() {
   cat <<'USAGE'
-用法: sh contract-build.sh <stage> <NN> [repo-root]
+用法: sh contract-build.sh [--derive] <stage> <NN> [repo-root]
 参数:
+  --derive     派生模式（票 329）：不读票面 dispatch 节，按 intent/boundaries 两节机械
+               派生合同字段实值（dispatch-contract-modes.sh derive_stage_values），
+               输出形态与读 dispatch 节渲染逐字同形（{{KEY}} 行＋实值行块）
   stage        派发阶段: implementation | review | commit
   NN           票号段（^[0-9]{2,}$）——定位 facts/requirements/tickets/<NN>-<slug>.json，
                按票本体 id 口径筛选后恰一命中方渲染（派生件 <id>.review-evidence.json
@@ -61,6 +66,11 @@ USAGE
 case "${1:-}" in
   -h|--help) usage; exit 0 ;;
 esac
+derive_mode=''
+if [ "${1:-}" = '--derive' ]; then
+  derive_mode=1
+  shift
+fi
 [ $# -ge 2 ] && [ $# -le 3 ] || { usage >&2; exit 2; }
 stage=$1
 nn=$2
@@ -141,10 +151,50 @@ dc_required=$(LC_ALL=C awk -v sect="\"${stage}\":" '
 [ -n "$dc_required" ] || \
   die1 "dispatch-contract.schema.json 无 ${stage} 阶段必备字段定义（键集权威文件损坏或漂移）"
 
+# 派生模式（票 329）：字段清单不变（仍取 contract_fields），值改由票面 intent/boundaries
+# 两节机械派生——派发合同不再手写第二份。派生不出即 exit 1 零 stdout（fail-closed）。
+if [ -n "$derive_mode" ]; then
+  [ -f "${_self_dir}/dispatch-contract-modes.sh" ] || \
+    die2 "派生模块 dispatch-contract-modes.sh 不在脚本同目录: ${_self_dir}（安装闭包须随 contract-build 同落位）"
+  # shellcheck disable=SC1090,SC1091  # 模式模块路径由脚本目录推导（动态源，静态视野不可跟随）
+  . "${_self_dir}/dispatch-contract-modes.sh"
+  _drv_out=$(derive_stage_values "${stage}" "${ticket_file}" "${_dc_schema}" "${dc_required}") || \
+    die1 "票 ${ticket_id} 派发合同派生失败（票面缺 intent/boundaries 两节或字段清单来源不可核，零 stdout）"
+  contract=''
+  # shellcheck disable=SC2086  # 字段清单逐名一行，刻意按空白分词
+  for key in $dc_required; do
+    val=$(printf '%s\n' "${_drv_out}" | LC_ALL=C awk -F '\t' -v k="${key}" '$1 == k { print $2; exit }')
+    if [ "${key}" = 'REPOSITORY_PATH' ]; then
+      val=$(resolve_repo_root "${repo_root}" 2>/dev/null) || val="${repo_root}"
+    fi
+    [ -n "$(printf '%s' "${val}" | tr -d ' \t\r\n')" ] || val='（收口时按实际写入）'
+    if [ -z "$contract" ]; then
+      contract="{{${key}}}${NL}${val}"
+    else
+      contract="${contract}${NL}${NL}{{${key}}}${NL}${val}"
+    fi
+  done
+  _cb_tmp=$(mktemp "${TMPDIR:-/tmp}/cbuild.XXXXXX")
+  _cb_out=$(mktemp "${TMPDIR:-/tmp}/cbuild.XXXXXX")
+  # shellcheck disable=SC2329  # cleanup 经 trap EXIT/HUP/INT/TERM 回调（shellcheck 0.11.0「trap＋无条件 exit」组合下的单文件视野误报）
+  cleanup() {
+    rm -f "${_cb_tmp}" "${_cb_out}"
+  }
+  trap cleanup EXIT HUP INT TERM
+  printf '%s\n' "$contract" > "$_cb_tmp"
+  if ! sh "$_dc_checker" --check "$_cb_tmp" > "$_cb_out" 2>&1; then
+    cat "$_cb_out" >&2
+    die1 "派生合同自校验未过（check-dispatch-contract --check exit 非 0）——零输出（fail-closed）"
+  fi
+  rm -f "$_cb_tmp" "$_cb_out"
+  _cb_tmp=''; _cb_out=''
+  printf '%s\n' "$contract"
+  exit 0
+fi
 # 阶段键集恰等门（评审整改）：本阶段对象不得携带 contract_fields 之外的键、也不得缺键
 # ——越键/缺键即 exit 1 零 stdout，报文逐键指名（此前开票 dispatch 门删除后由本门承接）。
 python3 "$_engine" json len "$ticket_file" "dispatch.${stage}" >/dev/null 2>&1 || \
-  die1 "票 ${ticket_id} 缺 dispatch.${stage} 阶段对象（派发阶段须在票面 dispatch 节填齐本阶段合同数据）"
+  die1 "票 ${ticket_id} 缺 dispatch.${stage} 阶段对象（派发阶段须在票面 dispatch 节填齐本阶段合同数据；两段式后的新票用 --derive 从意图与边界派生）"
 _dc_diff=$(DC_REQUIRED="${dc_required}" python3 - "$ticket_file" "dispatch.${stage}" <<'PY'
 import json
 import os

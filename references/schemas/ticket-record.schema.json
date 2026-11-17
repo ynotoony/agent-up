@@ -30,9 +30,9 @@
               "minItems": 5,
               "items": {
                 "type": "string",
-                "enum": ["goal", "priority_reason", "scope", "acceptance|verification", "context|origin"]
+                "enum": ["goal", "priority_reason", "scope", "acceptance|verification|intent", "context|origin"]
               },
-              "description": "planned 档必填面（五面，'|' 分列＝该组任取其一在场即可）。只断言在场且非空（数组字段非空数组、字符串 strip 后非空），不校验条目格式、不要求等数；缺项即拒开零写入。"
+              "description": "planned 档必填面（五面，'|' 分列＝该组任取其一在场即可）。只断言在场且非空（数组字段非空数组、字符串 strip 后非空），不校验条目格式、不要求等数；缺项即拒开零写入。两段式证据后「完成口径」一面可由 intent 节承载（目标/设计即完成口径），acceptance/verification 不再被强制。"
             }
           }
         },
@@ -164,7 +164,7 @@
         "debt",
         "chore"
       ],
-      "description": "可选。票类别＝问题性质轴（驱动流程，不承载保留政策），开票时声明；缺省视同 chore：bug——坏了，行为不合预期，须修复并带回归验证（verification 必须至少含一条回归验证句：复现路径或回归断言；开票时自查、Review 按验收逐项核对，流程职责非机械门禁，要求见卡片定义节）；enhancement——更好，现有行为可用但不理想，须带验收口径；debt——欠账，已知技术债或权宜实现，须带复发风险说明；chore——保养，依赖升级、清理等例行维护，即做即走。类别不决定保留：所有票默认永久保留，保留语义见 R-DP-039 读取面纪律。旧三值 decision/procedural/temporal 退役：存量票零回扫，旧值原样保留不校验、不补不改（open 校验只对新票时点生效）。"
+      "description": "可选。票类别＝问题性质轴（驱动流程，不承载保留政策），开票时声明；缺省视同 chore：bug——坏了，行为不合预期，须修复并带回归验证（须在 `verification`（若提供）或 `evidence.covers` 中至少留一条回归验证句：复现路径或回归断言；开票时自查、Review 按验收逐项核对，流程职责非机械门禁，要求见卡片定义节）；enhancement——更好，现有行为可用但不理想，须带验收口径；debt——欠账，已知技术债或权宜实现，须带复发风险说明；chore——保养，依赖升级、清理等例行维护，即做即走。类别不决定保留：所有票默认永久保留，保留语义见 R-DP-039 读取面纪律。旧三值 decision/procedural/temporal 退役：存量票零回扫，旧值原样保留不校验、不补不改（open 校验只对新票时点生效）。"
     },
     "estimated_time": {
       "type": "string",
@@ -375,7 +375,7 @@
           "description": "机器可执行格式：结构化验收对象数组。每个对象包含 name、check，并且 expect 与 expect_exit 恰好提供一个；验证器直接运行命令并比对结果。"
         }
       ],
-      "description": "验收谓词。三形态：字符串（存量散文）、字符串数组（存量兼容）、或对象数组（结构化机器可执行定义；新票开票时须与 scope 条目等数）。"
+      "description": "验收谓词。三形态：字符串（存量散文）、字符串数组（存量兼容）、或对象数组（结构化机器可执行定义）。两段式证据：验收绑定真实检查，不再与 scope 条目等数——开工时只写意图与边界（intent/boundaries），收口时按真实 diff 对账（evidence.covers：改过的每个文件须被至少一条真实跑过的检查覆盖且不越界）；新票开票不再要求本节，存量票读取面形状校验（name/check 非空、expect 与 expect_exit 二选一）原样保留。"
     },
     "output_contract": {
       "type": "string",
@@ -515,6 +515,192 @@
         }
       },
       "description": "派发合同数据节（2026-10-26 增补；现行为派发阶段数据，开票不强制）。承载三阶段派发合同渲染所需的逐字段实值：三阶段对象 implementation/review/commit 各为可选对象（开票可完全不带本节，或只带已确定阶段），各阶段 required 数组＝dispatch-contract.schema.json contract_fields 同名清单的镜像投影（键集权威在该字典，两处漂移由 tests 套件守卫核对）。每键值＝渲染合同时对应 {{KEY}} 占位符的实值，类型为字符串；本 schema 只约束形状，不强制非空白——派发阶段完整性（strip 后非空）由 scripts/contract-build.sh 与 check-dispatch-contract.sh 在派发时点执行，收口事实（ACTUAL_TIME、Review 结论、Commit pass 指针等）由收口工具按实际写入，开票不预填未来证据。消费面＝scripts/contract-build.sh <stage> <NN>（读 dispatch.<stage>.<KEY> 渲染合同到 stdout，输出前经 check-dispatch-contract.sh --check 自校验）；无节票在派发阶段由 contract-build.sh fail-closed 报缺（存量票零回扫，take/flip 与读取校验均不要求本节）。"
+    },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "goal",
+        "why",
+        "design",
+        "decisions"
+      ],
+      "properties": {
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "description": "意图·目标：这次要达成什么（一行可判定）。"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "description": "意图·缘由：为什么现在做、解决什么问题。"
+        },
+        "design": {
+          "type": "string",
+          "minLength": 1,
+          "description": "意图·设计：打算怎么改（技术路线概览，不求逐文件）。"
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "意图·决定：已拍板的关键取舍（每元素一条）。"
+        }
+      },
+      "description": "意图节（两段式第一段）：开工时只写目标/缘由/设计/决定，不写验收命令。可执行性由收口阶段按真实 diff 对账保障（evidence 节）。"
+    },
+    "boundaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "must_change",
+        "may_change",
+        "wont_do",
+        "forbidden"
+      ],
+      "properties": {
+        "must_change": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "边界·必改：必须触及的路径（相对仓库根的文件或目录前缀，逐条）。"
+        },
+        "may_change": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "边界·可砍：允许触及但可放弃的路径；不在必改与可砍内即越界。"
+        },
+        "wont_do": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "边界·不做：明确不做的范围（口径，非路径）。"
+        },
+        "forbidden": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "边界·禁区：无论如何不得触碰的路径或行为。"
+        },
+        "budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "calls": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "工具调用预算（可选）。"
+            },
+            "time": {
+              "type": "string",
+              "minLength": 1,
+              "description": "时间预算（可选，自由文本）。"
+            },
+            "checkpoints": {
+              "type": "string",
+              "minLength": 1,
+              "description": "检查点约定（可选）。"
+            }
+          },
+          "description": "边界·预算（可选对象）：工具调用/时间/检查点。"
+        }
+      },
+      "description": "边界节（两段式第一段）：必改/可砍/不做/禁区/预算。must_change 与 may_change 至少一面非空，单面可为空数组；wont_do/forbidden 各须非空。收口时 git diff 的每个路径必须命中必改或可砍（不越界），且每个被改路径须被至少一条真实执行过的检查覆盖（evidence.covers）。"
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "covers": {
+          "type": "array",
+          "minItems": 1,
+          "description": "证据·覆盖：收口对账的最小单元——每条＝一条真实跑过的检查及其覆盖路径（check/ran_at/output 三键必填：未跑不算数）。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "check",
+              "paths",
+              "ran_at",
+              "output"
+            ],
+            "properties": {
+              "check": {
+                "type": "string",
+                "minLength": 1,
+                "description": "真实执行过的检查命令（留档原文）。"
+              },
+              "paths": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "该检查覆盖的路径（相对仓库根）。"
+              },
+              "ran_at": {
+                "type": "string",
+                "minLength": 1,
+                "description": "真实执行时间（ISO 8601；未跑不许写）。"
+              },
+              "output": {
+                "type": "string",
+                "minLength": 1,
+                "description": "输出位置（日志路径 / checkpoint 锚点）。"
+              },
+              "expect_exit": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "期望退出码（可选，缺省 0）。"
+              }
+            },
+            "description": "一条覆盖记录：check（执行的命令）+ paths（其覆盖的路径）+ ran_at（真实执行时间）+ output（输出位置）+ 可选 expect_exit；ran_at/output 必填——未跑不算数。"
+          },
+          "description": "证据·覆盖：收口对账的最小单元——每条＝一条真实跑过的检查及其覆盖路径。"
+        },
+        "uncovered_justified": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "reason",
+              "covers"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "covers": {
+                "type": "string",
+                "minLength": 1,
+                "description": "哪条真实跑过的检查为该路径兜底（指向 evidence.covers[].check 原文或检查名）。空即拒收：豁免不得无据。"
+              }
+            }
+          },
+          "description": "可选。确实无法被某条检查直接命中的路径——须写明理由且指明为其兜底的覆盖（covers 必填）；收口时逐条列示交 Review，不作为免责旁路自动放行。"
+        }
+      },
+      "description": "证据节（两段式第二段）：收口时按真实 diff 对账填写——改过的每个文件须被至少一条 covers.paths 命中（前缀匹配），且 covers 须真实跑过（check/ran_at/output 三键在场，未跑不算数）；uncovered_justified 只收「理由＋兜底覆盖（covers）」齐备的条目。空 evidence 在 ready 阶段合法（开工不写验收），收口门（ticket-ops close|flip|flip-index 至 done）要求非空且对账通过。"
     },
     "record_only": {
       "type": "object",
