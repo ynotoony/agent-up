@@ -82,7 +82,7 @@ C1+ 实现/审查/提交写入面按 `rules/project.md` §3 三层表（C1）。
 
 每个 worktree 用自己的真实依赖目录（不软链、不共享）：依赖装进该 worktree 的 `node_modules`；准备入口发现其为符号链接即拒绝并指名绝对路径，移除后独立安装。
 
-准备依赖运行 `rules/implementation/scripts/worktree-deps.sh <worktree-root>`：安装前逐项断言目标根与各 workspace 的 `package.json` 在位，缺失即停指名路径（fail-closed 零安装）；目标根无 `package.json` 视为非 npm 仓库，skip 以 0 退出；断言全过后安装，装后断言 `node_modules` 为真实目录。克隆加速默认关闭，仅安装成本确需时以 `--clone-accel --clone-from <dir>` 开启（不支持 clonefile 即回退复制）。
+准备依赖运行 `rules/implementation/scripts/worktree-deps.sh <worktree-root>`（随 `--fast-lane` 门控入安装闭包）：安装前逐项断言目标根与各 workspace 的 `package.json` 在位，缺失即停指名路径（fail-closed 零安装）；目标根无 `package.json` 视为非 npm 仓库，skip 以 0 退出；断言全过后安装，装后断言 `node_modules` 为真实目录。克隆加速默认关闭，仅安装成本确需时以 `--clone-accel --clone-from <dir>` 开启（不支持 clonefile 即回退复制）。
 
 创建与准备是两步：创建命令只建 worktree 并提示准备入口，不自动安装；落位以安装政策为准，未落位按完成行提示在站内准备。
 

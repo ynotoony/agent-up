@@ -8,6 +8,12 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-11-17（安装闭包补件波 330：规则点名脚本随包落位）
+
+- **悬空引用收口**（本波）：`discipline.md` §9 点名的 `worktree-deps.sh` 与 `SKILL.md` §4 历史票政策③ 点名的 `check-stale-claims.sh` 此前均未在安装政策登记，装包项目照规则做会撞文件不存在。本波补登 11 行：`worktree-deps.sh` 随 `--fast-lane` 落位；`check-stale-claims.sh`、断言组注册表 `stale-claims-checks.rules` 与 `stale-s1`～`stale-s8` 八件分片随 `--ticket-ops` 落位（其余运行依赖 `common-helpers.sh`／`dp-load-rules.sh`／`json-validator.py` 原已在闭包）。
+- **health-summary 报警区恢复可用**（本波）：该区按 `check-stale-claims.sh` 文件存在性守护调用，此前在 ticket-ops 项目恒显示「不可用」；升级后即走真实扫描，四分区格式与判定语义零变化。
+- **要不要跟**：采用任务票体系（`--ticket-ops`）的项目建议跟——升级后 `rules/implementation/scripts/` 应含 `check-stale-claims.sh` 与注册表、八件分片；启用快道的项目另得 `worktree-deps.sh`。未装票务脚本的项目不受影响。
+
 ## 2026-11-17（两段式证据波：开工写意图与边界，收口按真实改动对账）
 
 - **票合同改为两段式**（本波）：开票只写**意图**（`intent`：目标／缘由／设计／决定）与**边界**（`boundaries`：必改／可砍／不做／禁区／预算），**不再要求写死验收命令**——`ticket-record.schema.json` 增三节（另增 `evidence`），ready 档开票门（`json-validator --new-ticket`）改断言意图与边界齐备；`boundaries.must_change` 与 `may_change` 至少一面非空（单面可为空数组，两面全空等于无边界；`wont_do`/`forbidden` 仍各须非空）。
