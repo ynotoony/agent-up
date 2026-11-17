@@ -2,7 +2,7 @@
 # Input: <NN> <command> [args]——command ∈ next|start|contract|record|verify-dispatch|repair
 #        （可恢复协调器六子命令），或 legacy implementation|review|commit。NN 定位唯一
 #        任务票；repo-root 缺省按脚本落位推导。contract 收 implementation|review；
-#        record 收收据 JSON 文件；verify-dispatch 收 implementation|review|commit
+#        record 收收据 JSON 文件；verify-dispatch 收 implementation|review
 #        与可选合同文件；next 另收 --clear-intent（显式清除残留 intent）。
 # Output: 六子命令各自只做一步、只经已登记幂等工具产生副作用，并在有副作用动作前写
 #         intent（<git-common-dir>/ticket-run/<NN>.intent，逐步 started/done），故同一
@@ -70,15 +70,7 @@ fi
 
 # 记录写入 module（票 272）：票本体与索引路径经其路径表解析，checkpoint.commit 字段级
 # 改写经 record_set_json（同一把记录层写锁＋唯一 JSON 引擎序列化）；缺失即 fail-closed。
-_record_store=$(dirname "$0")/record-store.sh
-if [ -f "$_record_store" ]; then
-  # shellcheck source=agent-up/scripts/record-store.sh  # 动态同目录加载
-  # shellcheck disable=SC1091  # 共享库由运行时同目录定位，单文件分析无法跟随动态路径
-  . "$_record_store"
-else
-  printf 'ticket-run: FAIL: 记录写入 module 缺失: %s\n' "$_record_store" >&2
-  exit 2
-fi
+load_module "$(dirname "$0")/record-store.sh" '记录写入 module 缺失'
 
 NL='
 '
@@ -219,8 +211,8 @@ case $cmd in
     stage=$1
     shift
     case $stage in
-      implementation|review|commit) ;;
-      *) die2 "verify-dispatch 的 stage 须为 implementation|review|commit: ${stage}" ;;
+      implementation|review) ;;
+      *) die2 "verify-dispatch 的 stage 须为 implementation|review: ${stage}" ;;
     esac
     if [ $# -ge 2 ]; then
       contract_arg=$1
@@ -252,7 +244,7 @@ fi
 [ -n "$_rr" ] || die2 '仓库根不可用，请显式传 repo-root'
 repo_root=$_rr
 [ -d "$repo_root" ] || die2 "仓库根不存在: ${repo_root}"
-repo_root=$(CDPATH='' cd -- "$repo_root" && pwd -P) || die2 '仓库根物理路径不可解析'
+repo_root=$(require_repo_root "$repo_root") || die2 '仓库根物理路径不可解析'
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) || die2 '脚本目录不可解析'
 
 # 票 269：唯一 JSON 引擎只认安装闭包同目录，不读包工作树副本；缺失 fail-closed
@@ -1254,7 +1246,8 @@ case $verdict in
 esac
 
 # 归一化白名单：一行一文件；路径边界先于 check-gates 与 git add。
-whitelist_paths=$(printf '%s\n' "$file_whitelist" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | awk 'NF')
+whitelist_paths=$(printf '%s\n' "$file_whitelist" | tr ',' '\n' \
+  | while IFS= read -r _wl_entry; do trim "$_wl_entry"; printf '\n'; done | awk 'NF')
 [ -n "$whitelist_paths" ] || die1 'FILE_WHITELIST 为空'
 worktree_real=$(realpath "$worktree" 2>/dev/null) || die2 'worktree realpath 解析失败'
 IFS=$NL
@@ -1299,7 +1292,7 @@ if [ -n "$record_authorization" ]; then
     [ "$flip_id" = "$ticket_id" ] || die1 "索引翻转 id 与票不符: ${flip_id} ≠ ${ticket_id}"
     # 票 328：词表与 ticket-ops flip-index 同口径（九值含 planned）；回退迁入方向门
     # （目标 planned 仅接受 ready→planned）由 ticket-ops 锁内预检统一承载，本件不复制。
-    printf '%s' "$flip_status" | grep -Eq '^(planned|ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || die1 "索引翻转 status 非法: ${flip_status}"
+    is_status "$flip_status" || die1 "索引翻转 status 非法: ${flip_status}"
     printf '%s' "$flip_updated" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$' || die1 "索引翻转 updated_at 非法: ${flip_updated}"
     record_flips="${record_flips}${line}${NL}"
   done
@@ -1331,19 +1324,7 @@ sh "$check_gates" "$worktree" "$gate_file" || die1 'commit 范围或验证门禁
 
 # ---- 产品提交：只暂存白名单，防御性核对暂存面不越界 ----
 
-for path in $whitelist_paths; do
-  git -C "$worktree" add -- "$path" || die1 "git add 失败: ${path}"
-done
-staged=$(git -c core.quotePath=false -C "$worktree" diff --cached --name-only)
-[ -n "$staged" ] || die1 '白名单内无实际改动，不创建空提交'
-for path in $staged; do
-  needle="${NL}${path}${NL}"
-  case "${NL}${whitelist_paths}${NL}" in
-    *"$needle"*) ;;
-    *) die1 "暂存内容越出白名单: ${path}" ;;
-  esac
-done
-git -C "$worktree" commit -m "$commit_message" || die1 '产品提交创建失败'
+whitelist_commit "$worktree" "$whitelist_paths" "$commit_message"
 product_commit=$(git -C "$worktree" rev-parse HEAD)
 printf 'ticket-run: 产品提交: %s\n' "$product_commit"
 

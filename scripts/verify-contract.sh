@@ -17,7 +17,7 @@ set -eu
 # 用法检查
 if [ $# -lt 1 ]; then
   echo "用法: $0 <ticket-file.json>" >&2
-  echo "示例: $0 facts/requirements/tickets/165-workflow-schema-v2.json" >&2
+  echo "示例: $0 facts/requirements/tickets/<NN>-<slug>.json" >&2
   exit 2
 fi
 

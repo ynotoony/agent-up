@@ -357,7 +357,7 @@ while IFS= read -r line || [ -n "${line}" ]; do
     *:*)
       key=${line%%:*}
       val=${line#*:}
-      val=$(printf '%s' "${val}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+      val=$(trim "${val}")
       case ${key} in
         lane)
           [ "${lane_seen}" -eq 0 ] || die1 'lane 行重复'
@@ -400,7 +400,7 @@ while IFS= read -r line || [ -n "${line}" ]; do
               *,*) rest=${rest#*,} ;;
               *) rest='' ;;
             esac
-            entry=$(printf '%s' "${entry}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+            entry=$(trim "${entry}")
             [ -n "${entry}" ] || die1 'whitelist 含空条目'
             whitelist="${whitelist}${entry}${NL}"
           done
@@ -426,8 +426,8 @@ while IFS= read -r line || [ -n "${line}" ]; do
             *:*) f_field=${f_rest%%:*} ; f_rest2=${f_rest#*:} ;;
             *) die1 "flips 行须为 file:field:value 三段: ${val}" ;;
           esac
-          f_file=$(printf '%s' "${f_file}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-          f_field=$(printf '%s' "${f_field}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          f_file=$(trim "${f_file}")
+          f_field=$(trim "${f_field}")
           [ -n "${f_file}" ] || die1 "flips 行文件名为空: ${val}"
           [ -n "${f_field}" ] || die1 "flips 行 field 为空: ${val}"
           if [ "${f_field}" = 'index' ]; then
@@ -455,7 +455,7 @@ while IFS= read -r line || [ -n "${line}" ]; do
             n_index_flip=$((n_index_flip + 1))
           else
             f_val=${f_rest2}
-            f_val=$(printf '%s' "${f_val}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+            f_val=$(trim "${f_val}")
             [ -n "${f_val}" ] || die1 "flips 行 value 为空: ${val}"
             case ${f_val} in
               *"${TAB}"*) die1 "flips 行各段不得含制表符: ${val}" ;;
@@ -725,7 +725,7 @@ for flip in ${flips}; do
       die1 "索引条目 id 不合 issue-index schema 口径（^[0-9]{2,}-[a-z0-9-]+\$）: ${f_id}"
     # 票 328：状态机九值含 planned 计划态（索引枚举同源 issue-index.schema.json）；快道
     # 翻转与投影识别口径与 ticket-ops flip-index 逐字一致。
-    printf '%s' "${f_status}" | grep -Eq '^(planned|ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || \
+    is_status "${f_status}" || \
       die1 "索引条目 status 不合状态机取值（裸值，不带冒号后缀）: ${f_status}"
     printf '%s' "${f_updated}" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$' || \
       die1 "索引条目 updated_at 不合 ISO 8601 口径（YYYY-MM-DDTHH:MM[:SS]）: ${f_updated}"
@@ -770,18 +770,8 @@ fi
 
 # ---- 产品提交（白名单内暂存，防御性核对后提交） ----
 
-for wpath in ${whitelist}; do
-  git -C "${repo_root}" add -- "${wpath}" || die1 "git add 失败: ${wpath}"
-done
-
-staged=$(git -c core.quotePath=false -C "${repo_root}" diff --cached --name-only)
-[ -n "${staged}" ] || die1 '白名单内无实际改动，无提交可创建'
-for spath in ${staged}; do
-  lc_nlset_contains "${whitelist}" "${spath}" || \
-    die1 "防御性核对失败：暂存内容越出白名单: ${spath}"
-done
-
-git -C "${repo_root}" commit -m "${message}" || die1 '产品提交创建失败'
+whitelist_commit "${repo_root}" "${whitelist}" "${message}" \
+  '白名单内无实际改动，无提交可创建' '防御性核对失败：暂存内容越出白名单'
 cid1=$(git -C "${repo_root}" rev-parse HEAD)
 subject1=$(git -C "${repo_root}" log -1 --format=%s "${cid1}")
 diffsum1=$(git -C "${repo_root}" diff-tree --root --no-commit-id --name-status -r "${cid1}" | tr '\t' ' ' | paste -sd, -)

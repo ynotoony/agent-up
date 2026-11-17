@@ -130,27 +130,11 @@ else
 fi
 
 # 记录写入 module（票 272）：记录路径表与三个写动词的唯一来源；缺失即 fail-closed
-_record_store=$(dirname "$0")/record-store.sh
-if [ -f "$_record_store" ]; then
-  # shellcheck source=agent-up/scripts/record-store.sh  # 动态同目录加载
-  # shellcheck disable=SC1091  # 共享库由运行时同目录定位，单文件分析无法跟随动态路径
-  . "$_record_store"
-else
-  printf 'ticket-ops: FAIL: 记录写入 module 缺失: %s\n' "$_record_store" >&2
-  exit 2
-fi
+load_module "$(dirname "$0")/record-store.sh" '记录写入 module 缺失'
 
 # 门禁函数库（同进程 source；票 289：actual_time 收口／done 证据门／blocked_by 完整性门
 # 三套函数下沉 ticket-gates.sh，调用点与输出文案不变——同进程保记录锁窗口与锁令牌继承）
-_gates_script=$(dirname "$0")/ticket-gates.sh
-if [ -f "$_gates_script" ]; then
-  # shellcheck source=agent-up/scripts/ticket-gates.sh  # 动态同目录加载
-  # shellcheck disable=SC1091  # 共享库由运行时同目录定位，单文件分析无法跟随动态路径
-  . "$_gates_script"
-else
-  printf 'ticket-ops: FAIL: 门禁函数库缺失: %s\n' "$_gates_script" >&2
-  exit 2
-fi
+load_module "$(dirname "$0")/ticket-gates.sh" '门禁函数库缺失'
 
 issues_index_rel=$(record_path index)
 issues_readme_rel=$(record_path tickets-readme)
@@ -468,7 +452,7 @@ case ${cmd} in
           *,*) rest=${rest#*,} ;;
           *) rest='' ;;
         esac
-        entry=$(printf '%s' "${entry}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        entry=$(trim "${entry}")
         printf '%s' "${entry}" | LC_ALL=C grep -Eq '^[0-9]{2,}-[a-z0-9-]+$' || \
           die1 "blocked_by 条目不合 id 口径: ${entry}"
         if [ -z "${blocked_json}" ]; then
@@ -515,7 +499,7 @@ case ${cmd} in
     esac
     # 票 328 回退通道：状态机九值含 planned（重规划退回的唯一合法迁入＝ready→planned，
     # 预检见下方「回退迁入方向门」；其余八值语义逐字不变）。
-    printf '%s' "${status}" | LC_ALL=C grep -Eq '^(planned|ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || \
+    is_status "${status}" || \
       die1 "status 不合状态机取值（裸值）: ${status}"
     if [ "${cmd}" = 'take' ] && [ "${status}" != 'in_progress' ]; then
       die1 "take 的 --status 须为 in_progress（领取语义；其他翻转用 flip）: ${status}"
@@ -542,7 +526,7 @@ case ${cmd} in
       '') die1 'flip-index 缺少 --status' ;;
     esac
     # 票 328：与 flip 同词表（含 planned），回退迁入方向门在锁内预检统一执行。
-    printf '%s' "${status}" | LC_ALL=C grep -Eq '^(planned|ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$' || \
+    is_status "${status}" || \
       die1 "flip-index 的 --status 不合状态机取值（裸值）: ${status}"
     case ${updated_at} in
       '') die1 'flip-index 缺少 --updated-at' ;;

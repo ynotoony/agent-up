@@ -2,14 +2,16 @@
 # Input: 调用方脚本环境（set -eu）与参数——resolve_repo_root 的模式/覆盖根；锁原语的
 #        仓库根；TICKET_OPS_LOCK_TIMEOUT／TICKET_OPS_LOCK_STALE／RECORD_LOCK_BREAK_STALE
 #        等运行开关。
-# Output: 错误与告警报文函数、仓库根推导，只追加前缀语义（账本清单、字节前缀判定、
+# Output: 错误与告警报文函数、仓库根推导，五个包侧公共小件（模块装载 load_module、
+#         仓库根物理归一 require_repo_root、索引状态机判定 is_status、首尾空白去除 trim、
+#         白名单产品提交 whitelist_commit），只追加前缀语义（账本清单、字节前缀判定、
 #         首个违规行号定位——check-append-only.sh 与记录提交前缀门共用），记录层
 #         写锁原语（mkdir 原子取锁、有界等待、陈旧锁只诊断、显式夺锁、令牌归属校验、
 #         嵌套继承、继承或自取单一入口 record_lock_ensure 与所有权感知释放），以及证据门
 #         Review Checkpoint 允许集的唯一形态判定；本库不直接写业务载体。
 # Pos: agent-up 脚本共享库，锁原语（票 246 原语＋票 271 继承/所有权入口）、前缀语义
-#      （票 247）与 Review Checkpoint 允许集判定（票 237）全仓唯一实现点；
-#      ticket-ops.sh／merge-ticket.sh／ledger-append.sh／check-append-only.sh／
+#      （票 247）、Review Checkpoint 允许集判定（票 237）与包侧公共小件（票 320）全仓
+#      唯一实现点；ticket-ops.sh／merge-ticket.sh／ledger-append.sh／check-append-only.sh／
 #      lane-commit.sh／checkpoint-write.sh／ticket-run.sh 只调用不复制。
 #      一旦我被更新，务必同步 rules/implementation/scripts/ 镜像件与同目录 README.md。
 
@@ -33,6 +35,75 @@ die2() {
 # Warning message (non-fatal)
 warn() {
   printf '%s: WARNING: %s\n' "$(_script_name)" "$1" >&2
+}
+
+# ---- 包侧公共小件（票 320：装载／根归一／状态机／去空格／白名单提交的唯一实现）----
+
+# load_module <模块文件> <缺失报文中段>
+# 同目录模块装载唯一实现：文件在场即同进程 source；缺失打印
+# 「<脚本名>: FAIL: <中段>: <文件>」到 stderr 并 exit 2（fail-closed，装载失败不继续）。
+# 调用方须已装载本库——本库自身的首步装载仍留在各入口（装载器无法装载自己），
+# 其余模块一律经本助手。
+load_module() {
+  _lm_file=$1
+  _lm_label=$2
+  if [ -f "$_lm_file" ]; then
+    # shellcheck disable=SC1090  # 模块路径由调用方同目录推导（动态源），静态分析无法跟随
+    . "$_lm_file"
+  else
+    printf '%s: FAIL: %s: %s\n' "$(_script_name)" "$_lm_label" "$_lm_file" >&2
+    exit 2
+  fi
+}
+
+# require_repo_root <路径>
+# 仓库根物理归一唯一实现：打印物理绝对路径（CDPATH 清空＋pwd -P，与历史内联写法同口径）；
+# 不可进入时 return 非 0 且不输出，报文由调用方按自身文案给出。
+require_repo_root() {
+  (CDPATH='' cd -- "$1" && pwd -P)
+}
+
+# is_status <值>
+# 索引状态机九值判定唯一实现（0＝合法；词表与 issue-index.schema.json 枚举同源）。
+is_status() {
+  printf '%s' "$1" | LC_ALL=C grep -Eq '^(planned|ready|in_progress|blocked|review_ready|review_pass|review_fail|done|superseded)$'
+}
+
+# trim <字符串>
+# 首尾空白去除唯一实现（两替换 sed，逐字等价于历史内联管道）；结果打印到 stdout。
+trim() {
+  printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+# whitelist_commit <仓库根> <白名单集合> <提交信息> [<空暂存报文>] [<越界报文>]
+# 白名单产品提交唯一实现（票 320：ticket-run 与 lane-commit 两条流水线同一实现）：
+# 逐条 git add → 取暂存面 → 空暂存拒绝 → 防御性核对暂存面不越出白名单 → 创建提交。
+# 白名单集合＝「元素＋换行」顺序拼接（调用方同表示；末元素尾换行可有可无——命令替换
+# 会剥掉尾换行，故核对时两侧各补一个换行）；元素与暂存面按调用方当前 IFS 切分
+# （保持各调用点原有切分语义）。成功 return 0；任一不过经 die1 停（零提交）。
+# 后两参缺省为 ticket-run 文案，lane-commit 显式传入其原有文案（输出逐字不变）。
+whitelist_commit() {
+  _wc_root=$1
+  _wc_set=$2
+  _wc_message=$3
+  _wc_empty=${4:-}
+  _wc_overflow=${5:-}
+  _wc_nl='
+'
+  [ -n "$_wc_empty" ] || _wc_empty='白名单内无实际改动，不创建空提交'
+  [ -n "$_wc_overflow" ] || _wc_overflow='暂存内容越出白名单'
+  for _wc_path in $_wc_set; do
+    git -C "$_wc_root" add -- "$_wc_path" || die1 "git add 失败: ${_wc_path}"
+  done
+  _wc_staged=$(git -c core.quotePath=false -C "$_wc_root" diff --cached --name-only)
+  [ -n "$_wc_staged" ] || die1 "$_wc_empty"
+  for _wc_path in $_wc_staged; do
+    case "${_wc_nl}${_wc_set}${_wc_nl}" in
+      *"${_wc_nl}${_wc_path}${_wc_nl}"*) ;;
+      *) die1 "${_wc_overflow}: ${_wc_path}" ;;
+    esac
+  done
+  git -C "$_wc_root" commit -m "$_wc_message" || die1 '产品提交创建失败'
 }
 
 # ---- 证据门 Review Checkpoint 允许集判定（票 294：独立为同目录 evidence-gate.sh）----

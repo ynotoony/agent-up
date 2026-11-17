@@ -208,7 +208,7 @@ if [ -z "$REPO" ]; then
   REPO=$(git rev-parse --show-toplevel 2>/dev/null) || die2 '--repo 缺省推导失败：当前目录不在 Git 仓库内（请显式传 --repo）'
 fi
 [ -d "$REPO" ] || die2 "仓库目录不存在: $REPO"
-REPO=$(CDPATH='' cd -- "$REPO" && pwd -P) || die2 "仓库目录不可进入: $REPO"
+REPO=$(require_repo_root "$REPO") || die2 "仓库目录不可进入: $REPO"
 git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 || die2 "不是 Git 仓库: $REPO"
 TARGET=$(git -C "$REPO" rev-parse --verify -q HEAD) || die2 "仓库无 HEAD 提交: $REPO"
 
@@ -220,7 +220,7 @@ set --
 for _f in "$TICKET_DIR"/"$NN"-*.json; do
   [ -e "$_f" ] || continue
   case $_f in
-    *.review-evidence.json | *.workflow-checkpoint-v1.json) continue ;;
+    *.review-evidence.json) continue ;;
   esac
   set -- "$@" "$_f"
 done
