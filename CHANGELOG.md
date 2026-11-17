@@ -235,3 +235,10 @@
 - **领域权威预填六域治理模型**：`references/templates/CONTEXT.md.tmpl` 范围边界节新增 D1–D6 六域边界表（D1 包内容/D2 仓治理/D3 测试开发/D4 记录/D5 角色能力/D6 交付流程），治理域三节预填现役口径——角色＝Triage＋三阶段执行体、状态＝票与请求状态机引用（取值权威＝`rules/project.md` §12 与 `rules/assessment.md` 需求工作三道节）、范围＝六域边界；D4 口径与 core C1 引注一致（`facts/` 按 §12.5 写入矩阵由对应写者写）；业务域（核心对象、流程、业务角色）仍按项目填写。
 - **AGENTS.md.tmpl 回归纯路由**：最小仓库边界节删除与 `rules/core.md` C1/C2 引注、`rules/project.md` §3 双头的实体条款正文（包源唯一、三层内容、默认交付链、同步红线、授权先问、不删不盖、产物登记推送），改为指向流程权威的引用；工作类型路由节三层内容句同口径收敛。目录 README 登记与契约头要求无双头（AGENTS 原生边界声明），原位保留。
 - **要不要跟**：生成件条文变化，已初始化项目升级后对 `AGENTS.md` 与 `facts/project/CONTEXT.md` 逐件确认，对账器把这两件标"落后"属预期；实例侧三处【待定】收敛随交付链升级落地，本波只改包模板。
+
+## 2026-11-17（收据校验委托波 321：通用 schema 引擎＋闭包补件）
+
+- **通用 schema 模式**（本波）：`json-validator.py` 新增 `schema <schema.json> <target.json>` 子命令——draft-07 子集（`type`／`const`／`enum`／`pattern`／`minLength`／`minItems`／`required`／`properties`／`additionalProperties`／`items`／`allOf`／`if-then-else`），失败逐条打印 `schema: FAIL: <字段路径>: <原因>` 并 exit 1，通过 exit 0；引擎零业务字段名，六既有模式输出与退出码不变。
+- **收据 schema 入安装闭包**（本波）：`receipt.schema.json` 经 `install-policy.rules` 的 `ip_data` 随 `--ticket-ops` 落位 `rules/implementation/references/schemas/`，`ticket-run.sh record` 改为单次引擎调用（脚本零字段常量，仅保留 `ticket_id` 跨文档核对与 kind→目标路径映射）；缺 schema 即 fail-closed 指名缺失绝对路径与升级/修补入口。拒绝集只按 schema 增补（`minLength: 1` 空串），不缩小。
+- **要不要跟**：采用任务票体系（`--ticket-ops`）的项目建议跟——升级后 `rules/implementation/references/schemas/` 应多出 `receipt.schema.json`；未补件的仓 `ticket-run record` 会按闭包缺失拒收。
+

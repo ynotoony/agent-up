@@ -747,138 +747,29 @@ conveyor_contract() {
 }
 
 # ---- record：收据字段合同校验＋幂等落位 ----
-# 字段合同镜像 agent-up/references/schemas/receipt.schema.json（套件逐项核对常量与
-# schema 一致）；运行时不依赖 schema 文件，安装闭包零新增数据件。
+# 票 321：字段合同只认安装闭包邻接 schema，运行时经 json-validator.py 的 schema 模式校验，
+# 脚本零字段常量（拒绝集由 schema 单源决定；ticket_id 与票文件的跨文档一致性在此核对）。
 
-receipt_props='schema_version receipt_kind ticket_id created_at actor base_sha head_sha diff_sha commit_sha target_stage implementer_identity reviewer_identity reviewed_at verdict acceptance commit_message notes'
-receipt_required_top='schema_version receipt_kind ticket_id created_at actor'
-receipt_sha_fields='base_sha head_sha diff_sha commit_sha'
+_receipt_schema_dir="${script_dir}/../references/schemas"
+if _receipt_schema_phys=$(CDPATH='' cd -- "$_receipt_schema_dir" 2>/dev/null && pwd -P); then
+  receipt_schema="${_receipt_schema_phys}/receipt.schema.json"
+else
+  receipt_schema="${_receipt_schema_dir}/receipt.schema.json"
+fi
 
 receipt_fail() { die1 "收据校验未过（receipt.schema.json 字段合同）: $1"; }
 
 receipt_get() { python3 "$_engine" json get "$1" "$2" 2>/dev/null; }
-receipt_has() { python3 "$_engine" json get "$1" "$2" >/dev/null 2>&1; }
-receipt_type() { python3 "$_engine" json type "$1" "$2" 2>/dev/null; }
-
-receipt_kind_requires() {
-  case $1 in
-    dispatch) printf '%s' 'base_sha target_stage' ;;
-    implementation) printf '%s' 'base_sha head_sha implementer_identity commit_sha' ;;
-    review) printf '%s' 'base_sha head_sha diff_sha reviewer_identity reviewed_at verdict acceptance' ;;
-    commit) printf '%s' 'base_sha commit_sha commit_message' ;;
-  esac
-}
-
-receipt_pattern_ok() {
-  printf '%s' "$1" | LC_ALL=C grep -Eq "$2"
-}
 
 receipt_validate() {
   _source=$1
   [ -f "$_source" ] || receipt_fail "收据文件不存在: ${_source}"
   [ -r "$_source" ] || receipt_fail "收据文件不可读: ${_source}"
-  python3 "$_engine" json fields "$_source" actor >/dev/null 2>&1 || \
-    receipt_fail "收据不可解析或顶层不是对象: ${_source}"
-
-  _total=$(python3 "$_engine" json len "$_source" '') || receipt_fail "收据不可解析: ${_source}"
-  _known=0
-  for _key in $receipt_props; do
-    if receipt_has "$_source" "$_key"; then _known=$((_known + 1)); fi
-  done
-  [ "$_total" -eq "$_known" ] || \
-    receipt_fail "含 schema 未定义的顶层字段（实际 ${_total} 键，已登记 ${_known} 键）"
-
-  for _key in $receipt_required_top; do
-    _value=$(receipt_get "$_source" "$_key") || receipt_fail "缺必备字段: ${_key}"
-    [ -n "$_value" ] || receipt_fail "必备字段为空: ${_key}"
-  done
-
-  [ "$(receipt_type "$_source" schema_version)" = 'number' ] || \
-    receipt_fail "schema_version 须为数值 1（schema type: number, const 1）"
-  [ "$(receipt_get "$_source" schema_version)" = '1' ] || \
-    receipt_fail "schema_version 须为 1: $(receipt_get "$_source" schema_version)"
-  for _key in receipt_kind ticket_id created_at actor commit_message implementer_identity reviewer_identity notes; do
-    if receipt_has "$_source" "$_key"; then
-      [ "$(receipt_type "$_source" "$_key")" = 'string' ] || \
-        receipt_fail "${_key} 须为字符串（schema type: string）: $(receipt_get "$_source" "$_key")"
-    fi
-  done
-  _kind=$(receipt_get "$_source" receipt_kind)
-  case $_kind in
-    dispatch|implementation|review|commit) ;;
-    *) receipt_fail "receipt_kind 越枚举: ${_kind}" ;;
-  esac
-  _tid=$(receipt_get "$_source" ticket_id)
-  receipt_pattern_ok "$_tid" '^[0-9][0-9]*-[a-z0-9-]+$' || \
-    receipt_fail "ticket_id 不合 <NN>-<slug> 形态: ${_tid}"
+  [ -f "$receipt_schema" ] || die1 "收据 schema 缺失（安装闭包缺失）: ${receipt_schema}——运行时依赖只认安装闭包（脚本邻接 ../references/schemas/），不回退包工作树副本；缺失即安装不到位——请按 Agent Up 包 references/upgrade.md 升级或运行 scripts/install.sh 修补安装后重跑"
+  _schema_msg=$(python3 "$_engine" schema "$receipt_schema" "$_source" 2>&1) || \
+    receipt_fail "${_schema_msg}"
+  _tid=$(receipt_get "$_source" ticket_id) || receipt_fail "缺必备字段: ticket_id"
   [ "$_tid" = "$ticket_id" ] || receipt_fail "ticket_id 与票文件不符: ${_tid} ≠ ${ticket_id}"
-  _created=$(receipt_get "$_source" created_at)
-  receipt_pattern_ok "$_created" '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$' || \
-    receipt_fail "created_at 须为 UTC ISO 8601 秒粒度: ${_created}"
-
-  for _key in $(receipt_kind_requires "$_kind"); do
-    _value=$(receipt_get "$_source" "$_key") || receipt_fail "${_kind} 收据缺条件必备字段: ${_key}"
-    [ -n "$_value" ] || receipt_fail "${_kind} 收据条件必备字段为空: ${_key}"
-  done
-
-  for _key in $receipt_sha_fields; do
-    if receipt_has "$_source" "$_key"; then
-      _value=$(receipt_get "$_source" "$_key")
-      receipt_pattern_ok "$_value" '^[0-9a-f][0-9a-f][0-9a-f][0-9a-f]*$' || \
-        receipt_fail "${_key} 须为小写十六进制 sha: ${_value}"
-      [ "${#_value}" -eq 40 ] || receipt_fail "${_key} 须为 40 位 sha: ${_value}"
-    fi
-  done
-
-  if receipt_has "$_source" reviewed_at; then
-    _value=$(receipt_get "$_source" reviewed_at)
-    receipt_pattern_ok "$_value" '^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$' || \
-      receipt_fail "reviewed_at 须为 UTC ISO 8601 秒粒度: ${_value}"
-  fi
-  if receipt_has "$_source" verdict; then
-    _value=$(receipt_get "$_source" verdict)
-    case $_value in
-      PASS|PASS_WITH_NOTES|FAIL) ;;
-      *) receipt_fail "verdict 越枚举（PASS|PASS_WITH_NOTES|FAIL）: ${_value}" ;;
-    esac
-  fi
-  if receipt_has "$_source" target_stage; then
-    _value=$(receipt_get "$_source" target_stage)
-    case $_value in
-      implementation|review|commit) ;;
-      *) receipt_fail "target_stage 越枚举（implementation|review|commit）: ${_value}" ;;
-    esac
-  fi
-  if receipt_has "$_source" acceptance; then
-    _n=$(python3 "$_engine" json len "$_source" acceptance) || \
-      receipt_fail 'acceptance 须为数组'
-    [ "$_n" -ge 1 ] || receipt_fail 'acceptance 不得为空'
-    _i=0
-    while [ "$_i" -lt "$_n" ]; do
-      _item_keys=$(python3 "$_engine" json len "$_source" "acceptance.$_i") || \
-        receipt_fail "acceptance[${_i}] 须为对象"
-      _item_known=0
-      for _k in ac_id result evidence; do
-        if receipt_has "$_source" "acceptance.$_i.$_k"; then _item_known=$((_item_known + 1)); fi
-      done
-      [ "$_item_keys" -eq "$_item_known" ] || \
-        receipt_fail "acceptance[${_i}] 含 schema 未定义的键（实际 ${_item_keys} 键，已登记 ${_item_known} 键）"
-      _ac=$(receipt_get "$_source" "acceptance.$_i.ac_id") || \
-        receipt_fail "acceptance[${_i}] 缺 ac_id"
-      [ -n "$_ac" ] || receipt_fail "acceptance[${_i}].ac_id 不得为空"
-      _res=$(receipt_get "$_source" "acceptance.$_i.result") || \
-        receipt_fail "acceptance[${_i}] 缺 result"
-      case $_res in
-        pass|fail|unknown) ;;
-        *) receipt_fail "acceptance[${_i}].result 越枚举（pass|fail|unknown）: ${_res}" ;;
-      esac
-      if receipt_has "$_source" "acceptance.$_i.evidence"; then
-        [ "$(receipt_type "$_source" "acceptance.$_i.evidence")" = 'string' ] || \
-          receipt_fail "acceptance[${_i}].evidence 须为字符串（schema type: string）"
-      fi
-      _i=$((_i + 1))
-    done
-  fi
 }
 
 conveyor_record() {

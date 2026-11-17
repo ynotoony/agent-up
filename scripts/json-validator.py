@@ -15,15 +15,18 @@ Entry points:
   to record-store.sh)
 - ticket-check: ticket-ops.sh gates (close/deps/open-body) and
   verify-contract.sh predicate gates (record-only/verification; result via
-  exit code and stdout verdict token, contract messages owned by the caller)
+  exit code and stdout deciding token, contract messages owned by the caller)
 - contract: dispatch-contract TICKET_ID extraction (worktree-add.sh)
+- schema: validate a JSON document against a draft-07 subset schema
+  (type/const/enum/pattern/minLength/minItems/required/properties/
+  additionalProperties/items/allOf/if-then; path-stamped failures)
 - help: print usage to stderr; aliases -h/--help (exit 0)
 
 七族实现下沉同目录模块（票 290）：jv_ticket.py（ticket schema 解释器）、jv_grade.py、
 jv_run.py、jv_json_ops.py、jv_ticket_check.py、
 jv_contract.py；本件只保留薄 CLI 与共享严格 JSON 加载（StrictJSONError／_strict_load／
 _load_json_file），模块经 from __main__ import 复用同一加载实现。CLI 参数面、逐行输出与
-退出码不变。
+退出码不变。schema 模式（票 321）为通用子集校验器：本件内联实现，零业务字段名。
 
 Exit codes:
   0 = operation completed (含 BrokenPipeError：下游管道提前关闭按完成处理，不报失败)
@@ -91,6 +94,198 @@ def _load_json_file(path, on_error, strict=False):
     except (IOError, json.JSONDecodeError) as exc:
         on_error(exc)
         return None
+
+
+# ============================================================
+# schema mode（票 321：draft-07 子集通用校验器；零业务字段名）
+# 支持构造：type／const／enum／pattern／minLength／minItems／required／
+# properties／additionalProperties／items／allOf／if-then-else。校验器不认字段语义，
+# 字段路径与原因全部由 schema 驱动生成。
+# ============================================================
+
+_SCHEMA_TYPE_NAMES = {
+    'object': '对象',
+    'array': '数组',
+    'string': '字符串',
+    'number': '数值',
+    'integer': '整数',
+    'boolean': '布尔',
+    'null': '空值',
+}
+
+
+def _schema_json_type(value):
+    """JSON 值的类型名（布尔先于整数判定；整数与浮点分列）。"""
+    if value is None:
+        return 'null'
+    if isinstance(value, bool):
+        return 'boolean'
+    if isinstance(value, int):
+        return 'integer'
+    if isinstance(value, float):
+        return 'number'
+    if isinstance(value, str):
+        return 'string'
+    if isinstance(value, list):
+        return 'array'
+    if isinstance(value, dict):
+        return 'object'
+    return 'unknown'
+
+
+def _schema_type_ok(value, expected):
+    actual = _schema_json_type(value)
+    if expected == 'number':
+        return actual in ('integer', 'number')
+    if expected == 'integer':
+        return actual == 'integer'
+    return actual == expected
+
+
+def _schema_equal(left, right):
+    """JSON 语义相等：布尔不冒充整数，整数与浮点按数值互通。"""
+    left_type = _schema_json_type(left)
+    right_type = _schema_json_type(right)
+    if {left_type, right_type} == {'integer', 'number'}:
+        return left == right
+    if left_type != right_type:
+        return False
+    if left_type == 'array':
+        return len(left) == len(right) and all(
+            _schema_equal(a, b) for a, b in zip(left, right))
+    if left_type == 'object':
+        return set(left) == set(right) and all(
+            _schema_equal(left[key], right[key]) for key in left)
+    return left == right
+
+
+def _schema_repr(value):
+    text = json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= 80 else text[:77] + '...'
+
+
+def _schema_path(parent, segment):
+    """字段路径：根为 (root)，对象键用点连接，数组下标用方括号。"""
+    if isinstance(segment, int):
+        return '%s[%d]' % (parent, segment)
+    if parent == '(root)':
+        return segment
+    return '%s.%s' % (parent, segment)
+
+
+def _schema_validate(value, schema, path, errors):
+    """按 draft-07 子集递归校验，把 (字段路径, 原因) 收集进 errors。"""
+    if not isinstance(schema, dict):
+        return
+
+    expected = schema.get('type')
+    if expected is not None:
+        types = expected if isinstance(expected, list) else [expected]
+        if not any(_schema_type_ok(value, item) for item in types):
+            errors.append((path, '须为%s（JSON Schema type: %s）: %s' % (
+                '/'.join(_SCHEMA_TYPE_NAMES.get(item, item) for item in types),
+                '|'.join(types), _schema_repr(value))))
+            return
+
+    if 'const' in schema and not _schema_equal(value, schema['const']):
+        errors.append((path, '须为常量 %s: %s' % (
+            _schema_repr(schema['const']), _schema_repr(value))))
+
+    if 'enum' in schema and not any(
+            _schema_equal(value, choice) for choice in schema['enum']):
+        errors.append((path, '越枚举（允许 %s）: %s' % (
+            _schema_repr(schema['enum']), _schema_repr(value))))
+
+    if isinstance(value, str):
+        pattern = schema.get('pattern')
+        if pattern is not None and re.search(pattern, value) is None:
+            errors.append((path, '不合模式 %s: %s' % (pattern, _schema_repr(value))))
+        min_length = schema.get('minLength')
+        if min_length is not None and len(value) < min_length:
+            errors.append((path, '长度不足（minLength: %d，实际 %d）' % (
+                min_length, len(value))))
+
+    if isinstance(value, list):
+        min_items = schema.get('minItems')
+        if min_items is not None and len(value) < min_items:
+            errors.append((path, '元素不足（minItems: %d，实际 %d）' % (
+                min_items, len(value))))
+        items = schema.get('items')
+        if isinstance(items, list):
+            for index, item_schema in enumerate(items):
+                if index < len(value):
+                    _schema_validate(value[index], item_schema,
+                                     _schema_path(path, index), errors)
+        elif isinstance(items, dict):
+            for index, element in enumerate(value):
+                _schema_validate(element, items, _schema_path(path, index), errors)
+
+    if isinstance(value, dict):
+        required = schema.get('required')
+        if isinstance(required, list):
+            for key in required:
+                if key not in value:
+                    errors.append((path, '缺必备字段: %s' % key))
+        properties = schema.get('properties')
+        if isinstance(properties, dict):
+            for key, subschema in properties.items():
+                if key in value:
+                    _schema_validate(value[key], subschema,
+                                     _schema_path(path, key), errors)
+        additional = schema.get('additionalProperties', True)
+        known = set(properties) if isinstance(properties, dict) else set()
+        for key in value:
+            if key in known:
+                continue
+            if additional is False:
+                if path == '(root)':
+                    errors.append((path, '含 schema 未定义的顶层字段: %s' % key))
+                else:
+                    errors.append((path, '含 schema 未定义的键: %s' % key))
+            elif isinstance(additional, dict):
+                _schema_validate(value[key], additional,
+                                 _schema_path(path, key), errors)
+
+    all_of = schema.get('allOf')
+    if isinstance(all_of, list):
+        for subschema in all_of:
+            _schema_validate(value, subschema, path, errors)
+
+    condition = schema.get('if')
+    if isinstance(condition, dict):
+        condition_errors = []
+        _schema_validate(value, condition, path, condition_errors)
+        branch = 'then' if not condition_errors else 'else'
+        if isinstance(schema.get(branch), dict):
+            _schema_validate(value, schema[branch], path, errors)
+
+
+def validate_json_schema(schema_path, target_path):
+    """schema 模式入口：逐条打印失败（stderr，exit 1）或打印通过行（stdout，exit 0）。"""
+    def _loader(path):
+        def _on_error(exc):
+            print('schema: FAIL: %s: 无法读取或解析: %s' % (path, exc),
+                  file=sys.stderr)
+        return _load_json_file(path, _on_error)
+
+    schema = _loader(schema_path)
+    if schema is None:
+        return 1
+    target = _loader(target_path)
+    if target is None:
+        return 1
+    if not isinstance(schema, dict):
+        print('schema: FAIL: %s: schema 顶层须为对象' % schema_path,
+              file=sys.stderr)
+        return 1
+    errors = []
+    _schema_validate(target, schema, '(root)', errors)
+    if errors:
+        for path, reason in errors:
+            print('schema: FAIL: %s: %s' % (path, reason), file=sys.stderr)
+        return 1
+    print('schema: PASS: %s 符合 %s' % (target_path, os.path.basename(schema_path)))
+    return 0
 
 
 # ============================================================
@@ -189,6 +384,12 @@ def print_usage():
   contract ticket-id <contract-file>
       派发合同 TICKET_ID 提取（JSON 键或 {{TICKET_ID}} 模板节）
       退出码: 0=完成（值可能为空）, 1=文件不可读
+
+  schema <schema.json> <target.json>
+      按 draft-07 子集校验目标 JSON（type/const/enum/pattern/minLength/
+      minItems/required/properties/additionalProperties/items/allOf/if-then）；
+      失败逐条打印 schema: FAIL: <字段路径或 (root)>: <原因>
+      退出码: 0=通过, 1=不合规或文件不可读/非合法 JSON, 2=用法
 
 示例:
   python3 json-validator.py ticket \\
@@ -322,6 +523,12 @@ def main():
             sys.exit(contract_ticket_id(sys.argv[3]))
         print("用法: python3 json-validator.py contract ticket-id <contract-file>", file=sys.stderr)
         sys.exit(2)
+
+    elif mode == 'schema':
+        if len(sys.argv) != 4:
+            print("用法: python3 json-validator.py schema <schema.json> <target.json>", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(validate_json_schema(sys.argv[2], sys.argv[3]))
 
     elif mode in ['-h', '--help', 'help']:
         print_usage()
