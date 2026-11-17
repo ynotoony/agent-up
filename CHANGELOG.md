@@ -8,6 +8,13 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-11-17（车道准入下限波 332：无检查名不入快道）
+
+- **共同准入下限**（本波）：`assessment` §6 分级交付道增一条拒绝条件——该 Scope 的验收谓词须有现役检查在管（点得出脚本或检查项）；点不出检查名就不许走「用户即 Review」与「微任务道」，一律落全三阶段。语义验收不要求点出检查名（无检查可点），但至少一条机械验收须点得出；一条机械验收都没有即无证据。三条车道判据各补一句「且点得出检查名」，全三阶段行标明为「无检查点名时的兜底车道」；复杂度仍是上限，证据是下限。
+- **定级建议器补真输出**（本波）：`ticket-grade.sh` 此前宣称「微道资格预审」但输出里没有车道面。现每票输出节与分歧账增「车道建议」：票面 `complexity` 与脚本建议任一非 C0 → 「全三阶段」（复杂度是上限）；C0 且每条 `acceptance.kind=machine` 的 `verify_ref` 都在 `verification[].name` 命中且 `check` 非空 → 建议「微任务道（候选）」并逐条打印 `依据检查: <name>｜<check 首段>`（跳过 `sh`/`bash`/`python3` 等解释器前缀取脚本 token）；含语义验收但至少一条机械验收可解析 → 「用户即 Review（候选）」；机械验收点不出检查名 → 「全三阶段」并指名缺项，无机械验收亦落全三阶段。建议不裁决口径不变。
+- **自测入口**（本波）：`ticket-grade.sh --selftest` 在 mktemp 临时目录造五张最小票（不读仓内票）跑同一套车道判断，覆盖正例、缺检查名反例、全语义、票面 C1／脚本 C0、机械＋manual 悬空五分支，逐条 PASS/FAIL，全过 exit 0；多余实参 exit 2。
+- **要不要跟**：采用任务票体系的项目建议跟——升级后 Triage 判快道前可用 `ticket-grade.sh <票>` 复核检查名；只把该脚本当复杂度提示用的项目输出多两行，退出码不变。
+
 ## 2026-11-17（安装闭包补件波 330：规则点名脚本随包落位）
 
 - **悬空引用收口**（本波）：`discipline.md` §9 点名的 `worktree-deps.sh` 与 `SKILL.md` §4 历史票政策③ 点名的 `check-stale-claims.sh` 此前均未在安装政策登记，装包项目照规则做会撞文件不存在。本波补登 11 行：`worktree-deps.sh` 随 `--fast-lane` 落位；`check-stale-claims.sh`、断言组注册表 `stale-claims-checks.rules` 与 `stale-s1`～`stale-s8` 八件分片随 `--ticket-ops` 落位（其余运行依赖 `common-helpers.sh`／`dp-load-rules.sh`／`json-validator.py` 原已在闭包）。
