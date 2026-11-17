@@ -50,6 +50,8 @@ depends_on: agent-up/SKILL.md（主流程与模式判定）；reconcile 规则�
 
 ## 4. 对齐更新（确认后逐件）
 
+提交面按目标项目纪律 §13 Git 提交执行（本手册不复写条款）：任何提交禁用 `--no-verify` 及等效跳钩子手段，门禁顺序冲突即停并修链，豁免须先开票登记理由与补偿验证。
+
 - 规则权威＝目标项目 `rules/project.md` 的对齐更新节（发现被改过即停、写入前备份、重复执行结果一致），本手册不复制判据，只定顺序：
   1. 先更新脚本（`install.sh --target <repo-root> <门控>`：已一致的自动跳过、复制新增件、发现被改过即停）。**源仓语境**：源仓/含包副本的仓安装目的地（`rules/implementation/scripts/`）与复制基线（`agent-up/scripts/`）是不同目录，安装器的包内误运行守卫只拦"目标即包根本体／目标＝脚本所在目录／落位目录＝脚本所在目录"三类自写自毁场景，源仓经 `install.sh` 正常安装，无须绕开脚本手工搬文件；
      - **源仓镜像面（本仓维护语境）**：源仓 `rules/implementation/scripts/` 下 mirror 类件是包侧 `agent-up/scripts/` 的生成物，不手工复制；改动包侧源后运行 `sh dev/tools/generate-mirrors.sh`（幂等、逐件 cmp 自证），只读核对用 `--check`（漂移/缺件 exit 1）；消费者逐件对齐仍走上一条 `install.sh`。package-only 件不生成；生成物不得手工编辑（check-package 检查 13 拦截）。
