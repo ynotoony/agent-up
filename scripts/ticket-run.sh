@@ -140,6 +140,8 @@ usage() {
   implementation|review       legacy 语义：渲染合同；implementation 缺站时自动建站（两行输出）。
   commit                      legacy 语义不变：Review 结论位＋check-gates 后产品/记录两段提交
                               （记录提交经同目录 record-commit.sh 统一入口创建，票 288）。
+                              FILE_WHITELIST 允许 HEAD 跟踪的删除件（工作树已删＝产品提交
+                              收编删除）；未跟踪的缺失路径仍按「白名单文件不存在」拒。
 退出码: 0 完成（next＝有下一步；repair＝converged/repaired/pending-review）；
         1 fail-closed（含 next 与 repair 的 decision-required、合同/Review/门禁/收据未过）；
         2 用法或环境错误（参数、仓库根、原子层缺失）。
@@ -1146,13 +1148,35 @@ for path in $whitelist_paths; do
   case $path in
     /*|..|../*|*/..|*/../*|./*|*.|*/./*|*"${TAB}"*) die1 "白名单路径形态非法: ${path}" ;;
   esac
-  [ -f "${worktree}/${path}" ] || die1 "白名单文件不存在: ${path}"
-  [ ! -L "${worktree}/${path}" ] || die1 "白名单文件不得为 symlink: ${path}"
-  path_real=$(realpath "${worktree}/${path}" 2>/dev/null) || die1 "白名单文件 realpath 解析失败: ${path}"
-  case $path_real in
-    "$worktree_real"/*) ;;
-    *) die1 "白名单文件越出 worktree: ${path}" ;;
-  esac
+  # 三态：在场文件按本体 realpath 校验；HEAD 跟踪且工作树已删按父目录校验（产品提交
+  # 收编删除）；其余缺失仍拒（未跟踪的缺失路径不在产品提交面）。
+  if [ -L "${worktree}/${path}" ]; then
+    die1 "白名单文件不得为 symlink: ${path}"
+  elif [ -f "${worktree}/${path}" ]; then
+    path_real=$(realpath "${worktree}/${path}" 2>/dev/null) || die1 "白名单文件 realpath 解析失败: ${path}"
+    case $path_real in
+      "$worktree_real"/*) ;;
+      *) die1 "白名单文件越出 worktree: ${path}" ;;
+    esac
+  elif [ -e "${worktree}/${path}" ]; then
+    die1 "白名单文件不存在: ${path}"
+  elif git -C "${worktree}" cat-file -e "HEAD:${path}" 2>/dev/null; then
+    # 父目录可能随整目录删除一并消失：向上找到最近的现存祖先做 realpath 校验，
+    # 现存段若是 symlink 由其 realpath 落点决定是否越界（悬空 symlink 仍 fail-closed）。
+    path_probe=${worktree}/$(dirname -- "${path}")
+    while [ "${path_probe}" != "${worktree}" ] \
+      && [ ! -e "${path_probe}" ] && [ ! -L "${path_probe}" ]; do
+      path_probe=$(dirname -- "${path_probe}")
+    done
+    path_parent_real=$(realpath "${path_probe}" 2>/dev/null) \
+      || die1 "白名单文件 realpath 解析失败: ${path}"
+    case $path_parent_real in
+      "$worktree_real"|"$worktree_real"/*) ;;
+      *) die1 "白名单文件越出 worktree: ${path}" ;;
+    esac
+  else
+    die1 "白名单文件不存在: ${path}"
+  fi
 done
 
 # 记录授权预检：只接受 none 或索引专用 flips；写入一律委托 ticket-ops。
