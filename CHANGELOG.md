@@ -15,6 +15,7 @@
 - **收口按真实 diff 对账**（本波）：`verify-contract.sh --coverage <票本体> <改动清单>` 逐路径判两门——覆盖（须命中 `evidence.covers[].paths`，且每条 covers 带 `check`/`ran_at`/`output`，未跑不算数）与越界（须落在 `boundaries.must_change`/`may_change` 内）；`ticket-ops.sh close|flip|flip-index` 至 done 在原有三证之后接入该门，缺覆盖或越界即拒收并指名文件、零写入；`uncovered_justified` 须同时写理由与兜底覆盖，不是默认放行。基线取当前分支与主分支的合并基（与 lane-commit 白名单门同源），仓内无主分支时退回根提交；**无 diff 即拒收**，不给静默放行分支。
 - **派发合同改为派生**（本波）：`contract-build.sh --derive <stage> <NN>`（及 `check-dispatch-contract.sh --derive`）从 `intent`/`boundaries` 机械派生合同字段实值，输出与读 `dispatch` 节渲染逐字同形；手写的 `dispatch` 节路径保留（存量票零回扫）。
 - **存量票机械转换**（本波）：新增 `dev/tools/migrate-tickets.sh [--check] [NN...]`——`scope` 原样成为 `must_change`（问句形态进 `may_change`）、`out_of_scope`→`wont_do`、`forbidden`→`forbidden`（行为禁令原样搬迁，越界门只读 must_change/may_change）、`verification` 的检查原样进 `evidence.covers` 并标明「转换前定稿、未重跑」；派生不出意图的票拒转并列名，不替票主编造。
+- **两段式票的证据门默认纳入**（本波）：`evidence-gate.sh` 的 `review_checkpoint_allow_after` 增两段式分支——票面取不到 `dispatch.commit.REVIEW_PASS_CHECKPOINT` 且票体同时具备 `intent` 与 `boundaries` 两节时，按本票规范路径 `facts/requirements/tickets/<票 id>-review-checkpoint.md` 默认纳入允许集；形态约束不变（仍只认这一条规范路径，无通配、不容同前缀异形、不放任何其他路径），声明的值非空但形态不符仍告警且不纳入。此前两段式票无 `dispatch` 节，收口审计 P04 会把审查记录 md 判为越界、done 与 merge 恒拒。
 - **跟不跟**：已初始化项目升级后，新票按两段式写；旧票照常可读可走（无 `evidence`/`boundaries` 的票跳过覆盖对账并如实登记）。
 
 ## 2026-11-16（计划态波 328：先排后做、文件即记忆）
