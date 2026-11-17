@@ -2,17 +2,18 @@
 # Input: 调用方脚本环境（set -eu）与参数——resolve_repo_root 的模式/覆盖根；锁原语的
 #        仓库根；TICKET_OPS_LOCK_TIMEOUT／TICKET_OPS_LOCK_STALE／RECORD_LOCK_BREAK_STALE
 #        等运行开关。
-# Output: 错误与告警报文函数、仓库根推导，五个包侧公共小件（模块装载 load_module、
+# Output: 错误与告警报文函数、仓库根推导，六个包侧公共小件（模块装载 load_module、
 #         仓库根物理归一 require_repo_root、索引状态机判定 is_status、首尾空白去除 trim、
-#         白名单产品提交 whitelist_commit），只追加前缀语义（账本清单、字节前缀判定、
-#         首个违规行号定位——check-append-only.sh 与记录提交前缀门共用），记录层
-#         写锁原语（mkdir 原子取锁、有界等待、陈旧锁只诊断、显式夺锁、令牌归属校验、
+#         白名单产品提交 whitelist_commit、代理定位 lc_locate），只追加前缀语义（账本清单、
+#         字节前缀判定、首个违规行号定位——check-append-only.sh 与记录提交前缀门共用），
+#         记录层写锁原语（mkdir 原子取锁、有界等待、陈旧锁只诊断、显式夺锁、令牌归属校验、
 #         嵌套继承、继承或自取单一入口 record_lock_ensure 与所有权感知释放），以及证据门
 #         Review Checkpoint 允许集的唯一形态判定；本库不直接写业务载体。
 # Pos: agent-up 脚本共享库，锁原语（票 246 原语＋票 271 继承/所有权入口）、前缀语义
-#      （票 247）、Review Checkpoint 允许集判定（票 237）与包侧公共小件（票 320）全仓
-#      唯一实现点；ticket-ops.sh／merge-ticket.sh／ledger-append.sh／check-append-only.sh／
-#      lane-commit.sh／checkpoint-write.sh／ticket-run.sh 只调用不复制。
+#      （票 247）、Review Checkpoint 允许集判定（票 237）、包侧公共小件（票 320）与
+#      代理定位（票 322 上提）全仓唯一实现点；ticket-ops.sh／merge-ticket.sh／
+#      ledger-append.sh／check-append-only.sh／lane-commit.sh／checkpoint-write.sh／
+#      ticket-run.sh 只调用不复制。
 #      一旦我被更新，务必同步 rules/implementation/scripts/ 镜像件与同目录 README.md。
 
 # Extract script name from $0 for error messages
@@ -73,6 +74,44 @@ is_status() {
 # 首尾空白去除唯一实现（两替换 sed，逐字等价于历史内联管道）；结果打印到 stdout。
 trim() {
   printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+# lc_locate <脚本名> [<搜索目录>]
+# 代理定位唯一实现（票 322：原 lane-commit 私有实现上提共享，lane-commit 与 ticket-ops
+# 五处查找循环共用）：同目录优先、PATH 回退；落位脚本不要求可执行位（恒经 sh 调用），
+# 故手动迭代 PATH 而不用 command -v（command -v 对不可执行文件不报告）。
+# 搜索目录约定：显式第二参数 > 调用方全局 script_dir（各入口自行定义；本库不自带该变量，
+# 故以 ${script_dir-} 读取——调用方 set -u 下未定义不报错）> 按 $0 物理归一同目录
+# （source 时 $0 即调用脚本，落位与调用脚本同目录）。
+# 命中打印路径并 return 0；缺失 return 1 且不打印（失败报文由调用方给出）。
+lc_locate() {
+  _llt_name=$1
+  if [ $# -ge 2 ]; then
+    _llt_home=$2
+  else
+    _llt_home=${script_dir-}
+    if [ -z "${_llt_home}" ]; then
+      _llt_home=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+    fi
+  fi
+  if [ -f "${_llt_home}/${_llt_name}" ] && [ -r "${_llt_home}/${_llt_name}" ]; then
+    printf '%s\n' "${_llt_home}/${_llt_name}"
+    return 0
+  fi
+  _llt_rest=${PATH:-}
+  while [ -n "${_llt_rest}" ]; do
+    _llt_dir=${_llt_rest%%:*}
+    case ${_llt_rest} in
+      *:*) _llt_rest=${_llt_rest#*:} ;;
+      *) _llt_rest='' ;;
+    esac
+    [ -n "${_llt_dir}" ] || continue
+    if [ -f "${_llt_dir}/${_llt_name}" ] && [ -r "${_llt_dir}/${_llt_name}" ]; then
+      printf '%s\n' "${_llt_dir}/${_llt_name}"
+      return 0
+    fi
+  done
+  return 1
 }
 
 # whitelist_commit <仓库根> <白名单集合> <提交信息> [<空暂存报文>] [<越界报文>]

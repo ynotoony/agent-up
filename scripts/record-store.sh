@@ -11,7 +11,9 @@
 #        json-validator.py json set 序列化并回读核对）；内部包办 record_lock_ensure
 #        （调用方已持锁则接管同一把、否则本动词自取并在本次写入后按所有权释放）、
 #        realpath containment（绝对路径／.. 段／symlink 与父目录逃逸 fail-closed）、
-#        同目录 mktemp＋mv 原子替换与追加前缀断言。本库不打印业务进度行（caller 自报）。
+#        同目录 mktemp＋mv 原子替换与追加前缀断言；索引只读扫描唯一实现
+#        record_store_index_scan（state／open／flip 三模式，ticket-ops 与 lane-commit
+#        的条目预检经薄包装调用）。本库不打印业务进度行（caller 自报）。
 # Pos: agent-up 记录层写面 module（票 272）：六类记录路径字面量只在本表出现（派生投影
 #      progress-current 与 flips 协议串属既有面，不在本表）；`tickets-readme` 键保留为已登记
 #      记录路径——当前无写入方（README 票表生成块由 generate-progress.sh 独占派生，不再经
@@ -20,6 +22,9 @@
 #      README 票表已改由生成器派生）、ledger-append.sh（changes／micro 两账本行）、
 #      checkpoint-write.sh（User Review Checkpoint 记录块）与 ticket-run.sh
 #      （票本体 checkpoint.commit）只经本库写入，零手写 mktemp＋mv／锁断言副本。
+#      索引只读扫描（票 322）同在此件：ticket-ops index_entry_state／index_check 与
+#      lane-commit index_precheck 为 record_store_index_scan 的薄包装，判定语义与
+#      报错文案单点维护。
 #      一旦我被更新，务必同步 rules/implementation/scripts/ 镜像件与同目录 README.md。
 
 # ---- 记录路径表（六类；记录路径字面量的唯一承载点）----
@@ -85,6 +90,72 @@ record_path() {
       die2 "record_path: 未登记的记录键: ${1}（路径表＝index|changes|micro|tickets-readme|ticket:<id>|checkpoint:<id>；记录路径只经本表解析）"
       ;;
   esac
+}
+
+# ---- 索引只读扫描（票 322：ticket-ops index_entry_state／index_check 与 lane-commit
+#      index_precheck 三处同构 awk 合一；判定语义一字未改——一行一条、锚点命中计数、
+#      status 同行提取与退出码口径均与原三份实现等价，报错文案由消息前缀与行号形态参数化）----
+
+# record_store_index_scan <消息前缀> <模式> <id> <索引文件>
+# 模式:
+#   state  打印 absent／present <status>；条目行缺同行 status/updated_at 或锚点命中 >1 行
+#          即 exit 2（fail-closed，零写入）。缺字段报文不带行号（原 index_entry_state 口径）。
+#   open   要求 id 锚点零命中（可新增）；零条目行、id 已存在、排版破坏即 exit 1。
+#   flip   要求 id 锚点恰 1 行（可替换）；零条目行、锚点非恰 1 行、排版破坏即 exit 1。
+# open/flip 的缺字段报文带「索引第 %d 行」（原 index_check／index_precheck 口径）。
+# 消息前缀＝调用脚本名（ticket-ops／lane-commit），报文形如「<前缀>: FAIL: …」。
+record_store_index_scan() {
+  [ $# -eq 4 ] || \
+    die2 'record_store_index_scan 用法: record_store_index_scan <消息前缀> <模式> <id> <索引文件>'
+  _rsi_prefix=$1
+  _rsi_mode=$2
+  case ${_rsi_mode} in
+    state|open|flip) ;;
+    *) die2 "record_store_index_scan 模式不合（state|open|flip）: ${_rsi_mode}" ;;
+  esac
+  RSI_PREFIX=${_rsi_prefix} RSI_MODE=${_rsi_mode} RSI_ID=$3 awk '
+    BEGIN {
+      prefix = ENVIRON["RSI_PREFIX"]
+      mode = ENVIRON["RSI_MODE"]
+      id = ENVIRON["RSI_ID"]
+      anchor = "\"id\": \"" id "\""
+    }
+    index($0, "\"id\": \"") > 0 {
+      n++
+      if ($0 !~ /"status": "/ || $0 !~ /"updated_at": "/) {
+        bad = 1
+        if (mode != "state") {
+          printf "%s: FAIL: 索引第 %d 行条目行缺同行的 status/updated_at 字段——一条目一行排版被破坏（票 33 终裁 T2）\n", prefix, FNR > "/dev/stderr"
+        }
+      }
+      if (index($0, anchor) > 0) {
+        hits++
+        p = index($0, "\"status\": \"")
+        if (p > 0) {
+          s = substr($0, p + 11)
+          st = substr(s, 1, index(s, "\"") - 1)
+        }
+      }
+    }
+    END {
+      if (mode == "state") {
+        if (bad) { printf "%s: FAIL: 索引条目行缺同行 status/updated_at 字段——一条目一行排版被破坏（票 33 终裁 T2）\n", prefix > "/dev/stderr"; exit 2 }
+        if (hits == 0) { print "absent"; exit 0 }
+        if (hits > 1) { printf "%s: FAIL: 索引条目 id 命中 %d 行（须恰 1 行）: %s\n", prefix, hits, id > "/dev/stderr"; exit 2 }
+        print "present " st
+        exit 0
+      }
+      rc = 0
+      if (n == 0) { printf "%s: FAIL: 索引中未找到条目行（\"id\": 锚点零命中）\n", prefix > "/dev/stderr"; rc = 1 }
+      if (mode == "open") {
+        if (hits != 0) { printf "%s: FAIL: 索引条目 id 已存在（open 非幂等，命中 %d 行）: %s\n", prefix, hits, id > "/dev/stderr"; rc = 1 }
+      } else {
+        if (hits != 1) { printf "%s: FAIL: 索引条目锚点命中 %d 行（须恰 1 行）: %s\n", prefix, hits, id > "/dev/stderr"; rc = 1 }
+      }
+      if (bad) rc = 1
+      exit rc
+    }
+  ' "$4"
 }
 
 # record_store_resolve <记录键或仓库根相对记录路径>：打印仓库根相对路径。

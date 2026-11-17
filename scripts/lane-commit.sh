@@ -4,8 +4,9 @@
 #         verdict_at / flips），或记录提交入口形式 `--record-commit <repo-root>
 #         <message> <记录路径>...`（票 247）。
 # Output: 门禁核对、白名单产品提交、记录写入（票 229 记录写职责外移，本件零记录写入面：
-#         白名单条目按换行计数、路径可含空格；共享小原语（换行集合 lc_nlset_*／flips 字段
-#         lc_flip_field／代理定位 lc_locate）为同文件唯一实现（票 282 去重）；
+#         白名单条目按换行计数、路径可含空格；共享小原语（换行集合 lc_nlset_put／flips 字段
+#         lc_flip_field）为同文件唯一实现（票 282 去重），代理定位复用 common-helpers.sh 的
+#         lc_locate（票 322 上提共享）；
 #         user-review 道经同目录优先/PATH 回退定位 checkpoint-write.sh review-checkpoint
 #         追加 User Review Checkpoint——.md 票追加票尾，.json 票体零追加、落独立
 #         facts/requirements/tickets/<id>-review-checkpoint.md（票 108）；micro 道经唯一
@@ -63,13 +64,17 @@ else
   exit 2
 fi
 
+# 记录写入 module（票 272；票 322 起本件加载）：索引条目只读扫描 record_store_index_scan
+# 的唯一实现所在；缺失即 fail-closed
+load_module "$(dirname "$0")/record-store.sh" '记录写入 module 缺失'
+
 NL='
 '
 TAB=$(printf '\t')
 
 # ---- 共享小原语（换行集合与 TAB 字段；票 282 去重：原各写点内联 case/截取副本收敛到这里）----
 # 换行集合表示＝「元素+换行」顺序拼接（元素内不含换行；查重按整元素匹配，不按子串）。
-# lc_nlset_put: 去重追加并打印新集合；lc_nlset_contains: 成员判定（0＝在场）。
+# lc_nlset_put: 去重追加并打印新集合（结果经 lc_nlset_result 回传）。
 lc_nlset_put() {
   # 结果经 lc_nlset_result 回传（不用命令替换：$( ) 会剥掉尾换行，破坏集合表示）
   _lnp_set=$1
@@ -78,12 +83,6 @@ lc_nlset_put() {
     *"${NL}${_lnp_val}${NL}"*) lc_nlset_result=${_lnp_set}; return 0 ;;
   esac
   lc_nlset_result="${_lnp_set}${_lnp_val}${NL}"
-}
-lc_nlset_contains() {
-  case "${NL}$1" in
-    *"${NL}$2${NL}"*) return 0 ;;
-  esac
-  return 1
 }
 # 统一 TAB 记录（flips 规范化行）第 N 段解析：与合同解析阶段同源（TAB 分隔、末段无尾 TAB）。
 lc_flip_field() {
@@ -96,29 +95,9 @@ lc_flip_field() {
   done
   printf '%s' "${_lff_rest%%"${TAB}"*}"
 }
-# 代理定位（同目录优先、PATH 回退；落位脚本不要求可执行位，恒经 sh 调用，
-# 故手动迭代 PATH 而不用 command -v）。命中打印路径，缺失 return 1。
-lc_locate() {
-  _llt_name=$1
-  if [ -f "${script_dir}/${_llt_name}" ] && [ -r "${script_dir}/${_llt_name}" ]; then
-    printf '%s\n' "${script_dir}/${_llt_name}"
-    return 0
-  fi
-  _llt_rest=${PATH:-}
-  while [ -n "${_llt_rest}" ]; do
-    _llt_dir=${_llt_rest%%:*}
-    case ${_llt_rest} in
-      *:*) _llt_rest=${_llt_rest#*:} ;;
-      *) _llt_rest='' ;;
-    esac
-    [ -n "${_llt_dir}" ] || continue
-    if [ -f "${_llt_dir}/${_llt_name}" ] && [ -r "${_llt_dir}/${_llt_name}" ]; then
-      printf '%s\n' "${_llt_dir}/${_llt_name}"
-      return 0
-    fi
-  done
-  return 1
-}
+# 代理定位（同目录优先、PATH 回退；落位脚本不要求可执行位，恒经 sh 调用，故手动迭代
+# PATH 而不用 command -v）唯一实现已上提至 common-helpers.sh 的 lc_locate（票 322）：
+# 本件调用点按缺省搜索目录口径复用（全局 script_dir 由本脚本定义）。
 
 # 用途: 打印用法、合同行格式、翻转语义与退出码说明（本脚本的唯一人读规格入口）。
 # 参数: 无。
@@ -657,27 +636,7 @@ flip_run() {
 # 返回码: 0 预检通过；1 排版破坏、条目零命中或锚点多命中任一成立。
 index_precheck() {
   _id=$1
-  IDX_ID=${_id} awk '
-    BEGIN {
-      id = ENVIRON["IDX_ID"]
-      anchor = "\"id\": \"" id "\""
-    }
-    index($0, "\"id\": \"") > 0 {
-      n++
-      if ($0 !~ /"status": "/ || $0 !~ /"updated_at": "/) {
-        printf "lane-commit: FAIL: 索引第 %d 行条目行缺同行的 status/updated_at 字段——一条目一行排版被破坏（票 33 终裁 T2）\n", FNR > "/dev/stderr"
-        bad = 1
-      }
-      if (index($0, anchor) > 0) hits++
-    }
-    END {
-      rc = 0
-      if (n == 0) { printf "lane-commit: FAIL: 索引中未找到条目行（\"id\": 锚点零命中）\n" > "/dev/stderr"; rc = 1 }
-      if (hits != 1) { printf "lane-commit: FAIL: 索引条目锚点命中 %d 行（须恰 1 行）: %s\n", hits, id > "/dev/stderr"; rc = 1 }
-      if (bad) rc = 1
-      exit rc
-    }
-  ' "${repo_root}/${FACTS_TICKETS_INDEX}"
+  record_store_index_scan 'lane-commit' flip "${_id}" "${repo_root}/${FACTS_TICKETS_INDEX}"
 }
 
 # 用途: 索引单写代理定位（票 228 F1/F2 写入方收敛：索引翻转改调同目录 ticket-ops.sh
@@ -700,7 +659,7 @@ fi
 # ---- 记录写入代理定位（票 229：checkpoint-write.sh／ledger-append.sh）----
 # 用途: 同目录优先、PATH 回退定位记录写入方（口径同票务代理定位：落位脚本不要求可执行位，
 #       恒经 sh 调用；PATH 回退手动迭代）。命中打印路径，缺失返回 1。
-# （lc_locate 定义见脚本上方共享小原语区；票 282 去重后此处不再重复实现。）
+# （实现＝common-helpers.sh 的 lc_locate（票 322 上提共享）；本件调用点不再自带副本。）
 
 # 预检先于产品提交：任一记录写入方缺失即收尾停止（停止时零提交零写入）。
 cw_cmd=''

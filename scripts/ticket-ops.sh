@@ -401,30 +401,16 @@ if [ "${cmd}" != 'flip-index' ] && [ "${cmd}" != 'patch' ]; then
   # 账本行形状校验与落行统一由唯一写入方 ledger-append.sh 承载（票 228 F7：
   # changes.jsonl 写入单点；此处写前预检经其 --check 零写入模式承载——校验先于票务面
   # 任何写入的 fail-closed 时序保持；报文为 ledger-append 合同输出，逐条行型报因与
-  # 退出码同原内嵌链字面迁移）。写入方定位：同目录优先，PATH 回退；缺失即预检停止。
+  # 退出码同原内嵌链字面迁移）。写入方定位：同目录优先，PATH 回退（lc_locate）；
+  # 缺失即预检停止。
   ledger_cmd=''
-  if [ -f "${script_dir}/ledger-append.sh" ] && [ -r "${script_dir}/ledger-append.sh" ]; then
-    ledger_cmd="${script_dir}/ledger-append.sh"
-    printf 'ticket-ops: 账本写入方定位: 同目录 %s\n' "${ledger_cmd}"
+  if ledger_cmd=$(lc_locate ledger-append.sh); then
+    case ${ledger_cmd} in
+      "${script_dir}/"*) printf 'ticket-ops: 账本写入方定位: 同目录 %s\n' "${ledger_cmd}" ;;
+      *) printf 'ticket-ops: 账本写入方定位: PATH %s\n' "${ledger_cmd}" ;;
+    esac
   else
-    _rest=${PATH:-}
-    while [ -n "${_rest}" ]; do
-      _dir=${_rest%%:*}
-      case ${_rest} in
-        *:*) _rest=${_rest#*:} ;;
-        *) _rest='' ;;
-      esac
-      [ -n "${_dir}" ] || continue
-      if [ -f "${_dir}/ledger-append.sh" ] && [ -r "${_dir}/ledger-append.sh" ]; then
-        ledger_cmd="${_dir}/ledger-append.sh"
-        break
-      fi
-    done
-    if [ -n "${ledger_cmd}" ]; then
-      printf 'ticket-ops: 账本写入方定位: PATH %s\n' "${ledger_cmd}"
-    else
-      die1 "账本写入方 ledger-append.sh 不可用（同目录与 PATH 均未找到）——预检停止：changes.jsonl 唯一写入方＝本脚本同目录 ledger-append.sh（票 228 F7 单写方承载），将其落位后重跑"
-    fi
+    die1 "账本写入方 ledger-append.sh 不可用（同目录与 PATH 均未找到）——预检停止：changes.jsonl 唯一写入方＝本脚本同目录 ledger-append.sh（票 228 F7 单写方承载），将其落位后重跑"
   fi
   sh "${ledger_cmd}" "${repo_root}" --check --ledger-line "${ledger_line}" || \
     die1 "账本行校验未过（唯一写入方 ledger-append.sh --check fail-closed，详见上方 stderr）——未产生任何写入"
@@ -552,46 +538,14 @@ _closure_root=$(CDPATH='' cd -- "${_self_dir}/.." && pwd -P) || _closure_root="$
 _closure_hint="运行时依赖只认安装闭包（脚本同目录与 ../references/），不回退包工作树副本；缺失即安装不到位——请按 Agent Up 包 references/upgrade.md 升级或运行 scripts/install.sh 修补安装后重跑"
 # 唯一 JSON 引擎定位（票 227 F3；票 269 起只认安装闭包同目录，缺失 fail-closed）
 _engine="${_self_dir}/json-validator.py"
-# 证据审计引擎定位（票 237：done 证据门；同目录优先，PATH 回退——与 ledger-append
-# 同款定位口径，落位不要求可执行位，恒经 sh 调用）
+# 证据审计引擎定位（票 237：done 证据门；同目录优先，PATH 回退——经 lc_locate，
+# 与 ledger-append 同款定位口径，落位不要求可执行位，恒经 sh 调用）
 audit_cmd=''
-if [ -f "${script_dir}/ticket-audit.sh" ] && [ -r "${script_dir}/ticket-audit.sh" ]; then
-  audit_cmd="${script_dir}/ticket-audit.sh"
-else
-  _arest=${PATH:-}
-  while [ -n "${_arest}" ]; do
-    _adir=${_arest%%:*}
-    case ${_arest} in
-      *:*) _arest=${_arest#*:} ;;
-      *) _arest='' ;;
-    esac
-    [ -n "${_adir}" ] || continue
-    if [ -f "${_adir}/ticket-audit.sh" ] && [ -r "${_adir}/ticket-audit.sh" ]; then
-      audit_cmd="${_adir}/ticket-audit.sh"
-      break
-    fi
-  done
-fi
-# 谓词执行器定位（票 319：done 收口门机械复跑；同目录优先，PATH 回退——与 ticket-audit
-# 同款定位口径，落位不要求可执行位，恒经 sh 调用）
+audit_cmd=$(lc_locate ticket-audit.sh) || audit_cmd=''
+# 谓词执行器定位（票 319：done 收口门机械复跑；同目录优先，PATH 回退——经 lc_locate，
+# 与 ticket-audit 同款定位口径，落位不要求可执行位，恒经 sh 调用）
 verify_cmd=''
-if [ -f "${script_dir}/verify-contract.sh" ] && [ -r "${script_dir}/verify-contract.sh" ]; then
-  verify_cmd="${script_dir}/verify-contract.sh"
-else
-  _vrest=${PATH:-}
-  while [ -n "${_vrest}" ]; do
-    _vdir=${_vrest%%:*}
-    case ${_vrest} in
-      *:*) _vrest=${_vrest#*:} ;;
-      *) _vrest='' ;;
-    esac
-    [ -n "${_vdir}" ] || continue
-    if [ -f "${_vdir}/verify-contract.sh" ] && [ -r "${_vdir}/verify-contract.sh" ]; then
-      verify_cmd="${_vdir}/verify-contract.sh"
-      break
-    fi
-  done
-fi
+verify_cmd=$(lc_locate verify-contract.sh) || verify_cmd=''
 # 票 79：open 本体落盘位与 schema 权威（rules/project.md §5.2 开票形态注记）。
 # 票 269：schema 权威只认安装闭包（本脚本邻接 references/schemas/…），不读包工作树
 # 副本；缺失由 open 预检 fail-closed 指名缺失绝对路径与升级/修补入口。
@@ -649,30 +603,7 @@ ledger_file="${repo_root}/${ledger_rel}"
 
 index_entry_state() {
   # 打印: absent | present <status>；排版破坏或锚点多行 exit 2（fail-closed，零写入）
-  IDX_ID=${id} awk '
-    BEGIN { id = ENVIRON["IDX_ID"]; anchor = "\"id\": \"" id "\"" }
-    index($0, "\"id\": \"") > 0 {
-      if ($0 !~ /"status": "/ || $0 !~ /"updated_at": "/) bad = 1
-      if (index($0, anchor) > 0) {
-        hits++
-        p = index($0, "\"status\": \"")
-        if (p > 0) {
-          s = substr($0, p + 11)
-          st = substr(s, 1, index(s, "\"") - 1)
-        }
-      }
-    }
-    END {
-      if (bad) {
-        printf "ticket-ops: FAIL: 索引条目行缺同行 status/updated_at 字段——一条目一行排版被破坏（票 33 终裁 T2）\n" > "/dev/stderr"
-        exit 2
-      }
-      if (hits == 0) { print "absent"; exit 0 }
-      if (hits > 1) { printf "ticket-ops: FAIL: 索引条目 id 命中 %d 行（须恰 1 行）: %s\n", hits, id > "/dev/stderr"; exit 2 }
-      print "present " st
-      exit 0
-    }
-  ' "${index_file}"
+  record_store_index_scan 'ticket-ops' state "${id}" "${index_file}"
 }
 
 ledger_row_exists() {
@@ -1106,32 +1037,7 @@ patch_write_fields() {
 
 index_check() {
   # $1=open|flip；open 要求 id 零命中（可新增），其余要求恰 1 命中（可替换）
-  IDX_MODE=$1 IDX_ID=${id} awk '
-    BEGIN {
-      mode = ENVIRON["IDX_MODE"]
-      id = ENVIRON["IDX_ID"]
-      anchor = "\"id\": \"" id "\""
-    }
-    index($0, "\"id\": \"") > 0 {
-      n++
-      if ($0 !~ /"status": "/ || $0 !~ /"updated_at": "/) {
-        printf "ticket-ops: FAIL: 索引第 %d 行条目行缺同行的 status/updated_at 字段——一条目一行排版被破坏（票 33 终裁 T2）\n", FNR > "/dev/stderr"
-        bad = 1
-      }
-      if (index($0, anchor) > 0) hits++
-    }
-    END {
-      rc = 0
-      if (n == 0) { printf "ticket-ops: FAIL: 索引中未找到条目行（\"id\": 锚点零命中）\n" > "/dev/stderr"; rc = 1 }
-      if (mode == "open") {
-        if (hits != 0) { printf "ticket-ops: FAIL: 索引条目 id 已存在（open 非幂等，命中 %d 行）: %s\n", hits, id > "/dev/stderr"; rc = 1 }
-      } else {
-        if (hits != 1) { printf "ticket-ops: FAIL: 索引条目锚点命中 %d 行（须恰 1 行）: %s\n", hits, id > "/dev/stderr"; rc = 1 }
-      }
-      if (bad) rc = 1
-      exit rc
-    }
-  ' "${index_file}"
+  record_store_index_scan 'ticket-ops' "$1" "${id}" "${index_file}"
 }
 
 index_nn_check() {
@@ -1224,33 +1130,18 @@ ticket_body_check() {
 }
 
 
-# 生成器定位（收尾投影再生必需；同目录优先，PATH 回退；缺失即预检停止）
+# 生成器定位（收尾投影再生必需；同目录优先，PATH 回退（lc_locate）；缺失即预检停止）
 # ledger（票 100 无票账本行入口）不触投影面，不要求生成器在位。
 gen_cmd=''
 if [ "${cmd}" = 'ledger' ]; then
   :
-elif [ -f "${script_dir}/generate-progress.sh" ] && [ -r "${script_dir}/generate-progress.sh" ]; then
-  gen_cmd="${script_dir}/generate-progress.sh"
-  printf 'ticket-ops: 生成器定位: 同目录 %s\n' "${gen_cmd}"
+elif gen_cmd=$(lc_locate generate-progress.sh); then
+  case ${gen_cmd} in
+    "${script_dir}/"*) printf 'ticket-ops: 生成器定位: 同目录 %s\n' "${gen_cmd}" ;;
+    *) printf 'ticket-ops: 生成器定位: PATH %s\n' "${gen_cmd}" ;;
+  esac
 else
-  _rest=${PATH:-}
-  while [ -n "${_rest}" ]; do
-    _dir=${_rest%%:*}
-    case ${_rest} in
-      *:*) _rest=${_rest#*:} ;;
-      *) _rest='' ;;
-    esac
-    [ -n "${_dir}" ] || continue
-    if [ -f "${_dir}/generate-progress.sh" ] && [ -r "${_dir}/generate-progress.sh" ]; then
-      gen_cmd="${_dir}/generate-progress.sh"
-      break
-    fi
-  done
-  if [ -n "${gen_cmd}" ]; then
-    printf 'ticket-ops: 生成器定位: PATH %s\n' "${gen_cmd}"
-  else
-    die1 "投影生成器 generate-progress.sh 不可用（同目录与 PATH 均未找到）——预检停止：按 rules/project.md §12.5 派生载体独占写，票务面写入必须伴随投影再生；将生成器落位到本脚本同目录（${scripts_dir_rel}/）或 PATH 后重跑"
-  fi
+  die1 "投影生成器 generate-progress.sh 不可用（同目录与 PATH 均未找到）——预检停止：按 rules/project.md §12.5 派生载体独占写，票务面写入必须伴随投影再生；将生成器落位到本脚本同目录（${scripts_dir_rel}/）或 PATH 后重跑"
 fi
 
 # 目录 README 收口门禁定位（票 266：close 与 flip/flip-index 至 done；同目录优先，
@@ -1265,26 +1156,11 @@ esac
 dirmap_cmd=''
 dirmap_rules=''
 if [ "${dir_readme_gate}" -eq 1 ]; then
-  if [ -f "${script_dir}/generate-dir-readmes.sh" ] && [ -r "${script_dir}/generate-dir-readmes.sh" ]; then
-    dirmap_cmd="${script_dir}/generate-dir-readmes.sh"
-    printf 'ticket-ops: 目录 README 生成器定位: 同目录 %s\n' "${dirmap_cmd}"
-  else
-    _drest=${PATH:-}
-    while [ -n "${_drest}" ]; do
-      _ddir=${_drest%%:*}
-      case ${_drest} in
-        *:*) _drest=${_drest#*:} ;;
-        *) _drest='' ;;
-      esac
-      [ -n "${_ddir}" ] || continue
-      if [ -f "${_ddir}/generate-dir-readmes.sh" ] && [ -r "${_ddir}/generate-dir-readmes.sh" ]; then
-        dirmap_cmd="${_ddir}/generate-dir-readmes.sh"
-        break
-      fi
-    done
-    if [ -n "${dirmap_cmd}" ]; then
-      printf 'ticket-ops: 目录 README 生成器定位: PATH %s\n' "${dirmap_cmd}"
-    fi
+  if dirmap_cmd=$(lc_locate generate-dir-readmes.sh); then
+    case ${dirmap_cmd} in
+      "${script_dir}/"*) printf 'ticket-ops: 目录 README 生成器定位: 同目录 %s\n' "${dirmap_cmd}" ;;
+      *) printf 'ticket-ops: 目录 README 生成器定位: PATH %s\n' "${dirmap_cmd}" ;;
+    esac
   fi
   [ -n "${dirmap_cmd}" ] || \
     die1 "目录 README 生成器 generate-dir-readmes.sh 不可用（同目录与 PATH 均未找到）——预检停止：close 与 flip/flip-index 至 done 的收口前须用生成器做结构 --check 与生成块 --freshness 两检（本次零写入）；将生成器与 dir-readme.rules 落位到本脚本同目录（${scripts_dir_rel}/）或 PATH 后重跑（升级流程见 agent-up/references/upgrade.md）"
