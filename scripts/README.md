@@ -1,5 +1,5 @@
-<!-- Input: 公开包 agent-up/scripts/ 载荷运行时件（脚本/规则表/数据件）与安装政策 install-policy.rules；包检引擎、检查件、package-manifest.rules、生成器、测量件与 export-payload 已迁仓根 dev/（非载荷），其用法与格式权威见仓根 dev/README.md。 -->
-<!-- Output: 公开包 scripts/ 目录索引：载荷运行时件的成员表、安装政策与用例指针（逐脚本专节见源仓 `reference/scripts-manual.md`，非载荷）；开发侧工具的整章说明只留指针，不复述。 -->
+<!-- Input: 公开包 agent-up/scripts/ 载荷运行时件（脚本/规则表/数据件）与安装政策 install-policy.rules；包检引擎、检查件、package-manifest.rules、生成器、测量件与 export-payload 已迁源仓仓根 dev/（非载荷，消费项目无此件）。 -->
+<!-- Output: 公开包 scripts/ 目录索引：载荷运行时件的成员表、安装政策与用例指针（逐脚本专节见源仓 `reference/scripts-manual.md`，非载荷）；开发侧工具的整章说明只留指针，不复述；源仓 dev/ 目录下 README 为开发件的用法与格式权威。 -->
 <!-- Pos: 公开包载荷脚本目录索引（载荷边界重构后只登记载荷成员）；一旦我被更新，务必更新我的开头注释，以及所属文件夹的 README.md。 -->
 
 # 脚本
@@ -98,7 +98,7 @@
 
 > 能力基元唯一声明处＝`../references/adapters/capability-contract.md`「能力基元清单」节（本 README 不复写该表）。
 
-本目录承载公开包载荷的运行时脚本与安装政策。包完整性检查引擎（`check-package.sh`、`checks/` 注册表与检查件、`package-manifest.rules`）、生成器（`generate-adapter-diffs.sh`／`generate-docs-index.sh`／`generate-mirrors.sh`）、测量件（`measure-context-*.sh`）与 `export-payload.sh` 已迁出载荷，落位仓根 `dev/`：这些开发件不随包分发，用法、检查项与数据表格式见仓根 `dev/README.md`；本 README 只登记载荷成员，不复述开发工具。
+本目录承载公开包载荷的运行时脚本与安装政策。包完整性检查引擎（`check-package.sh`、`checks/` 注册表与检查件、`package-manifest.rules`）、生成器（`generate-adapter-diffs.sh`／`generate-docs-index.sh`／`generate-mirrors.sh`）、测量件（`measure-context-*.sh`）与 `export-payload.sh` 已迁出载荷，落位源仓 `dev/`（非载荷，消费项目无此件）：这些开发件不随包分发，用法、检查项与数据表格式见源仓 `dev/README.md`；本 README 只登记载荷成员，不复述开发工具。
 
 成员表、本目录实际文件与仓根 `dev/package-manifest.rules` scripts 节同步；改成员先改数据表再改本表，一致性由检查 9 机械核对。
 
