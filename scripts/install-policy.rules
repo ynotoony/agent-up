@@ -31,6 +31,7 @@
 
 ip_gate fast-lane --fast-lane '用户确认启用分级交付道快道时复制道脚本（含投影生成器）'
 ip_gate ticket-ops --ticket-ops '目标项目采用任务票体系时复制票务运维脚本（记录层标配，不门控于快道启用）'
+ip_gate module-map --module-map '用户确认启用模块地图能力时复制地图生成器及其规则/依赖件（用到再装，与快道/票务两套独立）'
 
 # ---- 每文件×每门控：复制基线路径、登记 lifecycle、所属门控、角色说明 ----
 
@@ -151,5 +152,15 @@ ip_file agent-up/scripts/evidence-gate.sh Conditional fast-lane '证据门策略
 ip_file agent-up/scripts/evidence-gate.sh Conditional ticket-ops '证据门策略模块：ticket-ops 证据门与 merge-ticket 合并门经 common-helpers 转发依赖（同目录定位，安装闭包）'
 ip_file agent-up/scripts/record-lock.sh Conditional fast-lane '记录层写锁原语：ticket-ops/lane-commit/ledger-append/checkpoint-write 经 common-helpers 转发依赖（同目录定位，安装闭包）'
 ip_file agent-up/scripts/record-lock.sh Conditional ticket-ops '记录层写锁原语：票务链路经 common-helpers 转发依赖（同目录定位，安装闭包）'
+# 只追加守卫随 fast-lane 落位——lane-commit 记录提交门与 common-helpers 前缀原语同门控（rules-index R-CO-009 机械列点名的脚本不再无件）
+ip_file agent-up/scripts/check-append-only.sh Conditional fast-lane '只追加守卫：记录层账本与索引的字节前缀核对（common-helpers 的 RECORD_APPEND_ONLY_PATHS／record_prefix_ok 运行入口；lane-commit 记录提交门同门控闭包；同目录定位）'
+
+# ---- module-map 门控（用户拍板：地图是可选能力，用到再装，不并入 fast-lane）----
+
+ip_file agent-up/scripts/generate-module-map.sh Conditional module-map '模块地图生成器：静态导入行提取生成 facts/project/architecture/module-map.json（templates/scripts-README.md.tmpl 落位承诺的兑现件；同目录定位，安装闭包）'
+ip_file agent-up/scripts/module-map.rules Conditional module-map '语言提取规则数据件：generate-module-map.sh 缺省同目录查找的语言规则表（缺件即引擎 exit 2 fail-closed，安装闭包）'
+ip_file agent-up/scripts/module-map-fingerprint.sh Conditional module-map '指纹算法模块：generate-module-map.sh 同目录 source 的 fp-v1 工作区指纹实现（安装闭包）'
+ip_file agent-up/scripts/rules-lexer.sh Conditional module-map '规则表共享词法器：generate-module-map.sh 同目录 source 的非执行式规则表词法唯一实现（安装闭包）'
+ip_file agent-up/scripts/common-helpers.sh Conditional module-map '共享错误处理库：地图生成器运行依赖（同目录定位；跨门控重复登记按文件路径去重选取，安装闭包）'
 ip_file agent-up/scripts/run-record-cmds.sh Conditional ticket-ops 'run record 子命令模块：run-record 运行依赖（同目录定位，安装闭包）'
 ip_file agent-up/scripts/dispatch-contract-modes.sh Conditional ticket-ops '派发合同四模式实现模块：check-dispatch-contract 运行依赖（同目录定位，安装闭包）'
