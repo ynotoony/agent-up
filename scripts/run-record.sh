@@ -1,7 +1,7 @@
 #!/bin/sh
 # Input: 子命令与选项（new/seal/stats）与机械字段事实源三类：facts/requirements/tickets/index.json（票状态
 #        真相源，status.task 现值）、Git 只读命令（rev-parse HEAD 全哈希、status 改动
-#        清单）、工作区文件面（fp-v1 指纹，R-DP-015 算法，定稿描述权威＝agent-up/
+#        清单）、工作区文件面（fp-v1 指纹，R-DP-015 算法，文档参照＝agent-up/
 #        references/schemas/run-record.schema.json workspace_fingerprint 字段）。stats
 #        的输入＝facts/requirements/runs/*.json 全量只读扫描（票 71）。
 # Output: new＝facts/requirements/runs/<YYYYMMDD>-t<NN><phase 后缀>.json 十三字段骨架——机械字段
@@ -18,8 +18,8 @@
 #         合计、缺 usage 卡 run_id 清单与口径说明行；零写入，坏 JSON 卡或 usage 形状
 #         坏值 fail-closed 报文件名（exit 1）。
 # Pos: run record 生成器（票 55，用户 2026-09-21 改判：直接自动生成骨架与机械字段，而非
-#      事后检查）；十三字段口径权威＝agent-up/references/schemas/run-record.schema.json
-#      （脚本内嵌对照其定稿的 pattern/enum，不运行时读 schema，schema 变化须同步本脚本）；
+#      事后检查）；十三字段文档参照＝agent-up/references/schemas/run-record.schema.json
+#      （键集与 pattern/enum 校验为脚本内联实现，无运行时读者；schema 变化须同步本脚本）；
 #      公开包采纳归后续导出票。POSIX sh、fail-closed：校验先于写入，任一不过 exit 1
 #      零残留；SHA-256 按 sha256sum/shasum/cksum -a sha256/openssl 序探测、stat BSD/GNU
 #      双方言探测（先例 agent-up/scripts/generate-module-map.sh）。依赖口径：python3 仅
@@ -192,7 +192,7 @@ fi
 # ---- 共享计算：fp-v1 指纹与 modified_files 清单（new/seal 同口径）----
 
 compute_fingerprint() {
-  # fp-v1（R-DP-015；算法描述权威＝run-record.schema.json workspace_fingerprint 字段）：
+  # fp-v1（R-DP-015；算法文档参照＝run-record.schema.json workspace_fingerprint 字段；实际算法为本函数内联实现）：
   # 全文件排除 .git/node_modules/dist/build/coverage/__pycache__/.venv 与 facts/requirements/runs
   # （运行记录自身不参与指纹，避免自引用漂移），相对路径字典序，每行
   # 路径<TAB>字节数<TAB>mtime 纪元秒，SHA-256 十六进制前 16 位记 fp-v1:<hex16>。

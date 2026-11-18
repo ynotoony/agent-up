@@ -21,9 +21,10 @@
 #         --check 模式不取锁。票 272 起两账本落行经记录写入 module record-store.sh 的
 #         record_append（路径表解析、懒创建、锁断言、追加字节前缀断言与失败报因零副本；
 #         追加仍保持既有 inode 与权限，仅尾部增长）。
-# Pos: 记录层账本单写方脚本（changes.jsonl 与 micro.jsonl 两账本）。行型合同＝agent-up
-#      公开包 references/schemas/ledger-row.schema.json 的 changes_* 与 micro_* 行族（文档级
-#      单源，不运行时读取，安装闭包不含此件）；行族形状校验链（键集/键序/条件键/值域，逐条
+# Pos: 记录层账本单写方脚本（changes.jsonl 与 micro.jsonl 两账本）。行型文档参照＝agent-up
+#      公开包 references/schemas/ledger-row.schema.json 的 changes_* 与 micro_* 行族（文档参照
+#      件：键集与算法为脚本内联实现，无运行时读者；安装闭包仅作落位与升级对账（ip_data，
+#      gate=ticket-ops））；行族形状校验链（键集/键序/条件键/值域，逐条
 #      报文与退出码保持 ticket-ops 套件既有断言字面）＋唯一 JSON 引擎 json-validator.py
 #      json fields 解析门（changes 行族 JSON 可解析性由唯一引擎承载——票 227 口径；缺
 #      python3 或引擎即 fail-closed 指名，零写入）。懒创建仅限账本文件本体（父目录随
@@ -82,7 +83,7 @@ usage() {
                  必备＋按 kind 条件键：lesson 必带第六键 promoted_to（枚举
                  新票/rules/sop/validator/test/none，可选三分数键——带分数则恰九键）、
                  replan 必带 replan_original/replan_replacement/replan_undone（布尔）；
-                 行型键集/键序/值域适用表单一合同＝agent-up 公开包 references/schemas/
+                 行型键集/键序/值域适用表文档参照＝agent-up 公开包 references/schemas/
                  ledger-row.schema.json；紧凑或带空格 JSONL 均可；脚本只校验后追加，
                  不代生成散文；字符串值不得内嵌引号或反斜杠）。
   --micro        微账本行模式（与 --ledger-line 互斥，票 229）：按固定键序生成
@@ -237,7 +238,7 @@ esac
 case ${ledger_line} in
   *"${NL}"*|*"${TAB}"*) die1 '账本行含裸换行或制表符（一行一事实，禁裸换行）' ;;
 esac
-# 行族形状校验（行型合同 references/schemas/ledger-row.schema.json 键集对齐；仅向前生效）：
+# 行族形状校验（行型文档参照 references/schemas/ledger-row.schema.json 键集对齐；仅向前生效）：
 # 五键必备＋按 kind 条件键＋promoted_to 枚举。非 lesson/replan 维持恰五键收口（既有合法面
 # 不放宽不收窄）；lesson 六键（既有）或九键（可选追加三分数键 score_contract/score_predicate/
 # score_rework：0-100 整数或 -1=N/A，键序固定，票 133）——第六键 promoted_to 枚举＝
@@ -269,7 +270,7 @@ else
   if printf '%s' "${ledger_line}" | LC_ALL=C grep -Eq '^\{"date": ?"[0-9]{4}-[0-9]{2}-[0-9]{2}", ?"kind": ?"replan", ?"scope": ?"[^"\\]*", ?"decision": ?"[^"\\]*", ?"evidence_ref": ?"[^"\\]*", ?"replan_original": ?[^,]*, ?"replan_replacement": ?[^,]*, ?"replan_undone": ?[^}]*\}$'; then
     die1 'replan 行条件键须为布尔字面量 true/false 且按 replan_original→replan_replacement→replan_undone 固定键序（票 81）'
   fi
-  # 未知键指名（行型合同 references/schemas/ledger-row.schema.json 键集对齐，不静默收编）：
+  # 未知键指名（行型文档参照 references/schemas/ledger-row.schema.json 键集对齐，不静默收编）：
   # 键名提取＝先剥字符串值再按键引号边界切分（合法行字符串值域不含双引号；畸形行尽力
   # 而为，提取不出未知键即落下方通用报因，fail-closed 结论不变）。行型选择由前序正则
   # 承载，此处只对键名归集：基础五键＋lesson 六/九键与 replan 八键条件键全集。
@@ -287,7 +288,7 @@ else
   esac
   case ${ledger_unknown_keys} in
     '') ;;
-    *) die1 "账本行含未知键（不在行型键集内——基础五键 date,kind,scope,decision,evidence_ref＋kind 条件键，行型合同 references/schemas/ledger-row.schema.json）: ${ledger_unknown_keys}" ;;
+    *) die1 "账本行含未知键（不在行型键集内——基础五键 date,kind,scope,decision,evidence_ref＋kind 条件键，行型文档参照 references/schemas/ledger-row.schema.json）: ${ledger_unknown_keys}" ;;
   esac
   die1 '账本行不合键序或形状（键序 date,kind,scope,decision,evidence_ref；五键必备＋按 kind 条件键：lesson 必带第六键 promoted_to（枚举 新票/rules/sop/validator/test/none）、replan 必带 replan_original/replan_replacement/replan_undone（布尔）——票 81；紧凑或带空格 JSONL 均可；字符串值不得内嵌引号或反斜杠）'
 fi

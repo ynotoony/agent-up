@@ -106,9 +106,10 @@
 #         字段显式禁列（C8 阶段字段权归各阶段执行体）；路径段禁数字下标，写后复核顶层 id 与读取面
 #         schema；白名单与禁列唯一事实源＝脚本变量 patch_field_allow/patch_field_deny，usage 同步。
 # ledger-rowtype-version: 3（五键/lesson 六键九键/replan 八键；机制版本注记，票 133 行型）
-# 行型合同：账本行键集/键序/值域适用表单一真相源＝agent-up 公开包
-# references/schemas/ledger-row.schema.json（本脚本行校验与其 rows[].keys/值域逐条
-# 对齐；文档级单源，不运行时读取，安装闭包不含此件）。
+# 行型文档参照：账本行键集/键序/值域适用表＝agent-up 公开包
+# references/schemas/ledger-row.schema.json（本脚本行校验为内联实现，与该件
+# rows[].keys/值域逐条对齐；文档参照件：无运行时读者；安装闭包仅作落位与
+# 升级对账（ip_data，gate=ticket-ops））。
 
 # ---- 路径常量区（票 113 波④：值翻 rules/facts 新形态；票 272 起记录路径不再手写字面量，
 #      索引／issues-README／账本三类统一经 record-store 路径表解析——字面量只在该 module）----
@@ -284,7 +285,7 @@ usage() {
                                              举 新票/rules/sop/validator/test/none），replan
                                              必带 replan_original/replan_replacement/
                                              replan_undone（布尔）；行型键集/键序/值域适
-                                             用表单一合同＝agent-up 公开包 references/
+                                             用表文档参照＝agent-up 公开包 references/
                                              schemas/ledger-row.schema.json；紧凑或带空
                                              格 JSONL 均可；脚本只校验后追加，不代生成
                                              散文；字符串值不得内嵌引号或反斜杠）
