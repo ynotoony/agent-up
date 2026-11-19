@@ -21,7 +21,7 @@ depends_on: adapter-capability-contract（能力契约）；SPEC-05 §4（R-05-0
 
 - platform 枚举值：`zcode`；frontmatter 方言对齐宿主 `name`/`color`/`description`/`tools` 四字段。
 - 原宿主 frontmatter（name/color/tools 与描述内工具列举）自角色模板移入本文件（SPEC-06 §3 R-06-002 平台绑定出模板）。
-- 运行时入口的 name/description 承载派发摘要；入口三件按角色合同生成，落在 `.zcode/agents/`。
+- 运行时入口的 name/description 承载派发摘要；入口三件按角色合同生成，由使用者按本映射自行挂载，不属包产物。
 - 工具面：`Read`/`Grep`/`Glob`/`Edit`/`Write`/`Bash`，逐能力展开见 §2.2。
 - 独立 subagent 执行体状态＝local-observation（本仓库 `.zcode/agents/` 实跑观察面；官方文档指针未核验，状态标 pending）。
 - readonly_execute 本宿主登记 `readonly_enforcement: policy-only`（宿主默认沙箱行为未核验，观察记录不作等级依据，注记见 §3）。
@@ -122,7 +122,7 @@ tools: [Read, Grep, Glob, Bash]
 ## 3. 解释与例外
 
 - inspect 映射为 Glob + Read 的组合：目录结构盘点用 Glob，现状内容核对用 Read；单能力对应多工具时按任务需要选用。
-- 宿主本地适配层实例（目标项目内 `.zcode/agents/` 等价目录）由本映射生成；其与 `<role-contract-dir>/` 合同冲突时以合同为准，并报告差异。
+- 宿主本地适配层实例（目标项目内的宿主运行时入口目录）由使用者按本映射自行挂载，不属包产物；其与 `<role-contract-dir>/` 合同冲突时以合同为准，并报告差异。
 - 本地观察注记（local-observation，2026-09-30 宿主实跑记录；非规范事实源，不作规则块支持声明依据）：钉模型的 agent 须显式声明思考档位——agent profile 的模型选择不继承会话档位，选中模型而档位缺失时 spawn 即报 reasoning-level-missing；声明语法＝frontmatter `model: provider/model$档位` 或独立字段 `thoughtLevel: <档位>`（来源＝宿主实装：模型选择分隔符常量与 agent profile 解析器，`model_fallback` 非宿主字段），适配层实例 frontmatter 已按 `$high` 补声明并移除死字段；agent profile 于会话启动时装载，会话中改写 frontmatter 不生效，补丁实弹验证归新会话首派发；验证通过前，general-purpose 子代理注入同内容角色合同仍为现行有效独立形态（落 §2.4 降级路径 (b)「不同执行身份」）。
 - 本地观察注记（local-observation，2026-10-26 单机实测；非规范事实源）：宿主默认沙箱对包外写入拒绝、工作区内写入不拦截；官方文档对默认沙箱行为的指针未核验（pending），核验前 readonly-execute 行维持 policy-only 从紧口径，本记录不充当 host-enforced/runner-enforced 等级依据。
 - 能力 base 与阶段语义见 §2.1 指针；本文件不复述公共规则正文。

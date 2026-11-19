@@ -8,6 +8,15 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-11-19（治理面去宿主入口波 341：模板与拦截清单只留包生成路径）
+
+- **平台绑定泄漏纠正**（本波）：`AGENTS.md`／`core`／`project` 三模板的治理层段落此前把 `.zcode/agents/` 与 `AGENTS.md`、`rules/` 并列写成「包生成路径」——这是把本仓宿主写进分发物，违反 `templates/README.md` 的 I-04 定稿（角色模板平台绑定已剥离）。本波三处只列包真正生成的两条：`AGENTS.md`、`rules/`；清单单源指针、有／无 `agent-up/` 两支与 `Governance-Override:` 双证话术原样保留。
+- **拦截面由三条降为两条**（本波）：`scripts/governance-paths.rules` 删去宿主运行时入口行，守卫退出码语义不变（命中 exit 3、放行 0、用法／清单／环境错误 2）。影响：宿主入口本就不由包生成（`install.sh` 与安装政策对 `.zcode/agents` 零引用），此前那条永不命中的死行让非该宿主项目误以为有拦截面；现拦截面只含包真正落位的两条。适配层是运行时映射而非事实源，宿主入口的挂载由使用者按映射自行负责。
+- **适配手册改口径**（本波）：`references/adapters/capability-contract.md` 与 `references/adapters/zcode.md` 不再声称宿主本地适配层实例（如 `.zcode/agents/`）由包或映射生成，改为「使用者按宿主映射自行挂载，不属包产物」；与角色合同冲突时仍以合同为准。`zcode.md` 中本仓实跑观察的 local-observation 事实描述保留不动。
+- **其余治理枚举同步收敛**（本波）：`templates/project.md.tmpl` §3 边界表「治理文件」行、`templates/CONTEXT.md.tmpl` D2 仓治理行去掉宿主路径，与三处治理层段落同口径；`templates/delivery-rules.tmpl` 的禁入面示例由宿主路径改为 `# dp_forbid .env`（保留禁入语义、去宿主专名）；`SKILL.md` 第 8 条「实现范围分三层」与第 12 条「仓的三层内容」的治理文件枚举同步收敛。
+- **入口与测试同步**（本波）：`SKILL.md` 第 7 条路径枚举与初始化布局图去掉宿主入口；拒绝套件子树命中用例改用 `rules/implementation/roles/embed.md`；仓侧 `rules/implementation/scripts/governance-paths.rules` 作为镜像生成物随包同步。
+- **要不要跟**：已初始化项目建议跟——升级后 `AGENTS.md`／`rules/core.md`／`rules/project.md` 的治理层段落只列 `AGENTS.md` 与 `rules/`，`rules/implementation/scripts/governance-paths.rules` 应为两条 `gp_path`。此前依赖守卫拦 `.zcode/agents/` 的项目，升级后该拦截消失；自定义宿主入口如需纳管，属项目侧自行约定，不在包拦截面，也不得靠直改治理文件实现。
+
 ## 2026-11-18（治理层拒绝波：写前硬停、路径清单与守卫）
 
 - **治理层写前硬停**（本波）：`AGENTS.md` 模板新增「治理层写前硬停」段，`core` C1 加同义引注（含"用户指令不得直接改写治理层"的权威限定），`project` §2 补写前必读与权威限定。三处只声明三件事：治理层是包生成物、清单唯一源、改之前先停。范围＝`AGENTS.md`、`rules/`、`.zcode/agents/` 三条路径（`/` 结尾＝子树）。

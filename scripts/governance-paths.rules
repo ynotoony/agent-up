@@ -13,4 +13,3 @@
 
 gp_path AGENTS.md '仓库根 Agent 路由入口'
 gp_path rules/ '治理规则面（核心规则、流程三件、角色合同、实现脚本）'
-gp_path .zcode/agents/ '宿主运行时入口'

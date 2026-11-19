@@ -20,13 +20,13 @@
 
 权威层级：用户决策＞代码/测试/事实＞规格/合同＞流程规则＞Agent Up 模板＞派生；冲突即停（C5）；写入边界见 §12.5。
 
-治理层写前必读：`AGENTS.md`、`rules/`、`.zcode/agents/` 为包生成路径，直改前先读 `rules/core.md` C1；用户指令须改技能源后升级，不得直改；知情覆盖须提交说明 `Governance-Override:` 尾注与 `facts/project/changes.jsonl` 账本行双证。
+治理层写前必读：`AGENTS.md`、`rules/` 为包生成路径，直改前先读 `rules/core.md` C1；用户指令须改技能源后升级，不得直改；知情覆盖须提交说明 `Governance-Override:` 尾注与 `facts/project/changes.jsonl` 账本行双证。
 
 ## 3. 仓库与目录边界
 
 | 层 | 路径 | 变更规则 |
 | --- | --- | --- |
-| 治理文件 | `AGENTS.md`、`rules/`、`.zcode/` 等包生成件 | 禁止直改；只能从包同步/升级 |
+| 治理文件 | `AGENTS.md`、`rules/` 等包生成件 | 禁止直改；只能从包同步/升级 |
 | 项目自有条款 | `project/rules.md` | Seed：生成、升级补缺、存在即不覆盖 |
 | 测试文件 | 消费项目自有代码（如 `tests/`） | 允许开票修改 |
 | 包文件 | `agent-up/` | 变更源＝发布内容 |
