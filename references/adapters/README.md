@@ -16,11 +16,11 @@
 | `adapter-template.md` | 平台适配文件结构模板（单文件 per 平台基线） | `AT` | 新建 `<host>.md` 的结构基线：必填段落与骨架（三要素＝能力基元映射、方言承载形态、独立执行体声明）；公共规则只留唯一权威指针，不复制规范正文；骨架含 §2.6 模型档位可用性段与 §2.7 短上下文别名与到线策略段。 |
 | `capability-contract.md` | 宿主能力契约手册（adapters/ 内宿主映射文件的共同上游） | `CC` | 九能力基元、两层协作→能力表（路由层 Triage＋编码层三阶段；历史 Intake 行已于 2026-10-23 退役，现行口径不含该行）、required_capabilities 声明规则、无 subagent 降级路径（含分级交付道车道衔接注记）、微任务道能力束、readonly_enforcement 只读约束等级模型（四级＋pending）与 git_write_enforcement execute 行 git 写强制等级、capability profile 档位定稿、platform 枚举扩展登记。适配器公共规则的唯一权威。 |
 | `adapter-diffs.rules` | 适配差异数据表（五宿主差异面机器数据行；数据＝机器真相，宿主 Markdown＝现行文档基线） | 无 | 四节机器数据行：capability-map（九基元↔宿主工具逐宿主映射，含 readonly-execute 行内嵌 readonly_enforcement 等级声明、execute 行内嵌 git_write_enforcement 等级声明）、role-map（三阶段角色映射）、executor-status（独立执行体状态）、dialect-signature（宿主特有方言签名）；与五份宿主映射文件对应段的一致性由 `check-package.sh` 检查 27 机械核对，两向漂移即 FAIL 指名宿主与段（表文修正归人工裁决，不静默互改）。 |
-| `zcode.md` | zcode 宿主映射手册（运行时映射，不是事实源） | `ZC` | 能力→宿主工具对照、三角色 frontmatter 方言模板、独立执行体状态声明（readonly_enforcement: policy-only；git_write_enforcement: policy-only）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
-| `claude-code.md` | claude-code 宿主映射手册（运行时映射，不是事实源；shell hooks 代表） | `CL` | 能力→宿主工具对照、三角色 subagent frontmatter 方言模板、独立执行体声明（readonly_enforcement: policy-only；git_write_enforcement: policy-only）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
-| `codex.md` | codex 宿主映射手册（运行时映射，不是事实源；规则文件代表） | `CX` | 能力→宿主工具对照、三角色 config.toml agents 表方言、独立执行体声明（readonly_enforcement: runner-enforced；git_write_enforcement: policy-only）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
-| `pi.md` | pi 宿主映射手册（运行时映射，不是事实源；插件扩展代表） | `PI` | 能力→宿主工具对照、三角色 skills/上下文承载形态、独立执行体声明（默认无内置；readonly_enforcement: policy-only；git_write_enforcement: policy-only）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
-| `dsh.md` | dsh 宿主映射手册（运行时映射，不是事实源；插件扩展第二代表） | `DS` | 能力→宿主工具对照、三角色 cordis.yml 承载形态、独立执行体声明（按 profile 区分；readonly_enforcement: pending，落定前按 policy-only 从紧；git_write_enforcement: pending，落定前按 policy-only 从紧）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
+| `zcode.md` | zcode 宿主映射手册（运行时映射，不是事实源） | `ZC` | 能力→宿主工具对照、三角色 frontmatter 方言模板、独立执行体状态声明（readonly_enforcement: policy-only；git_write_enforcement: policy-only）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键、思考等级与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
+| `claude-code.md` | claude-code 宿主映射手册（运行时映射，不是事实源；shell hooks 代表） | `CL` | 能力→宿主工具对照、三角色 subagent frontmatter 方言模板、独立执行体声明（readonly_enforcement: policy-only；git_write_enforcement: policy-only）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键、思考等级与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
+| `codex.md` | codex 宿主映射手册（运行时映射，不是事实源；规则文件代表） | `CX` | 能力→宿主工具对照、三角色 config.toml agents 表方言、独立执行体声明（readonly_enforcement: runner-enforced；git_write_enforcement: policy-only）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键、思考等级与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
+| `pi.md` | pi 宿主映射手册（运行时映射，不是事实源；插件扩展代表） | `PI` | 能力→宿主工具对照、三角色 skills/上下文承载形态、独立执行体声明（默认无内置；readonly_enforcement: policy-only；git_write_enforcement: policy-only）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键、思考等级与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
+| `dsh.md` | dsh 宿主映射手册（运行时映射，不是事实源；插件扩展第二代表） | `DS` | 能力→宿主工具对照、三角色 cordis.yml 承载形态、独立执行体声明（按 profile 区分；readonly_enforcement: pending，落定前按 policy-only 从紧；git_write_enforcement: pending，落定前按 policy-only 从紧）；公共规则只留 capability-contract 指针；§2.6 模型档位可用性登记分档能力、角色级模型键、思考等级与三档取值来源；§2.7 短上下文别名与到线策略登记别名取值、到线行为、显式覆盖与降级记录格式。 |
 
 ## 短码投影（导航，非登记事实）
 
@@ -41,6 +41,7 @@
 - 本表恰四行、无第五档；C0–C2 行的第二列是模型档位，C3 行的第二列是拆票动作而非档位。
 - 档位落到宿主的方式由各宿主文件 §2.6 决定：可逐档宿主按档位选择模型；仅单档或不可分档宿主按该节登记的取值与降级记录格式执行，不虚构键名、不把未核实键写成已支持。
 - 「模型档位」与 `capability-contract.md` R-CC-003 的 capability profile 档位（minimum／full）是两套维度：前者选推理成本，后者定能力覆盖，互不替代。
+- 派发选型取两维：模型档位按本表由复杂度派生，思考等级由任务类型定（取值表见 `../templates/assessment.md.tmpl`「派发选型」）；两维结果写入委派合同 CONSTRAINTS 文本。
 
 ## 短上下文别名与到线词表
 
@@ -75,6 +76,7 @@
 
 - 状态取值恰四个：`已写入` 表示标记块已落盘且与期望一致；`仅片段` 表示只给用户片段、未写入；`降级 inherit＋原因` 用于宿主不能逐档落值的场合，原因写明依据（如仅单档）；`待实测` 用于键名或取值未经本机实测，不得以推测代替。
 - 写没写都登记：只给片段时状态写 `仅片段`，不留空行、不省略行。多宿主多行；同一宿主再次对账更新原行，不追加重复行。
+- 「三档取值」列同时承载该宿主可选模型清单：初始化时逐档登记该宿主可选的模型标识；该列未登记或清单过期时按 `inherit` 执行，不现场探测。
 - 写入与对账的引擎是包内 `scripts/host-config.sh`（缺省 dry-run 零写入；写入须 `--write --confirm`）；该脚本只从包目录运行（调用方按 `<pkg-dir>/scripts/` 路径调用，包目录指初始化时在场的 skill 包根），不随安装落位目标项目；标记块、备份、幂等与冲突停手口径以该脚本 `-h` 输出为唯一权威，本节不复写。
 
 ## 公共规则去重

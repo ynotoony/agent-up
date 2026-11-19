@@ -94,6 +94,7 @@ description = "Commit 阶段执行体运行时入口；白名单提交，规则�
 
 - 分档能力：仅单档（官方 config-reference 只登记 `agents.default_subagent_model` 一个子代理模型键，取阅 2026-09-06；无按角色或按档位分设的已核实键）。
 - 角色级模型键：待实测（官方 config-reference 未登记 `agents.<name>` 的模型字段，取阅 2026-09-06；核验前不写键名）。
+- 思考等级：待实测（本仓取阅的官方 config-reference 未核验到思考等级键，核验前不写键名）；核验前按不支持口径记 `thinking: N/A` 并把模型档位上抬一级，已到 strong 记顶档、无补偿。
 - 降级记录格式：`model_tier: default_subagent`（要求档位与单档取值不同时，记录实际生效的键与所要求的档位，不假装已分档；本文件不写模型名）。
 
 | 档位 | 取值来源 |

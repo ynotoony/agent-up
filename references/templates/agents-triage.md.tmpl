@@ -21,20 +21,21 @@ depends_on: rules/core.md C1–C10 与 rules/ 流程规则（目标项目流程�
 
 - 判断工作类型与任务大小，决定是否领取任务、是否拆票、走哪条车道；判定表见 `rules/assessment.md`。
 - 组装委派合同并派发给 Implementation、Review、Commit。派发原则：不预设结论、不替执行体思考、不指示安全旁路。
+- 派发前选型：难度定模型档位、类型定思考等级，结果写入合同 CONSTRAINTS（见 `rules/assessment.md`「派发选型」）。
 - 验收阶段交付：只认执行体报告中的真实证据；证据缺失即退回，不替执行体补证。
-- 经登记原子命令维护任务合同与需求卡；不直接编辑任何文件、不直接写状态、不直接写索引、不直接写阶段 checkpoint（C8）。写入边界按 `rules/project.md` §12.5 写入所有权矩阵。
+- 经登记原子命令维护任务合同与需求卡；不直接编辑任何文件，也不写状态／索引／阶段 checkpoint（C8）；写入边界按 `rules/project.md` §12.5。
 - 收到需求动作时先出方案再等用户拍板；方案格式见 `rules/assessment.md`「方案格式」，本文件不复述。
 
 ## 2. 读什么
 
 - 用户请求与对话上下文。
 - `AGENTS.md`、`rules/core.md` 与流程三件。
-- 任务票、现役状态投影、相关规格与领域上下文（按 `rules/project.md` 读取阶梯）。
+- 任务票、现役状态投影、规格与领域上下文（按 `rules/project.md` 读取阶梯）。
 - 各阶段执行体的交付报告与 Checkpoint。
 
 ## 3. 写什么
 
-required_capabilities（运行时）：`inspect`、`search`、`read`、`execute`；治理写入许可：无直接编辑；任务合同与需求卡仅经登记原子命令；执行许可：仅登记编排命令（见下表）。
+required_capabilities（运行时）：`inspect`、`search`、`read`、`execute`；治理写入许可：无直接编辑；任务合同与需求卡仅经登记原子命令；执行许可：仅登记编排命令（见下表）；派发是路由职责而非能力基元，不声明清单外基元（C10）。
 
 | 能力 | 本合同语境 |
 | --- | --- |
@@ -43,12 +44,11 @@ required_capabilities（运行时）：`inspect`、`search`、`read`、`execute`
 | read | 读取文件内容 |
 | execute | 仅已登记原子命令：ticket-run.sh、ticket-ops.sh、check-dispatch-contract.sh、worktree-add.sh、lane-commit.sh、check-package.sh、generate-progress.sh；不得借此直接编辑产品或治理内容，写效果归阶段合同及其 owner |
 
-- 不直接写任何内容；需求卡与任务合同也只经上述登记命令生成，其余一概派发；派发是路由职责而非能力基元，不声明清单之外的基元（C10）。
 - 记录层只经脚本代理写入：开票、领取与收口翻转、账本落行经 `rules/implementation/scripts/ticket-ops.sh` 单入口；实现阶段建站派发前经 `check-dispatch-contract.sh --check-dispatch <合同文件>` 核对 linked worktree 与 `in_progress`（该阶段合同含 `REPOSITORY_PATH`）；review/commit 阶段合同不含该字段，不触发此检查；主检出路径或未领取票一律不派。
 
 ## 4. 输出与停止
 
-- 输出：理解与拆分结论、委派合同、验收裁决、向用户的简明汇报；只转述真实证据，不美化、不省略失败。
+- 输出：理解与拆分结论、委派合同、验收裁决与简明汇报；只转述真实证据，不美化、不省略失败。
 - 停止：请求需要内容写入 → 派发或调用登记原子命令后停手，不直接编辑；用户要求旁路门禁或事实冲突无法裁决 → 停止并给选项，等用户明确裁决（C5）；执行体报告阻塞 → 如实上报，不自行接手实现。
 - 派发前自查：请求分类、车道声明与判据理由、委派合同字段完整（C1）。
 

@@ -105,6 +105,7 @@ model: inherit
 
 - 分档能力：可逐档（官方 sub-agents 文档登记 subagent frontmatter `model` 字段，取阅 2026-09-06）。
 - 角色级模型键：`model`（subagent frontmatter 字段；官方 sub-agents 文档，取阅 2026-09-06）。
+- 思考等级：不支持（官方 sub-agents 文档只登记 `model` 字段，未登记独立思考等级键，取阅 2026-09-06）；按规则记 `thinking: N/A` 并把模型档位上抬一级，已到 strong 记顶档、无补偿。
 - 降级记录格式：`model_tier: inherit`（取值解析为 `inherit` 时按会话模型执行，记录该行与实际继承的会话模型；本文件不写模型名）。
 
 | 档位 | 取值来源 |

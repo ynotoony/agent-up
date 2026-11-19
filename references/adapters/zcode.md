@@ -104,6 +104,7 @@ tools: [Read, Grep, Glob, Bash]
 
 - 分档能力：可逐档（按入口 frontmatter 逐会话声明模型；来源＝§3 本地观察注记，状态 local-observation，官方文档指针未核验，不冒充官方支持声明）。
 - 角色级模型键：`model`（subagent frontmatter 字段，本地观察来源 2026-09-30，状态 local-observation）。
+- 思考等级：`thoughtLevel: <思考等级>`（frontmatter 独立字段，也可写作 `model: provider/model$档位`；取值＝合同 CONSTRAINTS 里选定的思考等级，来源＝§3 本地观察注记 2026-09-30，状态 local-observation；档位缺失时 spawn 报 reasoning-level-missing，声明不得缺省）。
 - 降级记录格式：`model_tier: inherit`（入口未声明模型时按会话模型执行，记录该行与所继承的会话档位；本文件不写模型名）。
 
 | 档位 | 取值来源 |
