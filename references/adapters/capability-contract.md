@@ -15,7 +15,7 @@ depends_on: SPEC-05（能力协议上游）；protocol-read-policy（档位加�
 
 # 宿主能力契约
 
-本手册定义宿主必须满足的能力契约：角色合同以 `required_capabilities` 声明所需能力，平台适配层把能力映射为宿主运行时形态。本文件不绑定任何平台的工具形态；工具对照只出现在各宿主映射文件（如 `zcode.md`）。
+本手册定义宿主必须满足的能力契约：角色合同以 `required_capabilities` 声明所需能力，平台适配层按宿主实际形态满足这些能力。本文件不绑定任何平台的工具形态，也不预映射工具名：宿主工具名与方言形态由使用者在自己项目的宿主实例里按官方文档处理。
 
 ## 1. 快速摘要
 
@@ -65,7 +65,7 @@ depends_on: SPEC-05（能力协议上游）；protocol-read-policy（档位加�
 
 Triage 的 execute 只用于登记过的编排命令（ticket-run、ticket-ops、check-dispatch-contract、worktree-add、lane-commit、check-package、generate-progress），不得直接编辑产品或治理状态。Commit 持有 vcs-read/vcs-write：vcs-read 用于读取版本库状态与历史，vcs-write 仅按提交合同白名单执行暂存/提交与明列记录翻转；编排器仍可代行，微任务道 vcs-write 经道脚本行使（见下方能力束注记）。
 
-git_write_enforcement 等级（独立于 readonly_enforcement，同四级＋pending 词表）：宿主 execute 行的 git 写子面按本等级登记——host-enforced/runner-enforced 表示宿主或执行器在命令层拒绝 git 写，须注明实施机制；policy-only/pending/unavailable 不构成宿主保证，Implementation 交付报告必须记 `git_write_enforcement: <值>` 与降级原因，不得声称已强制撤权。当前五宿主登记值均为 policy-only/pending（无默认 deny 配置）；需硬隔离时以独立系统用户或只读挂载运行实现会话，或按宿主机制登记 deny 规则后复核升级等级。
+git_write_enforcement 等级（独立于 readonly_enforcement，同四级＋pending 词表）：宿主 execute 子面按本等级登记——host-enforced/runner-enforced 表示宿主或执行器在命令层拒绝 git 写，须注明实施机制；policy-only/pending/unavailable 不构成宿主保证，Implementation 交付报告必须记 `git_write_enforcement: <值>` 与降级原因，不得声称已强制撤权。登记面在消费项目自身的宿主适配层实例与交付报告（本包不预登记）；需硬隔离时以独立系统用户或只读挂载运行实现会话，或按宿主机制登记 deny 规则后复核升级等级。
 
 legacy 注记（单列，不混入当前流程）：历史 Intake 阶段（required_capabilities：inspect、search；治理写入许可：create-request）随 `create-request` 退役（2026-10-23）移出本表。Triage 是路由层角色，不是编码层三阶段之一：新需求一律走任务票（卡片，由路由层 Triage 开 task 票），不再创建 request（REQ）；存量 REQ 冻结只读。
 
@@ -74,10 +74,10 @@ legacy 注记（单列，不混入当前流程）：历史 Intake 阶段（requi
 #### R-CC-001 能力声明 `MUST`
 
 - **When**：编写核心协议、角色合同或评估宿主兼容性时。
-- **Action**：以 `required_capabilities` 声明所需能力，取值限于 §2.1 能力清单与治理写入许可；平台无关角色合同在"所需能力"节承载该声明。IF 宿主映射的 execute 行 THEN 按 §2.2 声明 `git_write_enforcement: <等级>`（host-enforced / runner-enforced / policy-only / unavailable / pending）：host/runner 级须注明实施机制，policy-only/pending/unavailable 须在 Implementation 合同保留交付报告记录该值与降级原因的义务。
-- **Forbidden**：在核心协议与角色合同中写死任何平台工具名、frontmatter 方言或专有字段；声明 §2.1 之外的"能力"；把 policy-only/pending/unavailable 的 execute 行说成已强制拒绝 git 写，或省略降级记录义务。
-- **Stop if**：某阶段所需能力在目标宿主无法满足 → 走 §2.3 降级路径或明确阻塞，不降低阶段门禁；宿主 execute 行缺 `git_write_enforcement` 等级或越出词表 → 补齐后复核，不按默认强制处理。
-- **Evidence**：协议与合同文本可按 §2.1/§2.2 逐项核对；核心协议与角色合同的平台专名扫描零命中；各适配器 execute 行含 `git_write_enforcement` 等级（host/runner 级含机制 token），Implementation 合同含该值与降级原因的记录义务。
+- **Action**：以 `required_capabilities` 声明所需能力，取值限于 §2.1 能力清单与治理写入许可；平台无关角色合同在"所需能力"节承载该声明。IF 宿主提供 execute 能力 THEN 在消费项目自身的宿主适配层实例或 Implementation 合同声明 `git_write_enforcement: <等级>`（host-enforced / runner-enforced / policy-only / unavailable / pending）：host/runner 级须注明实施机制，policy-only/pending/unavailable 须在 Implementation 合同保留交付报告记录该值与降级原因的义务。
+- **Forbidden**：在核心协议与角色合同中写死任何平台工具名、frontmatter 方言或专有字段；声明 §2.1 之外的"能力"；把 policy-only/pending/unavailable 说成已强制拒绝 git 写，或省略降级记录义务。
+- **Stop if**：某阶段所需能力在目标宿主无法满足 → 走 §2.3 降级路径或明确阻塞，不降低阶段门禁；宿主 execute 子面缺 `git_write_enforcement` 等级或越出词表 → 补齐后复核，不按默认强制处理。
+- **Evidence**：协议与合同文本可按 §2.1/§2.2 逐项核对；核心协议与角色合同的平台专名扫描零命中；消费项目宿主适配层实例或 Implementation 合同含 `git_write_enforcement` 等级（host/runner 级含机制 token）与该值与降级原因的记录义务。
 - **Owner**：Implementation 执行体（经用户确认的方案）。
 - **Authority**：SPEC-05 §2/§3（R-05-001）。
 
@@ -85,12 +85,12 @@ legacy 注记（单列，不混入当前流程）：历史 Intake 阶段（requi
 
 #### R-CC-002 只读约束等级与降级如实记录 `MUST`
 
-- **When**：宿主映射或使用 readonly-execute 能力时；宿主无独立 subagent 执行体，或独立 Review 无法由独立执行身份完成时。
-- **Action**：IF 宿主映射 readonly-execute THEN 在适配器能力对照表该行声明 `readonly_enforcement: <等级>` 及实施机制口径，等级取 §2.3 等级表四级之一，未核验处按 R-AT-001 标 pending 并注明未核验面，不虚构核验来源；IF 无独立 subagent 执行体 THEN 依序尝试替代路径：(a) 新开独立 session 执行 Review；(b) 用不同执行身份或模型执行 Review；(c) 由用户本人执行独立 Review；并记录 `independent_review: unavailable`（含义：平台无独立 subagent 执行体）及实际所选替代路径 ELSE 使用独立 subagent 执行 Review。
+- **When**：宿主提供 readonly-execute 能力时；宿主无独立 subagent 执行体，或独立 Review 无法由独立执行身份完成时。
+- **Action**：IF 宿主提供 readonly-execute 能力 THEN 在消费项目自身的宿主适配层实例或审查记录声明 `readonly_enforcement: <等级>` 及实施机制口径，等级取 §2.3 等级表四级之一，未核验处按 R-AT-001 标 pending 并注明未核验面，不虚构核验来源；IF 无独立 subagent 执行体 THEN 依序尝试替代路径：(a) 新开独立 session 执行 Review；(b) 用不同执行身份或模型执行 Review；(c) 由用户本人执行独立 Review；并记录 `independent_review: unavailable`（含义：平台无独立 subagent 执行体）及实际所选替代路径 ELSE 使用独立 subagent 执行 Review。
 - **Forbidden**：把同一执行体的自检标记为 Review pass；静默跳过独立 Review；把降级路径说成"与独立 subagent 等价无差"；把 policy-only/unavailable/pending 声明或当作宿主保证的只读能力；声明等级表之外的等级值。
 - **Stop if**：三条替代路径均不可用 → 任务停在 review_ready，记录阻塞，不进入 Commit；宿主 readonly_enforcement 非 host/runner 级且无法走已声明降级路径 → 停在 review_ready 记录阻塞，不以普通 execute 代行 Review 只读命令。
-- **Evidence**：各适配器 readonly-execute 行含 `readonly_enforcement` 等级与实施机制描述；审查记录含 `independent_review` 字段与所选路径，宿主非 host/runner 级时含 `readonly_enforcement` 值与降级原因；run record 可选指针字段 `independent_review`（verdict / ticket_ref / checkpoint / at）在结论落盘后回填（schema：`../schemas/run-record.schema.json`）。
-- **Owner**：Review 执行体或主 agent（记录降级决定）；宿主适配层（声明 readonly_enforcement 等级）。
+- **Evidence**：消费项目宿主适配层实例或审查记录含 `readonly_enforcement` 等级与实施机制描述；审查记录含 `independent_review` 字段与所选路径，宿主非 host/runner 级时含 `readonly_enforcement` 值与降级原因；run record 可选指针字段 `independent_review`（verdict / ticket_ref / checkpoint / at）在结论落盘后回填（schema：`../schemas/run-record.schema.json`）。
+- **Owner**：Review 执行体或主 agent（记录降级决定）；宿主适配层实例维护方（声明 readonly_enforcement 等级）。
 - **Authority**：SPEC-05 §5（R-05-004）。
 
 readonly_enforcement 等级表：
@@ -140,7 +140,7 @@ platform 取值描述产物或文件的平台绑定面：`neutral` 表示平台�
 #### R-CC-005 新宿主扩展登记 `MUST`
 
 - **When**：需要支持新宿主、登记新 platform 取值或新增平台适配文件时。
-- **Action**：IF 需要支持新宿主 THEN 依序执行：①在 artifacts-yaml 模板 platform 字段注释区登记新宿主值（目标项目同步其 artifacts.yaml 注释区）；②在 adapters/ 新建 `<host>.md` 宿主映射文件（能力→宿主工具对照、方言承载形态、独立执行体声明、运行时入口形态），不设 `R-<host 短码>-` 规则块——公共规则只留指向本契约的指针（唯一权威＝本文件），宿主短码仅作注册表与 README 导航标识；③核心协议与角色合同保持平台无关，不做平台化改写 ELSE 不预置适配器文件与未使用的 platform 取值。
+- **Action**：IF 需要支持新宿主 THEN 依序执行：①在 artifacts-yaml 模板 platform 字段注释区登记新宿主值（目标项目同步其 artifacts.yaml 注释区）；②在 adapters/ 新建 `<host>.md` 宿主映射文件（公共规则唯一权威指针、独立执行体声明与降级路径、模型档位可用性、短上下文别名与到线策略），并在 `adapter-diffs.rules` 补一行 executor-status，不设 `R-<host 短码>-` 规则块——公共规则只留指向本契约的指针（唯一权威＝本文件），宿主短码仅作注册表与 README 导航标识；③核心协议与角色合同保持平台无关，不做平台化改写 ELSE 不预置适配器文件与未使用的 platform 取值。
 - **Forbidden**：未登记 platform 取值就在产物中使用该值；把宿主映射写进核心协议或角色合同；为"将来可能"预建适配器文件。
 - **Stop if**：新宿主无法满足 §2.2 某阶段所需能力 → 按 R-CC-001 Stop if 走降级路径或明确阻塞，不虚报兼容。
 - **Evidence**：platform 取值集合、artifacts-yaml 模板注释区与 adapters/ 映射文件三者一致。
@@ -150,11 +150,11 @@ platform 取值描述产物或文件的平台绑定面：`neutral` 表示平台�
 ## 3. 解释与例外
 
 - 本文件位于 adapters/，承载能力契约与档位语义的包内登记；能力语义的规格上游是 SPEC-05，档位加载范围的精确清单权威是 `read-policy.md` §2.4——两者都不是本文件的派生物；核心流程权威（rules/ 流程规则三件、SPEC-04）不依赖本文件。
-- 宿主映射文件（`zcode.md` 等）单向依赖本文件；本文件不引用任何宿主映射的工具对照内容。
+- 宿主映射文件（`zcode.md` 等）单向依赖本文件；本文件不引用任何宿主映射的宿主特有事实内容。
 - 能力表未列 read 的蕴含说明（SPEC-05 §7）：Implementation 的 edit/write/inspect、Review 的 inspect 已蕴含所需读取面；角色合同显式声明 read 是把蕴含面写明，不改变 §2.2 能力表基线。
 - 宿主本地适配层实例（如目标项目内的宿主运行时入口目录）由使用者按宿主映射自行挂载，不属包产物；其与 `<role-contract-dir>/` 角色合同冲突时以合同为准（SPEC-05 R-05-003）。
 - 本文件与宿主映射文件按 `governance-format.md` 定稿的 frontmatter、三层结构与规则块格式书写（自举合规）；`CC`/`ZC` 短码登记于 `../README.md`，governance-format §2.1 手册短码表的补记归后续包结构任务。
-- 宿主映射同步义务（承载面单源化）：适配层的能力对照表与方言/承载模板须随角色合同 `required_capabilities` 声明变化同步更新（对照表、模板与差异数据表为同一变更面）。
+- 宿主映射同步义务（承载面单源化）：适配层的运行时映射（独立执行体声明、模型档位、短上下文别名）须随角色合同 `required_capabilities` 声明与宿主形态变化同步更新（宿主文件、`adapter-diffs.rules` 与 README 投影为同一变更面）。
 - 映射免责（承载面单源化）：适配层只承载运行时映射，不是事实源；与角色合同冲突时以合同为准并修正适配文件（SPEC-05 R-05-003）。
-- 适配层禁止面（承载面单源化）：禁止在适配层新增流程规则或门禁；禁止核心协议或角色合同反向引用适配层内容作为规则依据；能力对照表不得出现能力清单之外的工具语义。
-- 适配层验收证据（承载面单源化）：宿主映射文件无七节合同与门禁内容，冲突核查以角色合同为基准通过；唯一权威指针段之外不承载公共规则正文。
+- 适配层禁止面（承载面单源化）：禁止在适配层新增流程规则或门禁；禁止核心协议或角色合同反向引用适配层内容作为规则依据；适配层不得写死能力清单之外的工具语义。
+- 适配层验收证据（承载面单源化）：宿主映射文件不承载角色合同与门禁内容，冲突核查以角色合同为基准通过；唯一权威指针段之外不承载公共规则正文。

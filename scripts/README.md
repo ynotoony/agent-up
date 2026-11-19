@@ -100,7 +100,7 @@
 
 > 能力基元唯一声明处＝`../references/adapters/capability-contract.md`「能力基元清单」节（本 README 不复写该表）。
 
-本目录承载公开包载荷的运行时脚本与安装政策。包完整性检查引擎（`check-package.sh`、`checks/` 注册表与检查件、`package-manifest.rules`）、生成器（`generate-adapter-diffs.sh`／`generate-docs-index.sh`／`generate-mirrors.sh`）、测量件（`measure-context-*.sh`）与 `export-payload.sh` 已迁出载荷，落位源仓 `dev/`（非载荷，消费项目无此件）：这些开发件不随包分发，用法、检查项与数据表格式见源仓 `dev/README.md`；本 README 只登记载荷成员，不复述开发工具。
+本目录承载公开包载荷的运行时脚本与安装政策。包完整性检查引擎（`check-package.sh`、`checks/` 注册表与检查件、`package-manifest.rules`）、生成器（`generate-docs-index.sh`／`generate-mirrors.sh`）、测量件（`measure-context-*.sh`）与 `export-payload.sh` 已迁出载荷，落位源仓 `dev/`（非载荷，消费项目无此件）：这些开发件不随包分发，用法、检查项与数据表格式见源仓 `dev/README.md`；本 README 只登记载荷成员，不复述开发工具。
 
 成员表、本目录实际文件与仓根 `dev/package-manifest.rules` scripts 节同步；改成员先改数据表再改本表，一致性由检查 9 机械核对。
 
