@@ -156,6 +156,9 @@ ip_file agent-up/scripts/record-lock.sh Conditional fast-lane '记录层写锁�
 ip_file agent-up/scripts/record-lock.sh Conditional ticket-ops '记录层写锁原语：票务链路经 common-helpers 转发依赖（同目录定位，安装闭包）'
 # 只追加守卫随 fast-lane 落位——lane-commit 记录提交门与 common-helpers 前缀原语同门控（rules-index R-CO-009 机械列点名的脚本不再无件）
 ip_file agent-up/scripts/check-append-only.sh Conditional fast-lane '只追加守卫：记录层账本与索引的字节前缀核对（common-helpers 的 RECORD_APPEND_ONLY_PATHS／record_prefix_ok 运行入口；lane-commit 记录提交门同门控闭包；同目录定位）'
+# 治理层写前守卫随两门控落位——拦截清单唯一源同目录数据件，守卫只判定不写
+ip_file agent-up/scripts/governance-guard.sh Conditional fast-lane '治理层写前守卫：按同目录治理路径清单判定待写路径（拦截面 exit 3／放行面 exit 0，消费者与源仓两套话术，知情覆盖双证核对；同目录定位，安装闭包）'
+ip_file agent-up/scripts/governance-paths.rules Conditional fast-lane '治理层拦截路径清单单源：governance-guard.sh 同目录非执行式解析（缺件即 exit 2 fail-closed，安装闭包）'
 
 # ---- module-map 门控（用户拍板：地图是可选能力，用到再装，不并入 fast-lane）----
 
@@ -166,3 +169,5 @@ ip_file agent-up/scripts/rules-lexer.sh Conditional module-map '规则表共享�
 ip_file agent-up/scripts/common-helpers.sh Conditional module-map '共享错误处理库：地图生成器运行依赖（同目录定位；跨门控重复登记按文件路径去重选取，安装闭包）'
 ip_file agent-up/scripts/run-record-cmds.sh Conditional ticket-ops 'run record 子命令模块：run-record 运行依赖（同目录定位，安装闭包）'
 ip_file agent-up/scripts/dispatch-contract-modes.sh Conditional ticket-ops '派发合同四模式实现模块：check-dispatch-contract 运行依赖（同目录定位，安装闭包）'
+ip_file agent-up/scripts/governance-guard.sh Conditional ticket-ops '治理层写前守卫：票务体系项目在治理层写入前判定待写路径（拦截面 exit 3／放行面 exit 0；同目录定位清单，安装闭包）'
+ip_file agent-up/scripts/governance-paths.rules Conditional ticket-ops '治理层拦截路径清单单源：governance-guard.sh 同目录非执行式解析（缺件即 exit 2 fail-closed，安装闭包）'

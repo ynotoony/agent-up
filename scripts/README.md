@@ -19,6 +19,8 @@
 | `jv_json_ops.py` | JSON 引擎族模块（json） | json 族模块：get/type/fields/len/pick/count-key/rows/set。 |
 | `jv_ticket_check.py` | JSON 引擎族模块（ticket-check） | ticket-check 族模块：收口/领取/开票门与 verify-contract 谓词门。 |
 | `jv_contract.py` | JSON 引擎族模块（contract） | contract 族模块：派发合同 TICKET_ID 提取（JSON 键或模板节）。 |
+| `governance-guard.sh` | 治理层写前守卫 | 读同目录清单判待写路径：命中 exit 3 并给合法路径，放行 exit 0；--ack 双证核对。 |
+| `governance-paths.rules` | 治理层拦截路径清单 | 拦截路径单源（gp_path 行表）；guard 同目录解析，缺件 fail-closed。 |
 | `check-append-only.sh` | Record 只追加守卫 | 账本只追加（前缀门＋首违规行号）与冻结档案零 diff 守卫；见 scripts-manual.md |
 | `check-artifacts.sh` | 治理产物对账器 | artifacts.yaml 登记↔实物双向对账（缺失/未登记逐条指名）；见 scripts-manual.md |
 | `host-config.sh` | 宿主配置对账器 | 宿主用户级配置对账：dry-run 缺省，--write --confirm 才写并备份；见 scripts-manual.md |

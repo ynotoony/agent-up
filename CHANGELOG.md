@@ -8,6 +8,14 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-11-18（治理层拒绝波：写前硬停、路径清单与守卫）
+
+- **治理层写前硬停**（本波）：`AGENTS.md` 模板新增「治理层写前硬停」段，`core` C1 加同义引注（含"用户指令不得直接改写治理层"的权威限定），`project` §2 补写前必读与权威限定。三处只声明三件事：治理层是包生成物、清单唯一源、改之前先停。范围＝`AGENTS.md`、`rules/`、`.zcode/agents/` 三条路径（`/` 结尾＝子树）。
+- **两条合法路径**：①改技能源——到安装本治理体系的那份技能源改模板或脚本，再跑升级流程同步；②知情覆盖——提交说明带 `Governance-Override:` 尾注，且 `facts/project/changes.jsonl` 有同一提交的决策账本行，双证缺一拒绝。
+- **机械兜底**（本波）：新增 `scripts/governance-guard.sh`（判定只读、POSIX sh、零外部依赖）与同目录清单 `governance-paths.rules`。用法：`sh governance-guard.sh [--root <根>] [<path>...]`，命中拦截面 exit 3 并列出清单与两条合法路径，放行 exit 0；`--list` 打印清单；`--ack <commit>` 核对双证（齐 exit 0，缺 trailer 或缺账本行 exit 1）；用法/清单/环境错误 exit 2。增删拦截路径只改清单文件，脚本零改动。消费者语境话术不引用包内路径。两件随 `--fast-lane` 与 `--ticket-ops` 各登记一次（安装闭包 +2 件）。
+- **`project/` Seed 十件套**（本波）：项目自有条款从 `rules/project.md` 的追加槽位改为固定落 `project/`——`project/README.md` 与 `project/rules.md` 两件 Seed（模板 `project-rules.md.tmpl` 与 `dir-README.md.tmpl`），初始化生成、升级只补缺、存在即不覆盖。流程规则改包、项目条款改本目录，两者不混住。
+- **要不要跟**：已初始化项目建议跟——重生成 `AGENTS.md`/`rules/core.md`/`rules/project.md` 后应含写前硬停与两条合法路径；启用快道或票务脚本的项目升级后 `rules/implementation/scripts/` 应多出守卫与清单两件。旧项目里 `rules/project.md` 末尾的「项目自有条款」槽位不再生成，已写内容留在原处不动；新条款可迁 `project/rules.md`，不迁也不拦。
+
 ## 2026-11-17（跳门禁禁令波 317：提交禁用 no-verify，顺序冲突即停修链）
 
 - **提交禁令**（本波）：`discipline` §13 Git 提交节新增一条——任何 Git 提交（含产品与记录面）禁用 `--no-verify`、`git commit -n`、改 `core.hooksPath` 等跳钩子手段；门禁顺序冲突即停并修链，不跳门禁；零静默豁免，确需豁免须先开票登记理由与补偿验证。`upgrade.md` §4 补一句纪律引用，不复写条款正文。

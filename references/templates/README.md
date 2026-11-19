@@ -16,9 +16,9 @@
 
 公开包 `../protocol/` 手册短码（`GF`、`RP`）见 `../protocol/governance-format.md`；`../adapters/` 手册短码（`CC`、`ZC`）见 `../adapters/capability-contract.md`，与模板短码互不重叠。
 
-## seed 八件套映射
+## seed 十件套映射
 
-新项目初始化默认生成且仅生成八件 seed（含核心规则 `rules/core.md`）（其余产物按触发矩阵与 Artifact Plan 处理；需求登记册已退役——存量项目旧登记冻结只读，新需求走卡片，见票目录 README「卡片」节）：
+新项目初始化默认生成且仅生成十件 seed（含核心规则 `rules/core.md` 与项目自有条款 `project/` 两件；Seed 件初始化生成、升级只补缺、存在即不覆盖）（其余产物按触发矩阵与 Artifact Plan 处理；需求登记册已退役——存量项目旧登记冻结只读，新需求走卡片，见票目录 README「卡片」节）：
 
 | seed 件（Emits） | 模板 | 生命周期 | 创建触发条件 |
 | --- | --- | --- | --- |
@@ -30,6 +30,8 @@
 | `rules/implementation/discipline.md` | `discipline.md.tmpl` | Seed | always |
 | `rules/project.md` | `project.md.tmpl` | Seed | always |
 | `facts/project/artifacts.yaml` | `artifacts-yaml.tmpl` | Seed | always |
+| `project/README.md` | `dir-README.md.tmpl` | Seed | always |
+| `project/rules.md` | `project-rules.md.tmpl` | Seed | always |
 
 ## 目录清单（manifest）
 
@@ -39,9 +41,10 @@
 | `AGENTS.md.tmpl` | Seed | `AGENTS.md` | always | `AG` | 生成根 Agent 路由入口：核心规则索引（C1–C10）、先读什么、工作类型路由与最小仓库边界；不内嵌可执行条款。 |
 | `assessment.md.tmpl` | Seed | `rules/assessment.md` | always | `DP` | 生成评估规则（决策表）：工作分类与接手、需求工作三道、分级交付道三车道准入判据、C0–C3 定级判据、复杂度两问与拆票判据；条款以 C1–C10 引用。 |
 | `discipline.md.tmpl` | Seed | `rules/implementation/discipline.md` | always | `DP` | 生成实现纪律：两层协作与阶段门禁、委派合同 16 字段、验证命令要求、冲突/中断/恢复处置指针；条款以 C1–C10 引用。 |
-| `project.md.tmpl` | Seed | `rules/project.md` | always | `DP` | 生成项目规则骨架（目标项目自有条款与三张表）：读取阶梯与权威层级、目录边界、产物生命周期（五类/触发矩阵/登记）、同步门槛、状态机、会话恢复顺序、写入所有权矩阵与项目自有条款槽位。 |
+| `project.md.tmpl` | Seed | `rules/project.md` | always | `DP` | 生成项目规则骨架（项目协议与三张表）：读取阶梯与权威层级、目录边界、产物生命周期（五类/触发矩阵/登记）、同步门槛、状态机、会话恢复顺序、写入所有权矩阵；项目自有条款不在此件，另立 `project/rules.md` Seed。 |
+| `project-rules.md.tmpl` | Seed | `project/rules.md` | always | 无 | 生成项目自有条款 Seed（验证安全集与额外门禁/约束占位）；初始化生成、升级只补缺、存在即不覆盖。 |
 | `artifacts-yaml.tmpl` | Seed | `facts/project/artifacts.yaml` | always | 无 | 生成产物机器索引：十三字段说明与 seed 骨架初始登记。 |
-| `dir-README.md.tmpl` | Seed（兼条件性） | `<目录>/README.md` | rules/ 与 facts/ 目录：always；其他受 Git 管理目录：新建目录时 | 无 | 生成目录 README 与直接成员登记。 |
+| `dir-README.md.tmpl` | Seed（兼条件性） | `<目录>/README.md` | `project/`、rules/ 与 facts/ 目录：always（三处均属 Seed 十件套）；其他受 Git 管理目录：新建目录时 | 无 | 生成目录 README 与直接成员登记；`project/` 目录生成件同属 Seed，初始化生成、升级只补缺、存在即不覆盖。 |
 | `CONTEXT.md.tmpl` | Conditional | `facts/project/CONTEXT.md` | 确认了项目特有术语、角色或状态 | 无 | 生成结构化词条 + 自然语言定义的领域上下文。 |
 | `issues-README.md.tmpl` | Conditional | `facts/requirements/tickets/README.md` | 需要 ≥2 张票；存在 Blocked by 依赖；跨会话交接 | 无 | 生成任务票目录规则与票模板（含 category 类别声明与 superseded_by 替代标记注记，R-DP-039）。 |
 | `specs-README.md.tmpl` | Conditional | `facts/requirements/specs/README.md` | 修改公共行为或接口；多条验收路径；跨会话交付；C2/C3 任务合同不足；用户要求 | 无 | 生成规格目录规则与规格模板。 |
