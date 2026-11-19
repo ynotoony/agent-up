@@ -39,7 +39,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `README.md` | 目录索引 | 本 README | 目录创建 | 无 | 模板 manifest 与短码登记。 |
 | `AGENTS.md.tmpl` | Seed | `AGENTS.md` | always | `AG` | 生成根 Agent 路由入口：核心规则索引（C1–C10）、先读什么、工作类型路由与最小仓库边界；不内嵌可执行条款。 |
-| `assessment.md.tmpl` | Seed | `rules/assessment.md` | always | `DP` | 生成评估规则（决策表）：工作分类与接手、需求工作三道、分级交付道三车道准入判据、C0–C3 定级判据、复杂度两问与拆票判据；条款以 C1–C10 引用。 |
+| `assessment.md.tmpl` | Seed | `rules/assessment.md` | always | `DP` | 生成评估规则（决策表）：工作分类与接手、需求工作三道与方案格式（五段固定：结论／现状与证据／改法／代价与风险／拍板点）、分级交付道三车道准入判据、C0–C3 定级判据、复杂度两问与拆票判据；条款以 C1–C10 引用。 |
 | `discipline.md.tmpl` | Seed | `rules/implementation/discipline.md` | always | `DP` | 生成实现纪律：两层协作与阶段门禁、委派合同 16 字段、验证命令要求、冲突/中断/恢复处置指针；条款以 C1–C10 引用。 |
 | `project.md.tmpl` | Seed | `rules/project.md` | always | `DP` | 生成项目规则骨架（项目协议与三张表）：读取阶梯与权威层级、目录边界、产物生命周期（五类/触发矩阵/登记）、同步门槛、状态机、会话恢复顺序、写入所有权矩阵；项目自有条款不在此件，另立 `project/rules.md` Seed。 |
 | `project-rules.md.tmpl` | Seed | `project/rules.md` | always | 无 | 生成项目自有条款 Seed（验证安全集与额外门禁/约束占位）；初始化生成、升级只补缺、存在即不覆盖。 |
@@ -55,7 +55,7 @@
 | `agents-implementation.md.tmpl` | Roles | `rules/implementation/roles/implementation.md` | 所有项目初始化生成编码层三阶段角色合同（与路由层 Triage 合同一并生成） | `RI` | 条款以 C1–C10 引用；含 R-RI-005 步数预算与到线行为判据：单任务步数上限默认 80，到线即收尾并报告未完成项，另起须带交接摘要（已完成／未完成／下一步，不重述全文），豁免须写理由与上限值）。 |
 | `agents-review.md.tmpl` | Roles | `rules/implementation/roles/review.md` | 所有项目初始化生成编码层三阶段角色合同（与路由层 Triage 合同一并生成） | `RR` | 生成 Review 阶段平台无关角色合同（四节 + 只读能力声明与 `readonly_enforcement` 降级记录；写入面仅追加审查证据 checkpoint，条款以 C1–C10 引用；含 R-RI-005 步数预算到线审查判据：合同缺步数上限或到线收尾即按 fail 报，豁免须具名理由与上限值）。 |
 | `agents-commit.md.tmpl` | Roles | `rules/implementation/roles/commit.md` | 所有项目初始化生成编码层三阶段角色合同（与路由层 Triage 合同一并生成） | `RC` | 生成 Commit 阶段平台无关角色合同（四节 + 能力声明 inspect/vcs-read/vcs-write，按提交合同白名单直接 `git add`/`git commit`、不 push；`checkpoint.commit` 按合同经 §12.5 授权原子命令写入票本体；Review pass 证据含车道两类形态：Independent Review Checkpoint / User Review Checkpoint 或机械门禁输出，条款以 C1–C10 引用）。 |
-| `agents-triage.md.tmpl` | Roles | `rules/implementation/roles/triage.md` | 所有项目初始化生成路由层角色合同（两层协作为固定规则，与编码层三阶段合同一并生成） | `RT` | 生成 Triage 路由层平台无关角色合同（四节 + 能力声明（inspect/search/read＋仅登记编排命令的 execute）与派发边界（`--check-dispatch` 核对 linked worktree 与 in_progress），条款以 C1–C10 引用；权威与写入边界见 `../protocol/read-policy.md` §2.3.1；含 R-RI-005 派发面判据：派发合同须写明步数上限（默认 80）、到线收尾与另起交接摘要要素，缺一不得派发）。 |
+| `agents-triage.md.tmpl` | Roles | `rules/implementation/roles/triage.md` | 所有项目初始化生成路由层角色合同（两层协作为固定规则，与编码层三阶段合同一并生成） | `RT` | 生成 Triage 路由层平台无关角色合同（四节 + 能力声明（inspect/search/read＋仅登记编排命令的 execute）与派发边界（`--check-dispatch` 核对 linked worktree 与 in_progress），条款以 C1–C10 引用；职责含先出方案，输出含对话行为三条（先出方案／仅真分叉才问且带推荐／禁止反问替代方案），方案格式正文只在 `assessment.md.tmpl`；权威与写入边界见 `../protocol/read-policy.md` §2.3.1；含 R-RI-005 派发面判据：派发合同须写明步数上限（默认 80）、到线收尾与另起交接摘要要素，缺一不得派发）。 |
 
 ## 取舍与过渡登记
 
