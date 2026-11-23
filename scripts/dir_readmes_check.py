@@ -1,3 +1,6 @@
+# Input: 目录 README 与仓根语境（四段式判定面数据；--check 结构校验／--freshness 新鲜度断言）。
+# Output: 校验/新鲜度判定结果与退出码（只读断言，零写入）。
+# Pos: agent-up/scripts/dir_readmes_check.py——generate-dir-readmes.sh --check/--freshness 实现（票 290 拆分）。
 """generate-dir-readmes.sh --check／--freshness 实现（票 290 拆分；同目录模块）.
 
 结构校验（check_file）与生成块新鲜度只读断言（run_freshness／diff_block_lines）共用同一

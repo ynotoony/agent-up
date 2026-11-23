@@ -1,3 +1,6 @@
+# Input: 子命令（get/type/fields/len/pick/count-key/rows/set）＋JSON 文档（文件或 stdin）与操作参数。
+# Output: 操作结果报文（取值/行式输出；set 为记录层字段级改写序列化面，原子替换归 record-store.sh）。
+# Pos: agent-up/scripts/jv_json_ops.py——json-validator.py json 族模块（票 290 拆分；rows 供 check-stale-claims 行式消费）。
 """json-validator.py json 族：通用 JSON 操作面（票 290 拆分；非独立入口）.
 
 get/type/fields/len/pick/count-key/rows/set 的单点实现：rows 供 check-stale-claims 行式

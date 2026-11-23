@@ -1,3 +1,6 @@
+# Input: 票本体 JSON 与两档开票门参数（--plan-ticket planned 轻门／--new-ticket ready 重门，票 328）。
+# Output: 开票门校验报文（JSON stdout）与退出码（门禁结果承载于退出码与字段值）。
+# Pos: agent-up/scripts/jv_ticket.py——json-validator.py ticket 族模块（票本体 schema 解释器，票 290 拆分）。
 """json-validator.py ticket 族：票本体 schema 解释器（票 290 拆分；非独立入口）.
 
 含两档开票门（票 328），语义归 ticket-ops open／authorize：

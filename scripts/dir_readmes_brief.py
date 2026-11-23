@@ -1,3 +1,6 @@
+# Input: 目标目录路径与仓根语境（目录清单、artifacts 解析与 --check 判定数据；零第二套 YAML 解析）。
+# Output: 单目录 agent 素材包只读输出（目录清单、判断证据、现状与生成约定）。
+# Pos: agent-up/scripts/dir_readmes_brief.py——generate-dir-readmes.sh --brief 实现（票 290 拆分；同目录模块）。
 """generate-dir-readmes.sh --brief 实现（票 290 拆分；同目录模块）.
 
 单目录 agent 素材包只读输出：目录清单、判断证据（复用同目录 artifacts-index.sh 的唯一

@@ -1,4 +1,7 @@
 #!/bin/sh
+# Input: 验收合同文件（票本体 verification 节的结构化对象数组）；--coverage 模式另读仓库根相对的改动路径清单。
+# Output: 覆盖/越界门审计与逐谓词 PASS/FAIL 报文、裁决退出码（0 全过／1 有失败／2 用法或环境错误）。
+# Pos: agent-up/scripts/verify-contract.sh——验收谓词执行器（票 329 两段式；JSON 解析唯一引擎＝同目录 json-validator.py）。
 # verify-contract.sh - 结构化验收谓词执行器
 # 严格校验对象数组字段后，逐条执行 check 并比对 expect 或 expect_exit。
 # 普通任务禁止空 verification；纯记录任务必须显式 record_only.reason + verification=N/A。

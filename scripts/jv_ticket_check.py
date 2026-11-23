@@ -1,3 +1,6 @@
+# Input: 票 JSON 与门类型参数（ticket-ops 三门 close/deps/open-body＋verify-contract 两门 record-only/verification）。
+# Output: 静默判读结果（退出码＋stdout 裁决令牌/字段值；合同报文归调用方 ticket-ops.sh/verify-contract.sh 输出）。
+# Pos: agent-up/scripts/jv_ticket_check.py——json-validator.py ticket-check 族模块（票 290 拆分）。
 """json-validator.py ticket-check 族：ticket-ops 收口/领取/开票门＋verify-contract 谓词门（票 290 拆分；非独立入口）.
 
 ticket-ops 三门（close/deps/open-body）报文为 ticket-ops.sh 合同输出；

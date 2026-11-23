@@ -1,3 +1,6 @@
+# Input: 派发合同文件路径（JSON 的 TICKET_ID 键形态或 {{TICKET_ID}} 模板节，UTF-8 文本）。
+# Output: 提取的 TICKET_ID 值（stdout 单行；合同不可读或非 UTF-8 即 exit 1）。
+# Pos: agent-up/scripts/jv_contract.py——json-validator.py contract 族模块（票 290 拆分；供 worktree-add.sh 合同入口消费）。
 """json-validator.py contract 族：派发合同 TICKET_ID 提取（票 290 拆分；非独立入口）.
 
 供 worktree-add.sh 合同入口消费（JSON 键或 {{TICKET_ID}} 模板节）。

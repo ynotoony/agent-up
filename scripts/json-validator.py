@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Input: 子命令与参数（ticket/grade/json/run 等族入口＋schema/票/记录文件路径；族实现在同目录 jv_*.py）。
+# Output: 校验/定级/操作结果报文与退出码（0 通过／1 校验失败／2 用法或环境错误）。
+# Pos: agent-up/scripts/json-validator.py——脚本层唯一 JSON 引擎（票 227 F3；jv_* 族模块宿主，票 290 拆分）。
 """JSON engine for agent-up scripts (票 227 F3：脚本层唯一 JSON 引擎).
 
 Entry points:
