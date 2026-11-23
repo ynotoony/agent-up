@@ -29,8 +29,8 @@ usage() {
 用法: sh governance-guard.sh [--root <repo-root>] [--list] [--ack <commit>] [<path>...]
 参数:
   <path>...        待写路径（仓库根相对或绝对）；全部未命中拦截面才 exit 0
-  --root <dir>     仓库根（缺省：包内 agent-up/scripts/ 落位取包父目录；
-                   落位 rules/implementation/scripts/ 取上三级；其余取当前目录）
+  --root <dir>     仓库根（缺省：落位 rules/implementation/scripts/ 取上三级；
+                   包内 agent-up/scripts/ 落位取包父目录；其余取当前目录）
   --list           打印拦截清单后 exit 0
   --ack <commit>   知情覆盖双证核对：提交说明须含 Governance-Override: 尾注，且
                    facts/project/changes.jsonl 须有同一提交的决策账本行
@@ -42,10 +42,10 @@ USAGE
 # ---- 仓库根缺省推导（包内／落位两形态；不臆造）----
 
 default_root() {
-  if [ -d "$_self_dir/../references/templates" ]; then
-    CDPATH='' cd -- "$_self_dir/../.." && pwd
-  elif [ -d "$_self_dir/../roles" ]; then
+  if [ -d "$_self_dir/../roles" ]; then
     CDPATH='' cd -- "$_self_dir/../../.." && pwd
+  elif [ -d "$_self_dir/../references/templates" ]; then
+    CDPATH='' cd -- "$_self_dir/../.." && pwd
   else
     pwd
   fi
