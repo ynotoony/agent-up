@@ -29,6 +29,8 @@ usage() {
   以完整信号组合识别现代、旧式或混合治理布局；部分/歧义布局 fail-closed。
   install-policy.rules 中已启用脚本与数据件分别检查 rules/implementation/scripts/ 与 scripts/；
   双落位逐份 cmp 并报告冲突，不静默选择一份。未启用门控显示 N/A。
+  retired-files.rules（在场时）对「仓内在场、包分发集已不含」的落位件查表：在册输出
+  退役提示与去向（提示非动作，去留裁决归消费仓，不影响退出码）；不在册维持现口径。
   delivery.rules 仅在快道有证据时要求（证据＝delivery.rules 在场，或快道专属脚本已装；
   多门控共享脚本不构成快道证据）；规则块只核 ID 集；README、artifacts 与 Derived
   Conditional README emits 从 references/templates/README.md manifest 读取；目录存在时检查，
@@ -73,8 +75,10 @@ tmp_files=$(mktemp "${TMPDIR:-/tmp}/upchk-files.XXXXXX")
 tmp_data=$(mktemp "${TMPDIR:-/tmp}/upchk-data.XXXXXX")
 tmp_anchors=$(mktemp "${TMPDIR:-/tmp}/upchk-anchors.XXXXXX")
 tmp_readmes=$(mktemp "${TMPDIR:-/tmp}/upchk-readmes.XXXXXX")
+tmp_retired=$(mktemp "${TMPDIR:-/tmp}/upchk-retired.XXXXXX")
+tmp_dist=$(mktemp "${TMPDIR:-/tmp}/upchk-dist.XXXXXX")
 # shellcheck disable=SC2329  # shellcheck 0.11.0 伪影：cleanup 经 trap 引用真实生效（运行期逐字节等价），末行无条件 exit 0 与 trap 组合触发误报——最小复现：trap f EXIT 后接无条件 exit 0
-cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_anchors" "$tmp_readmes"; }
+cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist"; }
 trap cleanup 0 HUP INT TERM
 
 # Keep policy data as data and fail closed on malformed rows relevant to this checker.
@@ -100,6 +104,46 @@ LC_ALL=C awk -v data="$tmp_data" '
     for (i = 1; i <= n; i++) print order[i] "\t" gates[order[i]]
   }
 ' "$policy" > "$tmp_files" || die2 "install-policy.rules 结构无效或没有落位件: $policy"
+
+# Retired-file tombstone table (ticket 346): same external-data discipline as
+# install-policy.rules. The file is optional (fixture packages and older baselines may
+# not carry it; the report section then shows N/A and the checker keeps current
+# behavior), but when present every row is validated and any malformed row fails closed.
+retired_rules="$pkg_dir/scripts/retired-files.rules"
+have_retired=0
+if [ -f "$retired_rules" ]; then
+  have_retired=1
+  LC_ALL=C awk -v retired="$tmp_retired" '
+    BEGIN { q = "\047" }
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    index($0, "\t") != 0 { bad = 1; next }
+    $1 == "rf_file" {
+      if (NF < 4 || $2 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || $3 !~ /^[A-Za-z0-9][A-Za-z0-9.-]*$/) { bad = 1; next }
+      line = $0
+      sub(/[[:space:]]+$/, "", line)
+      lastq = length(line)
+      start = index(line, q)
+      if (start == 0 || start == lastq || substr(line, lastq, 1) != q) { bad = 1; next }
+      desc = substr(line, start + 1, lastq - start - 1)
+      if (desc == "" || index(desc, q) != 0) { bad = 1; next }
+      if ($2 in seen) { bad = 1; next }
+      seen[$2] = 1
+      print $2 "\t" $3 "\t" desc > retired
+      next
+    }
+    { bad = 1 }
+    END { if (bad) exit 1 }
+  ' "$retired_rules" || die2 "retired-files.rules 结构无效: $retired_rules"
+  # Current distribution set: install-policy ip_file names plus ip_data target basenames.
+  # A retired name still in the distribution set is a live file owned by the normal cmp
+  # loop and must never be tombstoned.
+  {
+    LC_ALL=C cut -f1 "$tmp_files"
+    while IFS="$tab" read -r _ds _ddst _dlife _dgate; do
+      printf '%s\n' "${_ddst##*/}"
+    done < "$tmp_data"
+  } | LC_ALL=C sort -u > "$tmp_dist"
+fi
 
 # Read fixed README Emits from the live template manifest. Generic <目录>/README.md has no
 # fixed path and remains a manual directory-inventory check; conditional outputs activate if present.
@@ -251,6 +295,28 @@ if [ -s "$tmp_data" ]; then
   done < "$tmp_data"
 else
   printf '%s:   N/A  install-policy.rules 未登记数据件\n' "$prog"
+fi
+
+# Tombstone lookup (ticket 346): files still present in the repo but no longer in the
+# package distribution set. A hit prints a retirement hint and the successor pointer;
+# the consumer decides (hint only — never a gate, never a delete). Unregistered orphans
+# keep current behavior (no output, no reclassification), so a missed registry row
+# degrades harmlessly. Hits never affect the exit code or the summary counters.
+if [ "$have_retired" -eq 1 ]; then
+  printf '%s: 退役件墓碑（retired-files.rules 查表；提示非动作，去留裁决归消费仓）:\n' "$prog"
+  while IFS="$tab" read -r _rname _rwave _rwhere; do
+    if grep -qxF "$_rname" "$tmp_dist"; then continue; fi
+    if [ -f "$repo_root/rules/implementation/scripts/$_rname" ]; then
+      printf '%s:   退役  rules/implementation/scripts/%s（退役波 %s：%s；已不在包分发集）\n' \
+        "$prog" "$_rname" "$_rwave" "$_rwhere"
+    fi
+    if [ -f "$repo_root/scripts/$_rname" ]; then
+      printf '%s:   退役  scripts/%s（退役波 %s：%s；已不在包分发集）\n' \
+        "$prog" "$_rname" "$_rwave" "$_rwhere"
+    fi
+  done < "$tmp_retired"
+else
+  printf '%s: 退役件墓碑: N/A retired-files.rules（包基线无墓碑表，维持现口径）\n' "$prog"
 fi
 
 if [ "$fast_enabled" -eq 0 ]; then

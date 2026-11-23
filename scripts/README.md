@@ -42,6 +42,7 @@
 | `dir-readme.rules` | 目录 README 范围规则表 | 目录 README 范围规则：include/exclude 模式，fail-closed。 |
 | `module-map.rules` | 模块地图语言规则表 | 模块地图语言提取规则表：mm_rule 每语言一行，表驱动。 |
 | `install-policy.rules` | 安装政策数据表 | 安装政策唯一承载：ip_gate/ip_file/ip_data 门控与落位。 |
+| `retired-files.rules` | 退役件墓碑数据表 | 退役分发件唯一登记面：rf_file 行表（件名＋退役波次＋去向）；upgrade-check 查表，缺件 N/A、坏行 fail-closed。 |
 | `project-dashboard.html` | 本地项目仪表盘 | 单文件只读仪表盘：零网络零依赖，读模块图、索引与卡片。 |
 | `ticket-ops.sh` | 票务运维脚本 | 票务单入口：open/authorize/take/flip-index 等，索引单写；见 scripts-manual.md |
 | `ledger-append.sh` | 记录层账本写入方 | changes.jsonl 唯一写入方：行型校验＋持锁追加单点。 |

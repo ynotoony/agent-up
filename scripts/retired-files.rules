@@ -1,0 +1,24 @@
+# Input: 退役分发件事实（单源化拍板）：已退役分发件名＋退役波次＋去向说明——唯一承载点；
+#        upgrade-check.sh 遗孤件查表只读本表，引擎零件名硬编码（循 install-policy.rules
+#        先例：外置数据＋引擎零专名）。
+# Output: upgrade-check.sh 加载时按非执行式解析读本表（引擎不 source 本表）——每行一个
+#         rf_file 指令：rf_file <分发件名> <退役波次> '<去向说明>'（每退役件一行：分发
+#         件名为单段文件名（字母/数字起点，禁斜杠与 .. 段，字段内禁制表符）；退役波次为
+#         波次号 token（字母/数字起点，可含点与连字符）；去向说明为行尾单引号段（段内禁
+#         单引号与制表符，说明该件现由哪件承接或退役缘由）。行法结构校验 fail-closed：
+#         未知指令、字段不合、件名重复、说明段缺失或不闭合，任一命中即 upgrade-check
+#         exit 2；空表合法（无退役件时保留表骨架，退役随波次只追加行、零引擎改动）。
+#         本表文件缺省＝查表面 N/A 退化（upgrade-check 输出指名，无害回退现口径）。
+# Pos: 退役件墓碑数据文件（先例 install-policy.rules／module-map.rules）。upgrade-check.sh
+#      对「仓内在场、包分发集已不含」的落位件查本表：在册输出退役（墓碑）提示与去向、
+#      交消费仓裁决（提示非动作，不自动删改）；不在册遗孤件维持现口径（零改判、不报）。
+#      首版只登脚本落位退役件（安装闭包历史成员经查证：单调用者库回并三件＋工作流族
+#      退役两件）；references 落位退役件与更早波次的追溯补登随后续退役扩展。
+
+# ---- 退役波次与去向（随退役波次只追加行）----
+
+rf_file ledger-row-families.sh 323 '单调用者库回并波：账本行族校验模块并入 ledger-append.sh'
+rf_file ticket-gates.sh 323 '单调用者库回并波：票务门禁函数库并入 ticket-ops.sh'
+rf_file workspace-snapshot.sh 323 '单调用者库回并波：工作区快照子系统并入 check-gates.sh'
+rf_file workflow-executor.sh 296-297 '载荷边界重构波：工作流族退役，编排由 ticket-run.sh 协调器与任务票体系承接'
+rf_file jv_workflow.py 296-297 '载荷边界重构波：工作流族 JSON 模块随 workflow-executor.sh 一并退役'

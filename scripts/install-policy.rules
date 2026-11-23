@@ -41,6 +41,7 @@ ip_file agent-up/scripts/record-commit.sh Conditional fast-lane '回退依赖：
 ip_file agent-up/scripts/worktree-add.sh Conditional fast-lane 'worktree 栅栏化创建单命令（R-DP-036 创建面栅栏；无栅栏配置的仓不强制使用）'
 ip_file agent-up/scripts/worktree-deps.sh Conditional fast-lane '快道准备依赖：discipline §9 的 worktree 依赖准备入口（创建后准备该站真实 node_modules；同目录定位 common-helpers.sh 安装闭包）'
 ip_file agent-up/scripts/upgrade-check.sh Conditional fast-lane '落地面升级对账器（已治理仓对包新基线逐件三态 cmp，全程只读；升级流程入口 references/upgrade.md）'
+ip_file agent-up/scripts/retired-files.rules Conditional fast-lane '退役件墓碑数据表：upgrade-check.sh 同目录非执行式解析（遗孤件查表单源，提示非动作；缺件查表面 N/A 退化、结构坏即 fail-closed；同目录定位，安装闭包）'
 ip_file agent-up/scripts/generate-progress.sh Conditional fast-lane '现役状态投影生成器（收尾链由 ticket-ops 独占调用，快道随 lane-commit 翻转代理链一并依赖）'
 ip_file agent-up/scripts/generate-dir-readmes.sh Conditional fast-lane '回退依赖：lane-commit 索引翻转至 done 的目录 README 收口预检运行依赖同目录生成器（经 ticket-ops flip-index 代理调用：结构 --check 与生成块 --freshness 两检；同目录定位，安装闭包）'
 ip_file agent-up/scripts/artifacts-index.sh Conditional fast-lane '共享 artifacts 索引解析器：generate-dir-readmes --brief 素材证据解析运行依赖（同目录定位，安装闭包；与 check-artifacts 严格对账解析同源）'
