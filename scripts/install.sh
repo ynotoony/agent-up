@@ -59,13 +59,15 @@ TAB=$(printf '\t')
 
 usage() {
   cat <<'USAGE'
-用法: sh scripts/install.sh --target <dir> [--fast-lane] [--ticket-ops]
+用法: sh scripts/install.sh --target <dir> [--fast-lane] [--ticket-ops] [--module-map]
 参数:
   --target <dir>  目标项目根目录（须已存在）；脚本件复制落位于 <dir>/rules/implementation/scripts/，
                   数据件按规则表行内落位路径落位（安装后运行时依赖闭包）。
   --fast-lane     门控启用 flag 之一：复制道脚本集合（构成见同目录 install-policy.rules）。
   --ticket-ops    门控启用 flag 之一：复制票务运维脚本集合（含生成器回退依赖与 schema/
                   profile 运行时数据依赖）。
+  --module-map    门控启用 flag 之一：复制模块地图生成器及其规则/依赖件（用到再装，与
+                  快道/票务两套独立）。
   -h / --help     打印本用法。
 行为: 按启用门控自查同目录 install-policy.rules 得复制集合（引擎零脚本名零门控专名，
       加门控＝加规则行零引擎改动），脚本件逐件 cp 自包 scripts/ 至
