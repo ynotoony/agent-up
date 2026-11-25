@@ -16,9 +16,12 @@
 #                   重跑一条会被前置拒绝的命令；decision-required 时 exit 1（与「有下
 #                   一步」的 exit 0 可凭退出码区分）。next --clear-intent 只清已判不可
 #                   收敛的残留：删除前打印原内容；残留仍可收敛时拒绝并 exit 1。
-#         start     建站（worktree-add，两参旧接口）→ 领取（ticket-ops take）；站已在位
+#         start     备料（按票生成并打印备料单）→ 建站（worktree-add --manifest，站内文件集
+#                   恰为备料单，建站即双向对账）→ 领取（ticket-ops take）；站已在位
 #                   且分支正确即跳过建站，索引已是 in_progress 即走 ticket-ops 幂等重放；
 #                   输出站路径、票状态与下一步。
+#         add-file  补料：<path> 追加进站内备料单（info/material-manifest）并记 intent，
+#                   受跟踪漏料顺带稀疏放行物化；重复补料幂等；无备料单的存量站拒绝。
 #         contract  渲染 implementation|review 合同，stdout 恰两行机器契约（站路径＋
 #                   合同文件），不写任何状态载体。
 #         record    收据按 receipt.schema.json 字段合同校验后幂等落位到站内证据路径；
@@ -101,7 +104,10 @@ usage() {
                               打印登记清除路径。--clear-intent 仅清除已判不可收敛的残留：
                               先打印将被删除的原内容再删日志；残留仍可收敛时拒绝清除并
                               exit 1，指名须重跑的子命令（只删该日志，不碰状态载体）。
-  start [--parallel-ok]       建站（worktree-add 两参接口）→ 领取（ticket-ops take）。
+  start [--parallel-ok]       生成并打印备料单（票面 scope＋直接依赖＋验证测试与夹具，
+                              推导唯一实现＝worktree-add.sh --print-manifest）→ 建站
+                              （worktree-add --manifest 两参接口，站内文件集＝备料单，
+                              建站即双向对账）→ 领取（ticket-ops take）。
                               站已在位且分支为 ticket/<id> 时跳过建站；索引已 in_progress
                               时经 ticket-ops 幂等重放补齐 README/账本/投影。前置状态
                               ready|in_progress：planned 计划态（票 328）不领取、直接
@@ -117,6 +123,11 @@ usage() {
                                 ticket-run: 站路径: <绝对 worktree 路径>
                                 ticket-run: 合同文件: <绝对合同文件路径>
                               合同文件留 $TMPDIR；要求站已存在。
+  add-file <path>             补料：把仓库根相对 <path> 补入本站备料单并记账（追加
+                              info/material-manifest 一行＋intent 记 add-file done 行），
+                              受 Git 跟踪的漏料同时加稀疏放行并物化；重复补料幂等。
+                              站内无备料单（存量站）即拒——补料通道只对新口径建站生效，
+                              禁止手工拖文件。
   record <receipt-file>       收据按 receipt.schema.json 字段合同校验后落位到站内证据路径
                               （review→facts/requirements/tickets/<id>.review-evidence.json；
                               其余→facts/requirements/runs/<id>.<kind>.receipt.json）。
@@ -165,6 +176,7 @@ contract_arg=''
 repo_root=''
 clear_intent=0
 parallel_ok=0
+add_path=''
 case $cmd in
   next)
     while [ $# -gt 0 ]; do
@@ -227,13 +239,19 @@ case $cmd in
     [ $# -le 1 ] || { usage >&2; die2 "${cmd} 至多接受 [repo-root]"; }
     repo_root=${1:-}
     ;;
+  add-file)
+    [ $# -ge 1 ] && [ $# -le 2 ] || { usage >&2; die2 'add-file 需要 <path> [repo-root]'; }
+    add_path=$1
+    shift
+    repo_root=${1:-}
+    ;;
   implementation|review|commit)
     [ $# -le 1 ] || { usage >&2; die2 'legacy 三阶段至多接受 [repo-root]'; }
     stage=$cmd
     repo_root=${1:-}
     ;;
   *)
-    die2 "命令须为 next|start|contract|record|verify-dispatch|repair 或 legacy implementation|review|commit: ${cmd}"
+    die2 "命令须为 next|start|contract|record|add-file|verify-dispatch|repair 或 legacy implementation|review|commit: ${cmd}"
     ;;
 esac
 printf '%s' "$nn" | LC_ALL=C grep -Eq '^[0-9]{2,}$' || die2 "NN 不合口径: ${nn}"
@@ -600,11 +618,52 @@ conveyor_next() {
 # ---- start：建站 → 领取（各步幂等工具，intent 先行）----
 
 worktree_fence_intact() {
-  # 站完整性核验（skip 与新建主路径共用）：栅栏配置与 delivery.rules main-only 清单同源。
+  # 站完整性核验（skip 与新建主路径共用）：两种口径按站内状态自动选取——
+  # ① 有备料单（info/material-manifest，票 349 新口径站）：站内文件集须恰为清单——
+  #    清单在 HEAD 已跟踪件逐件在场、站内物化件逐件在清单里（双向对账，同建站时判定）；
+  #    开工后新建的未跟踪件不参与（归票面范围与收尾对账），add-file 补入件在清单里。
+  # ② 无备料单（存量站）：栅栏配置与 delivery.rules main-only 清单同源，口径不变。
   # 返回 0=完整；2=解析器缺失/解析破坏；3=main-only 节未声明；4=sparseCheckout 未设；
-  # 5=main-only 路径仍在场（栅栏未生效）；6=索引非空但工作树有删除记录（不完整）；
-  # 7=sparse 配置缺 main-only 排除规则；8=索引为空（未物化）。
+  # 5=清单件不在场（栅栏未生效）；6=索引非空但工作树有删除记录（不完整）；
+  # 7=sparse 配置缺 main-only 排除规则；8=索引为空（未物化）；
+  # 9=站内有清单外文件（多料，新口径双向对账反向）。
   _fence_path=''
+  _fence_gitdir=$(git -C "$worktree" rev-parse --absolute-git-dir 2>/dev/null) || return 2
+  _fence_manifest="${_fence_gitdir}/info/material-manifest"
+  [ "$(git -C "$worktree" config --get core.sparseCheckout 2>/dev/null)" = 'true' ] || return 4
+  # 物化硬断言：--no-checkout 后 read-tree 前被杀会留下空索引（ls-files 为空），
+  # 此时 sparse 配置可能看似完整，必须单独判「未物化」而不是「有删除」。
+  _fence_files=$(git -C "$worktree" ls-files 2>/dev/null) || return 2
+  _fence_status=$(git -C "$worktree" status --porcelain 2>/dev/null) || return 2
+  # 空索引窗口（--no-checkout 后 read-tree 前被杀）单独判「未物化」；非新口径站再按
+  # 删除记录判「工作树不完整」。新口径站（有备料单）的删除交由下方清单双向对账
+  # 指名具体件——同一状态只报一次，且报文点名差异项。
+  _fence_deleted=0
+  if printf '%s\n' "$_fence_status" | grep -qE '^(D | D|DD)'; then
+    [ -n "$_fence_files" ] || return 8
+    _fence_deleted=1
+  fi
+  [ -n "$_fence_files" ] || return 8
+  if [ -f "$_fence_manifest" ]; then
+    while IFS= read -r _fence_path; do
+      [ -n "$_fence_path" ] || continue
+      git -C "$worktree" cat-file -e "HEAD:${_fence_path}" 2>/dev/null || continue
+      [ -e "$worktree/$_fence_path" ] || return 5
+    done < "$_fence_manifest"
+    _fence_present=$(git -C "$worktree" ls-files -t 2>/dev/null \
+      | LC_ALL=C awk '$1 != "S" { line = $0; sub(/^[^ ]+ /, "", line); print line }')
+    while IFS= read -r _fence_path; do
+      [ -n "$_fence_path" ] || continue
+      if ! grep -qxF -- "$_fence_path" "$_fence_manifest"; then
+        _fence_path_extra=$_fence_path
+        return 9
+      fi
+    done <<FENCE_PRESENT
+$_fence_present
+FENCE_PRESENT
+    return 0
+  fi
+  [ "$_fence_deleted" -eq 0 ] || return 6
   _parser="${script_dir}/dp-load-rules.sh"
   [ -r "$_parser" ] || return 2
   # shellcheck source=agent-up/scripts/dp-load-rules.sh  # 动态同目录加载
@@ -613,18 +672,6 @@ worktree_fence_intact() {
   [ "${DP_PARSER_VERSION:-0}" -ge 2 ] || return 2
   dp_load_rules "$repo_root" ticket-run || return 2
   [ "${DP_MAINONLY_DECLARED:-0}" -eq 1 ] || return 3
-  [ "$(git -C "$worktree" config --get core.sparseCheckout 2>/dev/null)" = 'true' ] || return 4
-  # 物化硬断言：--no-checkout 后 read-tree 前被杀会留下空索引（ls-files 为空），
-  # 此时 sparse 配置可能看似完整，必须单独判「未物化」而不是「有删除」。
-  _fence_files=$(git -C "$worktree" ls-files 2>/dev/null) || return 2
-  _fence_status=$(git -C "$worktree" status --porcelain 2>/dev/null) || return 2
-  # 去除状态覆盖暂存删除 `D `、未暂存删除 ` D` 与双删 `DD`（后者即空索引窗口）。
-  if printf '%s\n' "$_fence_status" | grep -qE '^(D | D|DD)'; then
-    [ -n "$_fence_files" ] || return 8
-    return 6
-  fi
-  [ -n "$_fence_files" ] || return 8
-  _fence_gitdir=$(git -C "$worktree" rev-parse --absolute-git-dir 2>/dev/null) || return 2
   _fence_sparse="${_fence_gitdir}/info/sparse-checkout"
   [ -r "$_fence_sparse" ] || return 7
   _fence_ifs=$IFS
@@ -651,12 +698,13 @@ worktree_fence_require() {
   case $_fence_rc in
     0) ;;
     2) die1 "decision-required: 站无法核验 worktree 栅栏（dp-load-rules.sh 缺失/版本漂移/delivery.rules 解析破坏）——须人工裁决: ${worktree}" ;;
-    3) die1 'decision-required: delivery.rules 未声明 main-only 节（栅栏未知，无法判定站完整性）——须人工裁决' ;;
+    3) die1 'decision-required: 存量站且 delivery.rules 未声明 main-only 节（栅栏未知，无法判定站完整性）——须人工裁决' ;;
     4) die1 "decision-required: 站栅栏未生效（core.sparseCheckout 未设）——须按 worktree-add.sh 重建站后重跑: ${worktree}" ;;
-    5) die1 "decision-required: 站栅栏未生效（main-only 路径仍在场: ${_fence_path}）——须按 worktree-add.sh 重建站后重跑: ${worktree}" ;;
+    5) die1 "decision-required: 站栅栏未生效（清单/排除路径仍在场或清单件不在场: ${_fence_path}）——须按 worktree-add.sh 重建站或经 ticket-run add-file 补料后重跑: ${worktree}" ;;
     6) die1 "decision-required: 站内工作树不完整（索引有条目但存在删除记录）——须先恢复站内文件或提交删除后重跑（勿直接重建站）: ${worktree}" ;;
-    7) die1 "decision-required: 站 sparse 配置缺 main-only 排除规则（${_fence_path}）——须按 worktree-add.sh 重建站后重跑: ${worktree}" ;;
+    7) die1 "decision-required: 存量站 sparse 配置缺 main-only 排除规则（${_fence_path}）——须按 worktree-add.sh 重建站后重跑: ${worktree}" ;;
     8) die1 "decision-required: 站索引为空（--no-checkout 后 read-tree 未物化）——须按 worktree-add.sh 删除并重建站后重跑: ${worktree}" ;;
+    9) die1 "decision-required: 站内有备料单外文件（多料: ${_fence_path_extra}）——票面 scope 外件请移出，确属漏登记则经 ticket-run add-file 补入后重跑: ${worktree}" ;;
     *) die1 "decision-required: 站栅栏核验失败（内部错误 ${_fence_rc}）——须人工裁决: ${worktree}" ;;
   esac
 }
@@ -677,8 +725,16 @@ station_build() {
   [ -r "${worktree_add}" ] || die2 "建站原子层缺失: ${worktree_add}"
   intent_record "$1" started
   mkdir -p "$(dirname "${worktree}")" || die1 "站容器目录创建失败: $(dirname "${worktree}")"
-  (cd "${repo_root}" && sh "${worktree_add}" "${worktree}" "ticket/${ticket_id}" >&2) || \
-    die1 "worktree 创建失败（intent 已记 started）——重跑 $2 收敛: ${worktree}"
+  # 备料单在场（票本体有 scope 数组）＝按清单建站并双向对账；无 scope 的存量票本体
+  # （旧夹具/轻票）走整仓口径，不因此拒跑——新口径只对新票生效。
+  if python3 "$_engine" json len "$ticket_file" scope >/dev/null 2>&1; then
+    (cd "${repo_root}" && sh "${worktree_add}" --manifest "${ticket_file}" \
+      "${worktree}" "ticket/${ticket_id}" >&2) || \
+      die1 "worktree 创建失败或备料单双向对账未过（intent 已记 started）——重跑 $2 收敛: ${worktree}"
+  else
+    (cd "${repo_root}" && sh "${worktree_add}" "${worktree}" "ticket/${ticket_id}" >&2) || \
+      die1 "worktree 创建失败（intent 已记 started）——重跑 $2 收敛: ${worktree}"
+  fi
   worktree_path_valid || die1 "建站后站路径不是有效 Git worktree: ${worktree}"
   worktree=$(CDPATH='' cd -- "${worktree}" && pwd -P) || die2 'worktree 物理路径不可解析'
   worktree_fence_require
@@ -694,6 +750,23 @@ conveyor_start() {
     planned) die1 'decision-required: 票处于 planned 计划态（先排后做、不计入待办前沿）：start 不领取计划卡，须先经 ticket-ops authorize 升为 ready' ;;
     *) die1 "decision-required: start 只接受 ready|in_progress，实际 ${_status}" ;;
   esac
+
+  # 备料单（票 349）：推导唯一实现＝worktree-add.sh --print-manifest（本件不复制推导），
+  # 建站按同一份清单物化并双向对账；站已在位时同样打印，供执行体核对站内文件集。
+  _plan_wa="${script_dir}/worktree-add.sh"
+  [ -r "$_plan_wa" ] || die2 "建站原子层缺失: ${_plan_wa}"
+  if python3 "$_engine" json len "$ticket_file" scope >/dev/null 2>&1; then
+    _plan=$(cd "$repo_root" && sh "$_plan_wa" --print-manifest "$ticket_file") || \
+      die1 '备料单生成失败（worktree-add --print-manifest fail-closed，零写入）'
+    _plan_n=$(printf '%s\n' "$_plan" | grep -c . || true)
+    [ "${_plan_n:-0}" -gt 0 ] || die1 '备料单为空（票本体 scope 无可解析件）——须人工核对票面'
+    printf 'ticket-run: 备料单: %s 件（票本体 %s）\n' "$_plan_n" "$ticket_file"
+    printf '%s\n' "$_plan" | while IFS= read -r _plan_p; do
+      [ -z "$_plan_p" ] || printf 'ticket-run:   备料: %s\n' "$_plan_p"
+    done
+  else
+    printf 'ticket-run: 备料单: 无（票本体无 scope 数组，按存量口径整仓建站）\n'
+  fi
 
   # 串行开工闸（先于任何建站/领取副作用）：其他在途票站存在即拒绝，--parallel-ok 显式豁免。
   serial_start_gate
@@ -731,6 +804,49 @@ conveyor_start() {
   printf 'ticket-run: 站路径: %s\n' "$worktree"
   printf 'ticket-run: 票状态: in_progress\n'
   printf 'ticket-run: 下一步: contract implementation\n'
+  exit 0
+}
+
+# ---- add-file：补料（票 349）----
+
+conveyor_add_file() {
+  worktree_path_valid || die1 "站不存在或不是有效 Git worktree（先 start）: ${worktree}"
+  _af_wt=$(CDPATH='' cd -- "$worktree" && pwd -P) || die2 'worktree 物理路径不可解析'
+  _af_gd=$(git -C "$_af_wt" rev-parse --absolute-git-dir 2>/dev/null) || \
+    die1 "站不是有效 Git worktree: ${_af_wt}"
+  _af_manifest="${_af_gd}/info/material-manifest"
+  case $add_path in
+    ''|/*|*..*) die1 "add-file 路径须仓库根相对且禁 .. 段: ${add_path}" ;;
+  esac
+  [ -f "$_af_manifest" ] || \
+    die1 "本站无备料单（${_af_manifest}）——补料通道只对新口径建站生效；存量站按原建站口径核对，禁止手工拖件"
+  _af_listed=0
+  if grep -qxF -- "$add_path" "$_af_manifest"; then _af_listed=1; fi
+  # 幂等只在「已登记且在站内」时成立：已登记但件不在场＝漏料待恢复，仍须走物化。
+  if [ "$_af_listed" -eq 1 ] && [ -e "$_af_wt/$add_path" ]; then
+    printf 'ticket-run: add-file: 幂等（备料单已有该件且已物化，零写入）: %s\n' "$add_path"
+    exit 0
+  fi
+  if git -C "$_af_wt" cat-file -e "HEAD:${add_path}" 2>/dev/null; then
+    if ! grep -qxF -- "/${add_path}" "$_af_gd/info/sparse-checkout" 2>/dev/null; then
+      printf '/%s\n' "$add_path" >> "$_af_gd/info/sparse-checkout" || \
+        die1 "稀疏放行追加失败: ${_af_gd}/info/sparse-checkout"
+    fi
+    git -C "$_af_wt" read-tree -mu HEAD || die1 "补料物化失败: ${add_path}（重跑 add-file 收敛）"
+    # 已物化过又被删的件：索引条目仍在，read-tree 无事可做，用 checkout 从 HEAD 还原。
+    [ -e "$_af_wt/$add_path" ] || \
+      git -C "$_af_wt" checkout -q HEAD -- "$add_path" || die1 "补料物化失败: ${add_path}（重跑 add-file 收敛）"
+    [ -e "$_af_wt/$add_path" ] || die1 "补料后仍不在场: ${add_path}"
+  elif [ ! -e "$_af_wt/$add_path" ]; then
+    die1 "路径既不在 HEAD 跟踪面、也不在站内: ${add_path}（新增件请先在站内创建再补料登记）"
+  fi
+  if [ "$_af_listed" -eq 0 ]; then
+    printf '%s\n' "$add_path" >> "$_af_manifest" || die1 "备料单追加失败: ${_af_manifest}"
+    LC_ALL=C sort -u "$_af_manifest" -o "$_af_manifest" || die1 "备料单重排失败: ${_af_manifest}"
+  fi
+  intent_record add-file "done" "$add_path"
+  printf 'ticket-run: add-file: 已补入并记账: %s（备料单 %s 件；记账＝intent 的 add-file 行）\n' \
+    "$add_path" "$(grep -c . "$_af_manifest")"
   exit 0
 }
 
@@ -1034,6 +1150,7 @@ case $cmd in
   start) conveyor_start ;;
   contract) conveyor_contract ;;
   record) conveyor_record ;;
+  add-file) conveyor_add_file ;;
   verify-dispatch) conveyor_verify_dispatch ;;
   repair) conveyor_repair ;;
 esac

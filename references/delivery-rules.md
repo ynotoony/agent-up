@@ -14,7 +14,7 @@
 | 采纳仓 pre-push 安检（仓侧） | boundary | `DP_FORBID` 清单 |
 | `scripts/check-artifacts.sh` | calibration | `DP_EXEMPT`（缺该行＝豁免消失，按未登记暴露） |
 | `scripts/check-stale-claims.sh` | calibration | `DP_STALE_LIT`（未点亮＝S1/S2 断言 SKIP） |
-| `scripts/worktree-add.sh` | main-only | `DP_MAINONLY`/`DP_MAINONLY_DECLARED`（未声明＝栅栏未知，拒跑） |
+| `scripts/worktree-add.sh` | main-only | `DP_MAINONLY`/`DP_MAINONLY_DECLARED`（未声明＝栅栏未知，拒跑；本仓零条目，边界改由两件脚本按自身位置自拒） |
 
 四消费者的解析一律经共享解析库 `scripts/dp-load-rules.sh`（同目录 source 后调用 `dp_load_rules <repo-root> <错误前缀>`），不内嵌各自的解析副本。
 
@@ -42,7 +42,7 @@
 | `dp_forbid` | boundary | 仓库根相对路径（禁前导斜杠、`..` 段；尾斜杠＝整支） | 逐行一条 | 禁入名单（命中拒推） |
 | `dp_artifact_exempt` | calibration | 仓库根相对路径（禁前导斜杠、`..` 段；尾斜杠＝整支） | 逐行一条 | 机器生成投影面对账豁免 |
 | `dp_stale_lit` | calibration | 枚举 `S1`/`S2` | 逐行一条，二选一或都亮 | 易腐断言扫描点亮位 |
-| `dp_mainonly` | main-only | 仓库根相对路径（禁前导斜杠、`..` 段、尾斜杠） | 逐行一条 | worktree 创建面排除清单 |
+| `dp_mainonly` | main-only | 仓库根相对路径（禁前导斜杠、`..` 段、尾斜杠） | 逐行一条 | worktree 创建面排除清单（本仓零条目：`install.sh`／`export-payload.sh` 的边界改由脚本按自身位置自拒） |
 
 fail-closed 六规则（任一命中＝解析破坏，返回 2，不产生部分结论）：未知指令；恰数违（payload 节存在时四条 payload 指令各恰一行）；枚举违（`dp_stale_lit` 越 `{S1,S2}`）；值跨行重复（全文件值集合禁重复）；路径形态违（前导斜杠、`..` 段；`dp_mainonly` 另禁尾斜杠）；锚点重复或条目违属（指令仅得出现于所属锚点后，锚点行重复即破坏）。文件缺失＝全默认未声明（返回 0，各消费件按各自缺省语义处置）。
 

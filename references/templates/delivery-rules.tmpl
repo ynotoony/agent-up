@@ -27,9 +27,9 @@ dp_payload_local_ref 【按项目填写：本地导出分支名，如 public-exp
 
 # ==== main-only：worktree 排除清单（worktree-add.sh 读）====
 
-# main-only 脚本＝真跑写入面越出本仓的脚本（如 export-payload.sh 真跑推公开仓、
-# install.sh 装包进消费项目）；逐行一条 dp_mainonly <路径>（禁前导斜杠、.. 段与尾斜杠），
-# 经 worktree-add.sh 创建的 worktree 物理排除该路径（R-DP-036 三闸之创建面）。
-# 示例（取消注释即生效；无 main-only 脚本则保留空节）：
-# dp_mainonly dev/tools/export-payload.sh  （源仓发布件，消费项目无此行；取消注释时删去本括注）
-# dp_mainonly agent-up/scripts/install.sh
+# main-only 脚本＝真跑写入面越出本仓的脚本；逐行一条 dp_mainonly <路径>（禁前导斜杠、
+# .. 段与尾斜杠），经 worktree-add.sh 创建的 worktree 物理排除该路径（R-DP-036 三闸之
+# 创建面）。install.sh 与 export-payload.sh 不靠本清单排除：两件按脚本自身位置自拒
+# （站内副本一律拒跑）。无 main-only 脚本则保留空节（锚点在场即已声明），有则取消
+# 下一行注释并填路径。
+# dp_mainonly <仓库根相对路径>

@@ -427,18 +427,31 @@ enabled=${enabled# }
 
 # ---- 包内误运行守卫与目标解析（fail-closed，exit 1）----
 
-# worktree 自拒（R-DP-036）：在链接 worktree 内运行安装器＝把未合并分支的包基线装进
-# 消费项目，禁止（判别＝git-dir ≠ git-common-dir；非 Git 语境不适用本守卫照常走）。
-_it_gd=$(git rev-parse --absolute-git-dir 2>/dev/null) || _it_gd=''
-if [ -n "$_it_gd" ]; then
-  _it_gcd=$(git rev-parse --git-common-dir 2>/dev/null) || _it_gcd=''
+# worktree 自拒（R-DP-036；票 349 起判定按本脚本自身位置，不看当前工作目录）：站内
+# 副本在主检出跑也拒、主检出副本在站内跑照常——安全边界随脚本走，换目录绕不过。
+# 判别：解析脚本真实路径（逐级 readlink）所在目录的 git-dir ≠ git-common-dir 即
+# 链接 worktree 内的副本；非 Git 语境不适用本守卫照常走。
+_it_self=$script_dir/$(basename "$0")
+while [ -L "$_it_self" ]; do
+  _it_link=$(readlink "$_it_self") || break
+  case $_it_link in
+    /*) _it_self=$_it_link ;;
+    *) _it_self=$(dirname "$_it_self")/$_it_link ;;
+  esac
+done
+_it_dir=$(CDPATH='' cd -P "$(dirname "$_it_self")" 2>/dev/null && pwd) || _it_dir=''
+if [ -n "$_it_dir" ]; then
+  _it_gd=$(git -C "$_it_dir" rev-parse --absolute-git-dir 2>/dev/null) || _it_gd=''
+fi
+if [ -n "${_it_gd:-}" ]; then
+  _it_gcd=$(git -C "$_it_dir" rev-parse --git-common-dir 2>/dev/null) || _it_gcd=''
   if [ -n "$_it_gcd" ]; then
     case $_it_gcd in
       /*) ;;
-      *) _it_gcd=$(CDPATH='' cd "$(git rev-parse --show-toplevel)/$_it_gcd" && pwd) ;;
+      *) _it_gcd=$(CDPATH='' cd -P "$_it_dir/$_it_gcd" && pwd) ;;
     esac
     if [ "$_it_gd" != "$_it_gcd" ]; then
-      die1 "worktree 自拒：当前在链接 worktree（git-dir ${_it_gd} ≠ common-dir ${_it_gcd}）。安装属 main-only 动作（R-DP-036）：包基线须出自主检出已合并状态，请在主检出运行。"
+      die1 "worktree 自拒：本脚本位于链接 worktree（脚本位置 ${_it_dir}，git-dir ${_it_gd} ≠ common-dir ${_it_gcd}）。安装属 main-only 动作（R-DP-036）：站内副本一律拒跑，包基线须由主检出副本提供——判定看脚本自身位置，换工作目录绕不过。"
     fi
   fi
 fi

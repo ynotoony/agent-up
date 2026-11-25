@@ -81,7 +81,7 @@ depends_on: agent-up/SKILL.md（主流程与模式判定）；reconcile 规则�
   3. 旧布局保留：旧 `scripts/` 内的件升级后仍在且字节不变（安装器不静默覆盖、不删除），对账器逐件标「旧布局」并提示人工核对，按 §3 确认后才移除。
   4. 人工漂移停手：预置一个与包内基线不一致的同名件，安装器须 fail-closed（`目标同名件与包内基线不一致`）、零半套、该件字节不变；此时先走 reconcile 处理漂移，再重跑同一命令。
   5. 演练副本上复跑 `upgrade-check.sh`，按 §2 四态核对差距清零；新装目录若缺 Conditional 目录 README，按 §4「目录 README 三步」的 `--init` 补齐后再复跑。
-- **本仓对抗回归**（**源仓维护者**执行；**消费项目**无此套件，跳过本节）：`sh <repo>/dev/tests/test-runner.sh --suite adversarial`（源仓仓根 `dev/tests`，非载荷）逐条真跑十条核心规则的负例与 G1–G5 正负例、一票 ready→done 正常路径，以及上面这套临时副本升级演练与安装后 `run-record` 落位；安装面场景需要 `install.sh` 在场（worktree 语境会显式 SKIP 并打印主检出复跑命令）。
+- **本仓对抗回归**（**源仓维护者**执行；**消费项目**无此套件，跳过本节）：`sh <repo>/dev/tests/test-runner.sh --suite adversarial`（源仓仓根 `dev/tests`，非载荷）逐条真跑十条核心规则的负例与 G1–G5 正负例、一票 ready→done 正常路径，以及上面这套临时副本升级演练与安装后 `run-record` 落位；安装面场景需要 `install.sh` 在场（不在场的站按既有关卡显式 SKIP 并归主检出复跑；在链接 worktree 内跑该套件时正例引擎用临时副本，自拒面照常断言）。
 - 收尾报告按 `SKILL.md` 步骤 9，额外列：更新件清单（旧→新）、改过件的裁决结果、登记同步情况（artifacts.yaml 条目 `generated_from`/update_policy 括注随更新件刷新）、清洗扫描结果（名单与你的裁决，未执行写 `N/A + reason`）。
 - **对账报告标准四节**（升级对账的固定呈现格式，upgrade-check 输出即骨架，收尾报告照此四节组织、不再自由发挥）：①自动检查面——逐件列脚本、条件配置、规则块 ID 集结果；②差异面——落后/滞后/漂移/双布局冲突/分歧候选分类并附证据；③人工面——README、artifacts.yaml、块内语义与 Derived 回访结果；④结论行——自动检查面无差距且人工面已完成后才能称“全同步”，否则写明待核对项或待裁决差距数。
 
