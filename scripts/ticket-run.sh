@@ -1,10 +1,12 @@
 #!/bin/sh
-# Input: <NN> <command> [args]——command ∈ next|start|contract|record|verify-dispatch|repair
-#        （可恢复协调器六子命令），或 legacy implementation|review|commit。NN 定位唯一
-#        任务票；repo-root 缺省按脚本落位推导。contract 收 implementation|review；
+# Input: <NN> <command> [args]——command ∈ next|start|contract|record|verify-dispatch|verify-full|repair
+#        （可恢复协调器子命令），或 legacy implementation|review|commit。NN 定位唯一
+#        任务票；repo-root 缺省按脚本落位推导（verify-full 例外：缺省只按 cwd 所在站
+#        推导，显式 repo-root 可为主仓根或站）。contract 收 implementation|review；
 #        record 收收据 JSON 文件；verify-dispatch 收 implementation|review
-#        与可选合同文件；next 另收 --clear-intent（显式清除残留 intent）。
-# Output: 六子命令各自只做一步、只经已登记幂等工具产生副作用，并在有副作用动作前写
+#        与可选合同文件；next 另收 --clear-intent（显式清除残留 intent）；
+#        verify-full 另收 --keep（成功也保留完整副本）。
+# Output: 各子命令各自只做一步、只经已登记幂等工具产生副作用，并在有副作用动作前写
 #         intent（<git-common-dir>/ticket-run/<NN>.intent，逐步 started/done），故同一
 #         命令失败后重跑即收敛；无法判定的状态返回 decision-required 而非猜测：
 #         next      只读推导下一步，恰打印「ticket-run: 下一步: <token>」与原因行；
@@ -21,13 +23,24 @@
 #                   且分支正确即跳过建站，索引已是 in_progress 即走 ticket-ops 幂等重放；
 #                   输出站路径、票状态与下一步。
 #         add-file  补料：<path> 追加进站内备料单（info/material-manifest）并记 intent，
-#                   受跟踪漏料顺带稀疏放行物化；重复补料幂等；无备料单的存量站拒绝。
+#                   受跟踪漏料顺带稀疏放行物化；实参是目录时按 HEAD 跟踪面递归展开为
+#                   逐件文件行（清单不写目录字面量，intent 记 dir-expand 与件数）；重复
+#                   补料幂等；无备料单的存量站拒绝。
 #         contract  渲染 implementation|review 合同，stdout 恰两行机器契约（站路径＋
 #                   合同文件），不写任何状态载体。
 #         record    收据按 receipt.schema.json 字段合同校验后幂等落位到站内证据路径；
 #                   同内容重跑收敛，不同内容返回 decision-required（证据不可静默覆盖）。
 #         verify-dispatch  重渲染票面 dispatch.<stage> 并与给定合同文件逐字比对；
 #                   缺阶段对象/缺键/空白值、合同文件缺失、合同漂移三类拒绝。
+#         verify-full  检验台：把站工作树（HEAD＋未提交改动，含未跟踪且未忽略件）做成
+#                   快照并 clone 出完整副本，跑
+#                   dev/tests/test-runner.sh --suite all --require-full 与 dev/check-package.sh，
+#                   全量输出落 <git-common-dir>/ticket-run/logs/<NN>-<UTC>.log；记录
+#                   <git-common-dir>/ticket-run/<NN>.verify-full.json（schema_version/
+#                   ticket_id/head_sha/tree_sha/dirty_count/started_at/finished_at/
+#                   total_assertions/skip_count/suites_failed/check_package/passed/log_path），
+#                   供 merge-ticket 合并前按树指纹核对。成功删副本 exit 0；失败保留副本与
+#                   日志 exit 1；--keep 成功也保留。跳过即红（--require-full 逐条指名）。
 #         repair    安全、幂等、追加式纠偏：补建缺失站（worktree-add）、重建派生投影
 #                   （generate-progress 再生 progress-current.md）、检测 main 直提并给
 #                   工具化迁移建议（拒绝执行 rebase/amend/force-push）、缺 Review 只给
@@ -126,6 +139,8 @@ usage() {
   add-file <path>             补料：把仓库根相对 <path> 补入本站备料单并记账（追加
                               info/material-manifest 一行＋intent 记 add-file done 行），
                               受 Git 跟踪的漏料同时加稀疏放行并物化；重复补料幂等。
+                              <path> 是目录时按 HEAD 跟踪面递归展开为逐件文件行（清单不
+                              写目录字面量；intent 记 add-file dir-expand 行与件数）。
                               站内无备料单（存量站）即拒——补料通道只对新口径建站生效，
                               禁止手工拖文件。
   record <receipt-file>       收据按 receipt.schema.json 字段合同校验后落位到站内证据路径
@@ -136,6 +151,15 @@ usage() {
                               重渲染票面 dispatch.<stage> 并与合同文件逐字比对；无合同文件
                               时只核键集恰等与自校验。拒绝：缺阶段对象/缺键/空白值、
                               合同文件缺失、合同漂移。
+  verify-full [--keep] [repo-root]
+                              检验台（票 350）：在票站内运行，把站工作树（HEAD＋未提交
+                              改动）做成快照并 clone 出完整副本，副本内跑
+                              dev/tests/test-runner.sh --suite all --require-full 与
+                              dev/check-package.sh；记录绑树指纹落
+                              <git-common-dir>/ticket-run/<NN>.verify-full.json，日志落
+                              .../ticket-run/logs/<NN>-<UTC>.log。成功删副本（--keep 保留），
+                              失败保留副本与日志并 exit 1；零跳过才算 passed。站内无 .git
+                              可解析或分支非 ticket/<NN>-* → exit 2，不写记录。
   repair [repo-root]          安全、幂等、追加式纠偏，四类动作：
                               1) 补建缺失站（worktree-add，分支 ticket/<id>；站已有效即跳过）；
                               2) 重建派生投影（progress-current.md 漂移时由 generate-progress
@@ -161,7 +185,7 @@ usage() {
 USAGE
 }
 
-# ---- 参数解析（六子命令与 legacy 三阶段共用 <NN> 首参）----
+# ---- 参数解析（子命令与 legacy 三阶段共用 <NN> 首参）----
 
 case "${1:-}" in
   -h|--help) usage; exit 0 ;;
@@ -177,6 +201,9 @@ repo_root=''
 clear_intent=0
 parallel_ok=0
 add_path=''
+keep_copy=0
+station_path=''
+vf_repo_explicit=0
 case $cmd in
   next)
     while [ $# -gt 0 ]; do
@@ -239,6 +266,23 @@ case $cmd in
     [ $# -le 1 ] || { usage >&2; die2 "${cmd} 至多接受 [repo-root]"; }
     repo_root=${1:-}
     ;;
+  verify-full)
+    # 票 350：检验台入口——在站内跑。--keep 成功也保留完整副本；repo-root 至多一个
+    # （显式给＝主仓根或站；缺省只按 cwd 所在 worktree 推导，不借脚本落位猜仓库）。
+    keep_copy=0
+    vf_repo_explicit=0
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --keep) keep_copy=1 ;;
+        *)
+          [ -z "$repo_root" ] || { usage >&2; die2 "${cmd} 至多接受 [repo-root]"; }
+          repo_root=$1
+          vf_repo_explicit=1
+          ;;
+      esac
+      shift
+    done
+    ;;
   add-file)
     [ $# -ge 1 ] && [ $# -le 2 ] || { usage >&2; die2 'add-file 需要 <path> [repo-root]'; }
     add_path=$1
@@ -251,7 +295,7 @@ case $cmd in
     repo_root=${1:-}
     ;;
   *)
-    die2 "命令须为 next|start|contract|record|add-file|verify-dispatch|repair 或 legacy implementation|review|commit: ${cmd}"
+    die2 "命令须为 next|start|contract|record|add-file|verify-dispatch|verify-full|repair 或 legacy implementation|review|commit: ${cmd}"
     ;;
 esac
 printf '%s' "$nn" | LC_ALL=C grep -Eq '^[0-9]{2,}$' || die2 "NN 不合口径: ${nn}"
@@ -261,11 +305,49 @@ if [ -n "$repo_root" ]; then
 else
   _rr=$(resolve_repo_root) || _rr=''
 fi
-[ -n "$_rr" ] || die2 '仓库根不可用，请显式传 repo-root'
-repo_root=$_rr
-[ -d "$repo_root" ] || die2 "仓库根不存在: ${repo_root}"
-repo_root=$(require_repo_root "$repo_root") || die2 '仓库根物理路径不可解析'
+if [ "$cmd" = 'verify-full' ] && [ "$vf_repo_explicit" = 0 ]; then
+  # 检验台缺省语境：主仓根只由 cwd 所在 worktree 的 git-common-dir 推导（下方定位块），
+  # 不采信 resolve_repo_root 的脚本落位启发——否则在非站目录执行会「猜中」主仓而误跑全量。
+  repo_root=''
+else
+  [ -n "$_rr" ] || die2 '仓库根不可用，请显式传 repo-root'
+  repo_root=$_rr
+  [ -d "$repo_root" ] || die2 "仓库根不存在: ${repo_root}"
+  repo_root=$(require_repo_root "$repo_root") || die2 '仓库根物理路径不可解析'
+fi
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) || die2 '脚本目录不可解析'
+
+# ---- verify-full 站／主检定位（票 350）----
+# 检验台在站内跑：站＝cwd 所属 worktree（缺省），须有 .git 可解析且分支为 ticket/<NN>-*；
+# 主仓根＝站的 git-common-dir 父目录（票面/索引/日志/记录都落主仓侧）。显式给 repo-root
+# 时接受主仓根或站，一律按「该路径的 git-common-dir 父目录」归一为主仓根，站再由
+# 「<主仓>-wt/wt<NN>」派生（与其它子命令同口径）。
+if [ "$cmd" = 'verify-full' ]; then
+  if [ "$vf_repo_explicit" = 1 ]; then
+    _vf_common_rel=$(git -C "$repo_root" rev-parse --git-common-dir 2>/dev/null) || \
+      die2 "verify-full 显式 repo-root 不是 Git 工作区: ${repo_root}"
+  else
+    station_path=$(git rev-parse --show-toplevel 2>/dev/null) || \
+      die2 'verify-full 须在票站内运行：当前目录不在 Git worktree（无 .git 可解析）'
+    station_path=$(require_repo_root "$station_path") || die2 '站点物理路径不可解析'
+    [ -e "${station_path}/.git" ] || die2 "verify-full 须在票站内运行：${station_path} 无 .git（主检出不是检验台）"
+    _vf_common_rel=$(git -C "$station_path" rev-parse --git-common-dir 2>/dev/null) || \
+      die2 "verify-full 无法解析站的 git-common-dir: ${station_path}"
+  fi
+  case $_vf_common_rel in
+    /*) _vf_common_abs=$_vf_common_rel ;;
+    *) _vf_common_abs=$(CDPATH='' cd -- "$repo_root/$_vf_common_rel" && pwd -P) || die2 "verify-full 无法归一 git-common-dir: ${_vf_common_rel}" ;;
+  esac
+  repo_root=$(require_repo_root "$(dirname -- "$_vf_common_abs")") || die2 '主仓根物理路径不可解析'
+  station_path="${repo_root%/*}/$(basename -- "$repo_root")-wt/wt${nn}"
+  [ -d "$station_path" ] || die2 "verify-full 站不存在: ${station_path}（先 ticket-run start 建站）"
+  _vf_cur_branch=$(git -C "$station_path" symbolic-ref --quiet --short HEAD 2>/dev/null) || \
+    die2 "verify-full 站不在票分支（detached 或非 Git worktree）: ${station_path}"
+  case $_vf_cur_branch in
+    ticket/"${nn}"-*) ;;
+    *) die2 "verify-full 站分支不是 ticket/${nn}-<slug>: ${_vf_cur_branch}" ;;
+  esac
+fi
 
 # 票 269：唯一 JSON 引擎只认安装闭包同目录，不读包工作树副本；缺失 fail-closed
 _engine="${script_dir}/json-validator.py"
@@ -807,7 +889,15 @@ conveyor_start() {
   exit 0
 }
 
-# ---- add-file：补料（票 349）----
+# ---- add-file：补料（票 349；目录实参递归展开，票 350 AC6）----
+
+# 补料取件：清该件 skip-worktree 后按路径从 HEAD 取件。只碰这一条路径——整树
+# `read-tree -mu HEAD` 会把站内未提交改动整体丢回 HEAD，绝不能用来补料。
+add_file_materialize() {
+  # $1=站绝对路径 $2=仓库根相对路径
+  git -C "$1" update-index --no-skip-worktree -- "$2" 2>/dev/null || return 1
+  git -C "$1" checkout -q HEAD -- "$2"
+}
 
 conveyor_add_file() {
   worktree_path_valid || die1 "站不存在或不是有效 Git worktree（先 start）: ${worktree}"
@@ -820,6 +910,64 @@ conveyor_add_file() {
   esac
   [ -f "$_af_manifest" ] || \
     die1 "本站无备料单（${_af_manifest}）——补料通道只对新口径建站生效；存量站按原建站口径核对，禁止手工拖件"
+  while [ "${add_path%/}" != "$add_path" ]; do add_path=${add_path%/}; done
+  # 目录实参：只看 HEAD 跟踪面展开（未物化的稀疏目录同样成立），逐件写文件行，清单不写
+  # 目录字面量；旧口径遗留的目录行随展开一并删掉。排序去重，重复补料幂等。
+  _af_expand=$(git -C "$_af_wt" ls-files -z -- "$add_path" 2>/dev/null | tr '\0' '\n' | LC_ALL=C sort -u)
+  if [ -n "$_af_expand" ] && [ "$_af_expand" != "$add_path" ]; then
+    _af_list=$(mktemp "${TMPDIR:-/tmp}/ticket-run-add-file.XXXXXX") || die2 '补料清单暂存失败'
+    printf '%s\n' "$_af_expand" > "$_af_list" || die2 "补料清单暂存失败: ${_af_list}"
+    _af_total=0
+    _af_new=''
+    _af_present_all=1
+    while IFS= read -r _af_f; do
+      [ -n "$_af_f" ] || continue
+      _af_total=$((_af_total + 1))
+      grep -qxF -- "$_af_f" "$_af_manifest" || _af_new="${_af_new}${_af_f}
+"
+      [ -e "$_af_wt/$_af_f" ] || _af_present_all=0
+    done < "$_af_list"
+    _af_literal=0
+    grep -qxF -- "$add_path" "$_af_manifest" && _af_literal=1
+    if [ -z "$_af_new" ] && [ "$_af_present_all" -eq 1 ] && [ "$_af_literal" -eq 0 ]; then
+      rm -f "$_af_list"
+      printf 'ticket-run: add-file: 幂等（目录 %s 的 %s 件文件行已在备料单且已物化，零写入）: %s\n' \
+        "$add_path" "$_af_total" "$add_path"
+      exit 0
+    fi
+    if [ "$_af_literal" -eq 1 ]; then
+      if ! awk -v drop="$add_path" '$0 != drop' "$_af_manifest" >"${_af_manifest}.tmp"; then
+        die1 "备料单目录行清理失败: ${_af_manifest}"
+      fi
+      mv "${_af_manifest}.tmp" "$_af_manifest" || die1 "备料单目录行清理失败: ${_af_manifest}"
+    fi
+    if [ -n "$_af_new" ]; then
+      printf '%s' "$_af_new" >> "$_af_manifest" || die1 "备料单追加失败: ${_af_manifest}"
+      LC_ALL=C sort -u "$_af_manifest" -o "$_af_manifest" || die1 "备料单重排失败: ${_af_manifest}"
+    fi
+    while IFS= read -r _af_f; do
+      [ -n "$_af_f" ] || continue
+      grep -qxF -- "/${_af_f}" "$_af_gd/info/sparse-checkout" 2>/dev/null || \
+        printf '/%s\n' "$_af_f" >> "$_af_gd/info/sparse-checkout" || \
+        die1 "稀疏放行追加失败: ${_af_gd}/info/sparse-checkout"
+    done < "$_af_list"
+    # 物化只按被补路径逐件取件，绝不整树 reset——`read-tree -mu HEAD` 会把站内
+    # 未提交改动整体丢回 HEAD。已在场的件不重取，避免覆盖该件上的在制品。
+    while IFS= read -r _af_f; do
+      [ -n "$_af_f" ] || continue
+      [ -e "$_af_wt/$_af_f" ] || \
+        add_file_materialize "$_af_wt" "$_af_f" || die1 "补料物化失败: ${_af_f}（重跑 add-file 收敛）"
+      [ -e "$_af_wt/$_af_f" ] || die1 "补料后仍不在场: ${_af_f}"
+    done < "$_af_list"
+    rm -f "$_af_list"
+    intent_record add-file "dir-expand" "$add_path" "${_af_total} 件"
+    printf 'ticket-run: add-file: 已按目录展开并记账: %s（%s 件文件行；备料单 %s 件；记账＝intent 的 add-file dir-expand 行）\n' \
+      "$add_path" "$_af_total" "$(grep -c . "$_af_manifest")"
+    exit 0
+  fi
+  if [ -z "$_af_expand" ] && [ -d "$_af_wt/$add_path" ]; then
+    die1 "目录内无 HEAD 跟踪文件，无法展开补料: ${add_path}（新增件请先提交进跟踪面，或逐件补料登记）"
+  fi
   _af_listed=0
   if grep -qxF -- "$add_path" "$_af_manifest"; then _af_listed=1; fi
   # 幂等只在「已登记且在站内」时成立：已登记但件不在场＝漏料待恢复，仍须走物化。
@@ -832,10 +980,12 @@ conveyor_add_file() {
       printf '/%s\n' "$add_path" >> "$_af_gd/info/sparse-checkout" || \
         die1 "稀疏放行追加失败: ${_af_gd}/info/sparse-checkout"
     fi
-    git -C "$_af_wt" read-tree -mu HEAD || die1 "补料物化失败: ${add_path}（重跑 add-file 收敛）"
-    # 已物化过又被删的件：索引条目仍在，read-tree 无事可做，用 checkout 从 HEAD 还原。
-    [ -e "$_af_wt/$add_path" ] || \
-      git -C "$_af_wt" checkout -q HEAD -- "$add_path" || die1 "补料物化失败: ${add_path}（重跑 add-file 收敛）"
+    # 只按本条路径取件（整树 reset 会丢站内未提交改动）：缺失件从 HEAD 还原，
+    # 已在场的件原样保留（含其上的在制品）。
+    if [ ! -e "$_af_wt/$add_path" ]; then
+      add_file_materialize "$_af_wt" "$add_path" || \
+        die1 "补料物化失败: ${add_path}（重跑 add-file 收敛）"
+    fi
     [ -e "$_af_wt/$add_path" ] || die1 "补料后仍不在场: ${add_path}"
   elif [ ! -e "$_af_wt/$add_path" ]; then
     die1 "路径既不在 HEAD 跟踪面、也不在站内: ${add_path}（新增件请先在站内创建再补料登记）"
@@ -1121,6 +1271,153 @@ conveyor_repair() {
   esac
 }
 
+# ---- verify-full：完整副本全量检验台（票 350 AC1）----
+# 站在工作台只跑定位；合并前真实全量证据只由本命令产出：把站工作树（HEAD＋未提交改动）
+# 做成快照树，临时 clone 出完整副本、副本内跑 test-runner --suite all
+# --require-full 与 check-package.sh，记录绑快照树指纹（tree_sha；认树不认提交号，
+# 提交后树不变则记录继续有效），成功删副本、失败保留副本与日志。副本建在仓库根同级
+# 目录（不在主检出内），失败保留时不会把主检出弄脏阻断后续合并。
+conveyor_verify_full() {
+  _vf_head=$(git -C "$station_path" rev-parse HEAD 2>/dev/null) || die2 "verify-full 无法解析站 HEAD: ${station_path}"
+  _vf_common_rel=$(git -C "$station_path" rev-parse --git-common-dir 2>/dev/null) || \
+    die2 "verify-full 无法解析 git-common-dir: ${station_path}"
+  case $_vf_common_rel in
+    /*) _vf_common=$_vf_common_rel ;;
+    *) _vf_common=$(CDPATH='' cd -- "$station_path/$_vf_common_rel" && pwd -P) || die2 "verify-full 无法归一 git-common-dir: ${_vf_common_rel}" ;;
+  esac
+  _vf_state_dir="${_vf_common}/ticket-run"
+  _vf_log_dir="${_vf_state_dir}/logs"
+  mkdir -p "$_vf_log_dir" || die2 "verify-full 无法创建日志目录: ${_vf_log_dir}"
+  _vf_stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  _vf_log="${_vf_log_dir}/${nn}-${_vf_stamp}.log"
+  _vf_record="${_vf_state_dir}/${nn}.verify-full.json"
+  _vf_started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  : >"$_vf_log" || die2 "verify-full 日志不可写: ${_vf_log}"
+
+  _vf_dirty=$(git -C "$station_path" -c core.quotepath=false status --porcelain -uall | wc -l | tr -d ' ')
+  # 检验台认树不认提交号（票 350）：副本＝站工作树快照（HEAD＋未提交改动，含未跟踪且
+  # 未被忽略的件），树指纹＝快照树。指纹用「复制站内索引 → GIT_INDEX_FILE 上 git add -A
+  # → write-tree」取，索引副本带着 skip-worktree 位，故稀疏站里未物化的件不会被当成
+  # 删除写进快照（裸 read-tree HEAD 起手的临时索引没有该位，add -A 会丢掉这些件）。
+  if [ "$_vf_dirty" -gt 0 ]; then
+    _vf_snap_index="$_vf_state_dir/${nn}.verify-full.index.$$"
+    rm -f "$_vf_snap_index"
+    cp "$(git -C "$station_path" rev-parse --git-path index)" "$_vf_snap_index" || \
+      die2 "verify-full 快照索引复制失败: ${station_path}"
+    GIT_INDEX_FILE="$_vf_snap_index" git -C "$station_path" add -A >>"$_vf_log" 2>&1 || \
+      die2 "verify-full 快照暂存失败: ${station_path}"
+    _vf_tree=$(GIT_INDEX_FILE="$_vf_snap_index" git -C "$station_path" write-tree) || \
+      die2 "verify-full 快照树写入失败: ${station_path}"
+    rm -f "$_vf_snap_index"
+    _vf_snap=$(git -C "$station_path" -c user.name='verify-full' -c user.email='verify-full@localhost' \
+      commit-tree "$_vf_tree" -p "$_vf_head" -m "verify-full snapshot (ticket ${nn})") || \
+      die2 "verify-full 快照提交构造失败: ${_vf_tree}"
+  else
+    _vf_snap=$_vf_head
+    _vf_tree=$(git -C "$station_path" rev-parse "${_vf_head}^{tree}" 2>/dev/null) || \
+      die2 "verify-full 无法解析站树指纹: ${_vf_head}"
+  fi
+  _vf_tmp="$(dirname -- "$repo_root")/.$(basename -- "$repo_root")-verify-full-wt${nn}-$$"
+  [ ! -e "$_vf_tmp" ] || die2 "verify-full 副本路径已存在: ${_vf_tmp}"
+
+  printf 'ticket-run: verify-full: 站 %s HEAD %s 快照树 %s 脏件 %s\n' "$station_path" "$_vf_head" "$_vf_tree" "$_vf_dirty" | tee -a "$_vf_log"
+  # 副本用本地 clone（--shared 复用对象库）而非链接 worktree：install.sh 对链接
+  # worktree 自拒（安装属 main-only），在 worktree 里跑会引出套件层跳过，违反零跳过。
+  printf 'ticket-run: verify-full: 建完整副本 %s（detach %s；clone --shared）\n' "$_vf_tmp" "$_vf_snap" | tee -a "$_vf_log"
+  _vf_add_rc=0
+  git clone --shared --no-checkout "$repo_root" "$_vf_tmp" >>"$_vf_log" 2>&1 || _vf_add_rc=$?
+  if [ "$_vf_add_rc" -eq 0 ]; then
+    git -C "$_vf_tmp" checkout --detach "$_vf_snap" >>"$_vf_log" 2>&1 || _vf_add_rc=$?
+  fi
+  if [ "$_vf_add_rc" -ne 0 ]; then
+    printf 'ticket-run: FAIL: verify-full 副本创建失败（exit %s）——日志: %s\n' "$_vf_add_rc" "$_vf_log" >&2
+    tail -n 20 "$_vf_log" >&2
+    exit 1
+  fi
+  # 完整文件集断言（clone 不带稀疏配置；仍复核关键件在场，缺即 fail-closed 保留副本）
+  if [ ! -f "$_vf_tmp/facts/README.md" ] || [ ! -f "$_vf_tmp/dev/tests/test-runner.sh" ]; then
+    printf 'ticket-run: FAIL: verify-full 副本文件集不完整（缺 facts/README.md 或 dev/tests/test-runner.sh）——副本保留: %s；日志: %s\n' "$_vf_tmp" "$_vf_log" >&2
+    exit 1
+  fi
+
+  _vf_runner_rc=0
+  (
+    cd "$_vf_tmp" || exit 2
+    TEST_RUNNER_MAX_WALL="${TEST_RUNNER_MAX_WALL:-7200}" \
+      TEST_SUITE_TIMEOUT="${TEST_SUITE_TIMEOUT:-1800}" \
+      sh dev/tests/test-runner.sh --suite all --require-full
+  ) >>"$_vf_log" 2>&1 || _vf_runner_rc=$?
+  _vf_cp_rc=0
+  ( cd "$_vf_tmp" && sh dev/check-package.sh ) >>"$_vf_log" 2>&1 || _vf_cp_rc=$?
+
+  _vf_finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  _vf_total=$(sed -n 's/^test-runner: RESULT [a-z][a-z]* total=\([0-9][0-9]*\) skip=\([0-9][0-9]*\)$/\1/p' "$_vf_log" | tail -n 1)
+  _vf_skip=$(sed -n 's/^test-runner: RESULT [a-z][a-z]* total=\([0-9][0-9]*\) skip=\([0-9][0-9]*\)$/\2/p' "$_vf_log" | tail -n 1)
+  _vf_total=${_vf_total:-0}
+  _vf_skip=${_vf_skip:-0}
+  _vf_suites=$(LC_ALL=C grep '^FAIL  \[' "$_vf_log" 2>/dev/null \
+    | sed -n 's/^FAIL  \[\([^]]*\)\].*/\1/p' | LC_ALL=C sort -u | tr '\n' ' ')
+  _vf_cp_state='pass'
+  [ "$_vf_cp_rc" -eq 0 ] || _vf_cp_state='fail'
+  _vf_passed=false
+  if [ "$_vf_runner_rc" -eq 0 ] && [ "$_vf_cp_rc" -eq 0 ] && [ "$_vf_skip" -eq 0 ]; then
+    _vf_passed=true
+  fi
+  python3 - "$_vf_record" "$ticket_id" "$_vf_head" "$_vf_tree" "$_vf_dirty" \
+    "$_vf_started" "$_vf_finished" "$_vf_total" "$_vf_skip" \
+    "$_vf_cp_state" "$_vf_passed" "$_vf_log" "$_vf_suites" <<'PY' || die2 "verify-full 记录写入失败: ${_vf_record}"
+import json
+import sys
+
+(record, ticket_id, head_sha, tree_sha, dirty_count, started_at, finished_at,
+ total, skip, check_package, passed, log_path, suites) = sys.argv[1:14]
+doc = {
+    "schema_version": 1,
+    "ticket_id": ticket_id,
+    "head_sha": head_sha,
+    "tree_sha": tree_sha,
+    "dirty_count": int(dirty_count),
+    "started_at": started_at,
+    "finished_at": finished_at,
+    "total_assertions": int(total),
+    "skip_count": int(skip),
+    "suites_failed": [s for s in suites.split() if s],
+    "check_package": check_package,
+    "passed": passed == "true",
+    "log_path": log_path,
+}
+with open(record, "w", encoding="utf-8") as handle:
+    handle.write(json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+PY
+
+  printf 'ticket-run: verify-full: 记录 %s（passed=%s total=%s skip=%s check_package=%s）\n' \
+    "$_vf_record" "$_vf_passed" "$_vf_total" "$_vf_skip" "$_vf_cp_state"
+  printf 'ticket-run: verify-full: 日志 %s\n' "$_vf_log"
+
+  if [ "$_vf_passed" = 'true' ] && [ "$keep_copy" -eq 0 ]; then
+    rm -rf "$_vf_tmp" >>"$_vf_log" 2>&1 || true
+    if [ -e "$_vf_tmp" ]; then
+      printf 'ticket-run: FAIL: verify-full 通过但副本清理失败（副本保留: %s；日志: %s）\n' "$_vf_tmp" "$_vf_log" >&2
+      exit 1
+    fi
+    printf 'ticket-run: verify-full: PASS（副本已删除；记录绑树 %s）\n' "$_vf_tree"
+    exit 0
+  fi
+
+  if [ "$_vf_passed" = 'true' ]; then
+    printf 'ticket-run: verify-full: PASS（--keep：副本保留 %s；记录绑树 %s）\n' "$_vf_tmp" "$_vf_tree"
+    exit 0
+  fi
+  printf 'ticket-run: FAIL: verify-full 未通过（runner exit %s／check-package %s／跳过 %s 项）——副本保留: %s；日志: %s\n' \
+    "$_vf_runner_rc" "$_vf_cp_state" "$_vf_skip" "$_vf_tmp" "$_vf_log" >&2
+  if [ -n "$_vf_suites" ]; then
+    printf 'ticket-run: FAIL: verify-full 失败套件: %s\n' "$_vf_suites" >&2
+  fi
+  printf '%s\n' '--- 日志末 20 行 ---' >&2
+  tail -n 20 "$_vf_log" >&2
+  exit 1
+}
+
 # ---- verify-dispatch：重渲染比对，三类拒绝 ----
 
 conveyor_verify_dispatch() {
@@ -1152,6 +1449,7 @@ case $cmd in
   record) conveyor_record ;;
   add-file) conveyor_add_file ;;
   verify-dispatch) conveyor_verify_dispatch ;;
+  verify-full) conveyor_verify_full ;;
   repair) conveyor_repair ;;
 esac
 

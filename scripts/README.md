@@ -60,7 +60,7 @@
 | `verify-contract.sh` | 结构化验收谓词执行器 | 验收谓词执行器＋--coverage 覆盖/越界对账（fail-closed）。 |
 | `check-dispatch-contract.sh` | 派发合同校验器 | 派发合同五模式校验：模板/自查/前置/预算/派生；见 scripts-manual.md |
 | `contract-build.sh` | 派发合同渲染器 | 按票面 dispatch 渲染派发合同；--derive 两段式派生。 |
-| `ticket-run.sh` | 主 agent 编排入口（可恢复协调器） | 可恢复协调器：六子命令，含 next 与 verify-dispatch；见 scripts-manual.md |
+| `ticket-run.sh` | 主 agent 编排入口（可恢复协调器） | 可恢复协调器：含 next、verify-dispatch 与 verify-full（完整副本全量检验台）；见 scripts-manual.md |
 | `ticket-audit.sh` | 证据审计引擎 | 审查收据只读审计：P01–P11 逐谓词判定＋操作面裁决；见 scripts-manual.md |
 | `merge-ticket.sh` | 合并站脚本（合并与收尾原子化） | 站分支→main 合并与收尾原子化：持合并锁，ff-only。 |
 | `evidence-rebind.sh` | 审查证据重绑单点实现 | 审查证据复绑：--authorize 必填，锁内改写三 sha 并留痕；见 scripts-manual.md |
@@ -121,7 +121,7 @@
 
 `next` 的 `decision-required` 以退出码 `1` 表达（与「有下一步」的 `0` 区分），自动化消费可凭退出码分流；该退出码不写任何载体，与其余子命令的 fail-closed 口径一致。
 
-站完整性是 `start` 的收敛前提：站路径存在不等于建站完成。`start` 在跳过建站前核验 worktree 栅栏，按站内有无 `info/material-manifest` 分两口径：新口径站（按票备料建站）以清单双向对账为准——清单件不在场、站内出现清单外物化件均指名差异并 `decision-required`；存量站（无清单）沿用旧口径——`core.sparseCheckout` 未设、`git status --porcelain` 有删除记录（`D `／` D`／`DD`）、`git ls-files` 为空（`--no-checkout` 后 read-tree 前崩溃的空索引）、main-only 路径仍在场、站内 `info/sparse-checkout` 缺任一条 `!<路径>` 排除规则、解析器缺失/漂移或 main-only 节未声明，均 `decision-required`（本仓 `delivery.rules` main-only 零条目，边界由 `install.sh`／`export-payload.sh` 按脚本自身位置自拒）。核验不通过一律零写入（不写 intent、不碰索引/README/账本/投影），漏料经 `ticket-run.sh <NN> add-file <path>` 补入（追加清单＋intent 记账，禁止手工拖件），或删除站后按 `worktree-add.sh` 重建再重跑。新建站主路径在 `worktree-add.sh` 返回 0 后执行同一核验，不因原子层返回成功就假设栅栏已生效。
+站完整性是 `start` 的收敛前提：站路径存在不等于建站完成。`start` 在跳过建站前核验 worktree 栅栏，按站内有无 `info/material-manifest` 分两口径：新口径站（按票备料建站）以清单双向对账为准——清单件不在场、站内出现清单外物化件均指名差异并 `decision-required`；存量站（无清单）沿用旧口径——`core.sparseCheckout` 未设、`git status --porcelain` 有删除记录（`D `／` D`／`DD`）、`git ls-files` 为空（`--no-checkout` 后 read-tree 前崩溃的空索引）、main-only 路径仍在场、站内 `info/sparse-checkout` 缺任一条 `!<路径>` 排除规则、解析器缺失/漂移或 main-only 节未声明，均 `decision-required`（本仓 `delivery.rules` main-only 零条目，边界由 `install.sh`／`export-payload.sh` 按脚本自身位置自拒）。核验不通过一律零写入（不写 intent、不碰索引/README/账本/投影），漏料经 `ticket-run.sh <NN> add-file <path>` 补入（追加清单＋intent 记账；实参是目录时按 HEAD 跟踪面递归展开为逐件文件行、清单不写目录字面量，intent 记 `dir-expand` 与件数；禁止手工拖件），或删除站后按 `worktree-add.sh` 重建再重跑。新建站主路径在 `worktree-add.sh` 返回 0 后执行同一核验，不因原子层返回成功就假设栅栏已生效。
 
 legacy 三阶段 `ticket-run.sh <NN> <implementation|review|commit> [repo-root]` 行为保持不变，以任务票 `dispatch` 节为唯一合同来源。implementation/review 的 stdout 恰为 `ticket-run: 站路径: <abs>` 与 `ticket-run: 合同文件: <abs>` 两行；合同文件保留在 `$TMPDIR` 供主 agent 派发，脚本不启动子 agent。implementation 缺站时经 `worktree-add.sh` 创建，review 要求站已存在。
 

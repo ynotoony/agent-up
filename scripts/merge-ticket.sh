@@ -4,7 +4,9 @@
 #        --authorize-rebind <授权依据>（main 已前进需 rebase 后重绑审查证据时的显式授权；
 #        未给即 fail-closed，不 rebase 不合并、不静默改写证据）；主仓须干净，各票票务写入
 #        由调用方按票独立落账；合并前另取票分支绑定 worktree 作审查证据审计目标
-#        （ticket-audit.sh <NN> --repo <worktree> --operation merge）。
+#        （ticket-audit.sh <NN> --repo <worktree> --operation merge），并核对完整副本
+#        全量检验记录 <git-common-dir>/ticket-run/<NN>.verify-full.json（票 350：缺失／
+#        passed≠true／tree_sha 与票分支 tip 树不符／ticket_id 不符一律拒绝合并）。
 # Output: 单票合并收口逐步输出——证据门三值结论、实际合并模式（fast-forward
 #         或 no-ff）、合并提交哈希（审计要点四）、强制清场（worktree remove --force＋branch -d；
 #         站内残渣视为可弃，失败即报错非静默）
@@ -297,6 +299,49 @@ case ${audit_rc} in
   0) printf 'merge-ticket: 证据门: ticket-audit --operation merge 允许（conformant）\n' ;;
   2) die2 "证据审计引擎用法/环境错误（exit 2），拒绝合并；未产生任何写入" ;;
   *) die1 "decision-required: 票 ${ticket_id} 的审查证据未判 conformant（ticket-audit --operation merge exit ${audit_rc}）——证据缺失/未提交/diff 失配/身份或策略不可核验一律拒绝合并；worktree 与分支保留" ;;
+esac
+
+# ---- 全量检验门（票 350 AC4）：只认完整副本 verify-full 记录，认树不认提交号 ----
+# 记录路径＝<git-common-dir>/ticket-run/<NN>.verify-full.json；四类拒绝：缺失、
+# passed != true、tree_sha 与票分支 tip 树指纹不符（指名两侧）、ticket_id 不符。
+# 本门在既有证据门之后、rebase/合并之前；记录绑树故合并后不必重跑。
+_vf_common_rel=$(git -C "${repo_root}" rev-parse --git-common-dir 2>/dev/null) || \
+  die2 "全量检验门无法解析 git-common-dir: ${repo_root}"
+case $_vf_common_rel in
+  /*) _vf_common=$_vf_common_rel ;;
+  *) _vf_common=$(CDPATH='' cd -- "${repo_root}/${_vf_common_rel}" && pwd -P) || die2 "全量检验门无法归一 git-common-dir: ${_vf_common_rel}" ;;
+esac
+_vf_record="${_vf_common}/ticket-run/${nn}.verify-full.json"
+[ -f "${_vf_record}" ] || \
+  die1 "decision-required: 缺完整副本全量检验记录 ${_vf_record}——拒绝合并（worktree 与分支保留）。请先在票站内跑：sh rules/implementation/scripts/ticket-run.sh ${nn} verify-full"
+_branch_tree=$(git -C "${repo_root}" rev-parse "${tip}^{tree}" 2>/dev/null) || \
+  die1 "全量检验门无法解析票分支树指纹: ${branch}"
+_vf_verdict=$(python3 - "${_vf_record}" "${_branch_tree}" "${ticket_id}" <<'PY'
+import json
+import sys
+
+record, branch_tree, ticket_id = sys.argv[1:4]
+try:
+    with open(record, encoding="utf-8") as handle:
+        doc = json.load(handle)
+except (OSError, ValueError) as exc:
+    print(f"FAIL: 全量检验记录不可解析（{record}）: {exc}")
+    raise SystemExit(0)
+if not isinstance(doc, dict):
+    print(f"FAIL: 全量检验记录顶层不是 object（{record}）")
+elif doc.get("ticket_id") != ticket_id:
+    print(f"FAIL: decision-required: 全量检验记录票号不符（记录 {doc.get('ticket_id')!r} ≠ {ticket_id}）——拒绝合并；请重跑 verify-full")
+elif doc.get("passed") is not True:
+    print(f"FAIL: decision-required: 全量检验记录 passed != true（{record}）——拒绝合并；请修正后重跑 verify-full")
+elif doc.get("tree_sha") != branch_tree:
+    print(f"FAIL: decision-required: 全量检验记录树指纹不符（记录 {doc.get('tree_sha')} ≠ 票分支 tip {branch_tree}）——树已变化，拒绝合并；请重跑 verify-full")
+else:
+    print("OK")
+PY
+) || die1 "全量检验门判定失败（python3 执行异常）——拒绝合并"
+case ${_vf_verdict} in
+  OK) printf 'merge-ticket: 检验门: verify-full 记录允许（树 %s，零跳过全量通过）\n' "${_branch_tree}" ;;
+  *) die1 "${_vf_verdict}" ;;
 esac
 
 # ---- 合并前 rebase 到最新 main（票 285：保证快进；票 288：证据重绑须显式授权）----
