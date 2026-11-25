@@ -404,6 +404,15 @@ else
   tip=$(git -C "${repo_root}" rev-parse "refs/heads/${branch}")
   printf 'merge-ticket: 证据重绑: base %s → head %s（diff %s；以 %s 身份提交于合并前）\n' \
     "${_rebase_base}" "${_new_head}" "${_new_diff}" "${_ev_reviewer}"
+  # 票 350 复审 P2：rebase 会重写票分支树——检验门记录绑的是 rebase 前树，故 rebase
+  # （含证据重绑提交）后必须重取 tip 树指纹复核；不符即拒合并并指名重跑 verify-full，
+  # 保留现场（branch 已 rebase、证据已重绑，worktree 与分支保留），不合并。
+  _post_tree=$(git -C "${repo_root}" rev-parse "${tip}^{tree}" 2>/dev/null) || \
+    die1 "rebase 后无法解析票分支树指纹（未合并；worktree 与分支保留，分支已 rebase）: ${branch}"
+  if [ "${_post_tree}" != "${_branch_tree}" ]; then
+    die1 "decision-required: 树已变化（检验记录树 ${_branch_tree} ≠ rebase 后票分支树 ${_post_tree}）——rebase 已吸收最新 main 且审查证据已重绑，但全量检验记录绑的是 rebase 前树，拒绝合并；worktree 与分支保留。请重跑 sh rules/implementation/scripts/ticket-run.sh ${nn} verify-full 后再合并"
+  fi
+  printf 'merge-ticket: 检验门: rebase 后树指纹复核一致（%s）\n' "${_post_tree}"
   printf 'merge-ticket: rebase 完成: %s（票分支已对齐最新 main，审查证据已重绑）\n' "${tip}"
 fi
 # ---- 合并：ff → 降级 --no-ff → 冲突 abort 停等 ----

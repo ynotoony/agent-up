@@ -13,13 +13,13 @@
 
 ## 6. 代理协作（两层模型与三阶段流程）
 
-主对话只进路由、阶段报告与结论；细节与全量 diff 留在执行体。
+主对话只进路由文件、阶段报告与结论；实现细节与全量 diff 留在执行体。
 
-- 路由层（主 agent）：分类、拆票、派发与验收；编码层（三阶段执行体）：Implementation 按合同实现并自验；Review 对照合同与 diff 独立复核；Commit 只按白名单收口。
+- 路由层（主 agent）：工作分类、复杂度分级与拆票、委派派发与阶段验收；编码层（三阶段执行体）：Implementation 按合同实现并自验；Review 对照合同与 diff 独立复核；Commit 只按白名单收口。
 
-三阶段执行体文件：`rules/implementation/roles/implementation.md`、`review.md`、`commit.md`；“路由层 Triage 合同与三件阶段合同同目录并列，Triage 属路由层、不计入编码层三阶段”。更新本节同步四者，冲突取严；无独立 subagent 时按 C3 降级并记录。
+三阶段执行体文件：`rules/implementation/roles/implementation.md`、`review.md`、`commit.md`；“路由层 Triage 合同与三件阶段合同同目录并列，Triage 属路由层、不计入编码层三阶段”。更新本节须同步四者；冲突以更严格者为准。宿主无独立 subagent 时按 C3 降级并记录。
 
-生产性工作串行：Implementation（含内部检查点）→完整交付→Review→（pass 后）Commit。Review 失败重派修复后独立重审；共享文件与关键路径只有一个 owner（C8）。
+生产性工作串行：Implementation（含内部检查点）→完整交付→Review→（pass 后）Commit。Review 失败重派修复，交付完整后再派独立 Review；共享文件与关键路径只有一个 owner（C8）。
 
 ### 委派合同固定字段
 
@@ -44,21 +44,19 @@ Estimated Time:
 Actual Time:
 ```
 
-`Goal` 写可观察结果；`Scope` 用树列允许路径（仓库根打头，`├──`/`└──` 相对路径，目录 `/` 结尾）；`Context / Evidence` 列必读文件；`Output Contract` 定报告格式。`Budget / Checkpoints` 缺省每段 80 次调用，超预算先落 Checkpoint（C7）。`Estimated Time` 取 `≤0.5h/0.5-2h/半天/多天`，C0 记 `N/A`；`Actual Time` 填净工时。
+`Goal` 用可观察结果；`Scope` 以树结构列允许修改的路径（首行仓库根，其下 `├──`/`└──` 列相对路径，目录以 `/` 结尾）；`Context / Evidence` 列必读文件；`Output Contract` 定报告格式。`Budget / Checkpoints` 未写明默认每段 80 次调用，超预算先落盘 Checkpoint（C7）。`Estimated Time` 四档 `≤0.5h/0.5-2h/半天/多天`，C0 票记 `N/A`；`Actual Time` 收口填净工作时长。
 
-派发配套：两段式票只写意图与边界，合同由 `contract-build.sh --derive` 派生；收口按 `git diff` 对账 `evidence.covers`。澄清补进合同；牵连面入 `Out of Scope`。
+派发配套：两段式票只写意图与边界，合同由 `contract-build.sh --derive` 派生；收口按 `git diff` 对账 `evidence.covers`。澄清补进合同原文；派发前核对改动牵连面写入 `Out of Scope`。
 
 ### 检查点纪律
 
-检查点须可验证，不写「xx 开发中」；到达即跑相关测试并报真实结果；未完整交付不得派发 Review 或 Commit（C7）。
+检查点须可验证，不写「xx 开发中」；到达即运行相关测试并报告真实结果再继续；未完整交付不得派发 Review 或 Commit（C7）。
 
 ## 11. 验证与记录
 
-验证按风险递增：模块行为→外部契约→构建→端到端→界面→权限→核对→运行验证。记录命令、环境、结果与日期；未运行写 `N/A + reason`；涉运行交付至少一条体系外真值断言（真触发/远端到位/历史在/身份比对，冒烟级）（C2）。
+验证按风险递增：模块行为→外部契约→构建→端到端→界面→权限→数据核对→运行验证。记录命令、环境、结果、日期；未运行写 `N/A + reason`；涉运行交付至少含一条体系外真值断言（真触发/远端到位/历史在/身份比对按面选型，冒烟级最低线）（C2）。
 
-验证沉淀为共享脚本，放 `rules/implementation/scripts/` 并在 README 登记；先找已有，无则新增并登记；一次性脚本在 Checkpoint 标「待沉淀」。验证清单默认全量；改动 ∈ `rules/project.md` 安全集可换短清单（fail-closed），合并回 main 全量兜底一次。
-
-工作台/检验台分离：站内只跑定位；**合并前全量证据只能由 `rules/implementation/scripts/ticket-run.sh <NN> verify-full` 在完整副本产出**（`--suite all --require-full`，跳过即红，记录绑 `tree_sha`）；合并入口缺记录、未通过或树不符即拒。收尾先吸收主干→收口翻转→快进合并，树变重验。
+可重复验证沉淀为共享脚本，放 `rules/implementation/scripts/`，在目录 README 登记用途与用法；写前先找已有，没有才新增并当场登记；一次性脚本在 Checkpoint 标注「待沉淀」。验证清单默认全量；全部改动 ∈ `rules/project.md` 安全集时可换短清单（fail-closed），合并回 main 时全量兜底一次（verify-full 绑树）。
 
 ## 12. 冲突、中断与恢复
 
@@ -70,25 +68,25 @@ Actual Time:
 
 ## 12.1 写入边界
 
-票状态、合同与阶段 checkpoint 的 authority／writer 按 `project.md` §12.5；冲突停写（C5）。
+票状态、任务合同与阶段 checkpoint 的 authority／writer 按 `rules/project.md` §12.5；冲突停写（C5）。
 
 C1+ 实现/审查/提交写入面按 `rules/project.md` §3 三层表（C1）。
 
 ## 12.2 记录写入
 
-账本行合同以 `rules/implementation/scripts/ledger-append.sh` 行族校验为生效面（未启用票务脚本时以本节键序为准）；变更账本五键序 `date,kind,scope,decision,evidence_ref`；微账本七键序 `date,lane,whitelist,gates,verify,commit,actual`。键值域见包；写入方按 C9、C8。
+账本行型合同以 `rules/implementation/scripts/ledger-append.sh` 行族校验为生效面（未启用票务脚本时以本节键序为准）；变更账本五键序 `date,kind,scope,decision,evidence_ref`；微账本七键序 `date,lane,whitelist,gates,verify,commit,actual`。schema 与键值域见 Agent Up 公开包；追加与写入方按 C9、C8。
 
 ## 9. 依赖按 worktree 隔离
 
-每个 worktree 用真实依赖目录（不软链、不共享）；准备入口发现符号链接即拒绝并指名绝对路径，移除后独立安装。
+每个 worktree 用真实依赖目录（不软链、不共享），依赖装进 `node_modules`；准备入口发现符号链接即拒绝并指名绝对路径，移除后独立安装。
 
-准备依赖运行 `rules/implementation/scripts/worktree-deps.sh <worktree-root>`：安装前断言目标根与各 workspace 的 `package.json` 在位，缺即停并指名（fail-closed 零安装）；目标根无 `package.json` 视为非 npm 仓库，skip 退出 0；装后断言 `node_modules` 为真实目录。克隆加速默认关闭，需压缩安装成本时以 `--clone-accel --clone-from <dir>` 开启（无 clonefile 复制）。
+准备依赖运行 `rules/implementation/scripts/worktree-deps.sh <worktree-root>`：安装前逐项断言目标根与各 workspace 的 `package.json` 在位，缺失即停指名路径（fail-closed 零安装）；目标根无 `package.json` 视为非 npm 仓库，skip 以 0 退出；断言全过后才安装，装后断言 `node_modules` 为真实目录。克隆加速默认关闭，仅安装成本确需压缩时以 `--clone-accel --clone-from <dir>` 开启（不支持 clonefile 即回退复制）。
 
-创建与准备两步：创建命令只建 worktree 并提示准备入口，不自动安装；落位按安装政策，未落位按提示站内准备。
+创建与准备两步：创建命令只建 worktree 并提示准备入口，不自动安装；落位按安装政策，未落位按完成行提示站内准备。
 
 ## 13. Git 提交
 
 - 一票一恢复点；提交格式 `<type>(<scope>): <结果>`，type ∈ `feat` `fix` `docs` `test` `refactor` `build` `chore`。
 - 不把多个任务塞进一个提交；不为「干净历史」重写或丢弃未确认归属的改动（C4、C6）。
-- 执行体零 Git 写；提交由 Commit 执行体按白名单创建；未经用户要求不 push、不部署、不发布。
+- 执行体零 Git 写；提交由 Commit 执行体按白名单创建。未经用户明确要求不 push、不部署、不发布。
 - 任何 Git 提交（含产品与记录面）禁用 `--no-verify`、`git commit -n`、改 `core.hooksPath` 等跳钩子手段；顺序冲突即停修链，不跳门禁；豁免须先开票登记理由与补偿验证。
