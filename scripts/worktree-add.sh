@@ -15,7 +15,10 @@
 #         delivery.rules 缺失或 main-only 锚点缺失＝拒跑 exit 2（未声明排除形态＝栅栏
 #         未知，fail-closed：worktree-add 只在有栅栏配置的仓提供）；解析破坏 exit 2。
 #         --manifest 模式：备料单＝票面 scope 条目＋这些文件的直接依赖＋验证命令的测试
-#         与夹具（推导函数 wm_derive，单一来源见其注释），站内 sparse 改为正向 allow-list
+#         与夹具＋运行依赖闭包（facts/、rules 三件、roles、references、dir-readme.rules、
+#         discipline.md、AGENTS.md／README.md／CLAUDE.md／delivery.rules、.githooks/、.zcode/——站内独立
+#         跑全量套件与收口的必需件，票 356；推导函数 wm_derive，单一来源见其注释），
+#         站内 sparse 改为正向 allow-list
 #         （逐件 '/<路径>'），read-tree 后双向对账——清单有站无、站有清单无各指名差异项
 #         并 exit 1；对账通过才把清单落 <worktree-git-dir>/info/material-manifest。
 #         --print-manifest 模式只打印清单（每行一件，已排序去重）零写入；
@@ -56,8 +59,9 @@ usage() {
       sh worktree-add.sh --print-manifest <票本体>
 参数:
   --force          透传 git worktree add --force（目标已存在等场景）；不改变本脚本其余门禁。
-  --manifest <票本体>     按票备料：站内稀疏面＝备料单（正向 allow-list），read-tree 后
-                   双向对账（清单有站无／站有清单无各指名并 exit 1），通过才落清单。
+  --manifest <票本体>     按票备料：站内稀疏面＝备料单（票面范围＋直接依赖＋验证夹具＋运行
+                   依赖闭包；正向 allow-list），read-tree 后双向对账（清单有站无／站有清单无
+                   各指名并 exit 1），通过才落清单。
   --print-manifest <票本体>  只打印备料单（每行一件，排序去重），零写入、零建站。
   --verify-manifest <票本体> <站路径>  对既有站重跑双向对账（与建站同一实现），零写入；
                    差异逐项指名并 exit 1。
@@ -78,7 +82,7 @@ usage() {
   4. git worktree add（--no-checkout）创建；对新区设 sparse-checkout 非锥形模式：
      '/*' 放行全部，再按 dp_mainonly 清单逐条 '!<路径>' 排除，reapply 生效；输出排除
      清单与完成行。带 --manifest 时不走 '/*' 全放行：只逐件放行备料单路径（票面范围＋
-     直接依赖＋验证测试与夹具），随后双向对账并把清单落
+     直接依赖＋验证测试与夹具＋运行依赖闭包），随后双向对账并把清单落
      <worktree-git-dir>/info/material-manifest，供 ticket-run 的站完整性核验与补料记账
      共用。开启后清单外文件物理不在场，漏料须经 ticket-run add-file 补入（禁止手工拖件）。
   5. 完成行后提示依赖准备入口（同目录 worktree-deps.sh <站路径>）：本命令只创建
@@ -285,6 +289,31 @@ wm_derive() {
   if [ "$_wm_dev" -eq 1 ]; then
     git -C "$repo_root" ls-files -- dev >> "$wm_tmp"
   fi
+
+  # 运行依赖闭包（票 356）：让站内能独立跑全量套件、独立完成记录提交与收口。
+  # 每条都是「跑 test-runner.sh --suite all / check-package.sh / record-commit.sh /
+  # ticket-ops close 预检」的必需件；闭包外的件仍只按票面 scope 与 verification 推，
+  # 多料判定不放宽。逐条取 HEAD 跟踪面（ls-files），未跟踪或不在场的件自然零行。
+  # 逐条必需理由：
+  #   AGENTS.md／CLAUDE.md／README.md＝路由入口与仓级说明（checks 的治理面扫描输入）；
+  #   delivery.rules＝dp_load_rules 的配置源（worktree-add／ticket-ops 等消费）；
+  #   facts/＝记录面：票卡夹具、账本、产物索引、审计策略（record-commit 与各套件的票面输入）；
+  #   rules/core.md／assessment.md／project.md／README.md＝核心规则与流程三件（权威引用面）；
+  #   rules/implementation/roles/＝岗位合同与 role-permissions.json（authority-matrix／
+  #     role-permissions 套件与 ticket-ops close 预检）；
+  #   rules/implementation/references/＝派发模板、schema、提示词（合同渲染与 record 校验）；
+  #   rules/implementation/dir-readme.rules／.githooks/／.zcode/＝目录登记、钩子与编排件；
+  #   rules/implementation/discipline.md＝upgrade-check 的现代布局信号（check-package 检查 38
+  #     缺此件即 exit 2「治理布局不明确」，站内 check-package 直接红）。
+  for _wm_req in \
+    AGENTS.md README.md CLAUDE.md delivery.rules \
+    facts rules/core.md rules/assessment.md rules/project.md rules/README.md \
+    rules/implementation/roles rules/implementation/references \
+    rules/implementation/dir-readme.rules rules/implementation/discipline.md \
+    .githooks .zcode
+  do
+    git -C "$repo_root" ls-files -- "$_wm_req" >> "$wm_tmp" 2>/dev/null || :
+  done
 
   [ -s "$wm_tmp" ] || die2 "备料单为空（票本体 scope 无可解析件）: ${_wm_t}"
   LC_ALL=C sort -u "$wm_tmp" > "$_wm_out" || die2 '备料单排序失败'

@@ -18,6 +18,10 @@
 
 四消费者的解析一律经共享解析库 `scripts/dp-load-rules.sh`（同目录 source 后调用 `dp_load_rules <repo-root> <错误前缀>`），不内嵌各自的解析副本。
 
+## 与按票备料的关系
+
+`worktree-add.sh --manifest` 的备料单＝票面范围＋直接依赖＋验证夹具＋**运行依赖闭包**（`facts/`、`rules/core.md`／`assessment.md`／`project.md`／`README.md`、`rules/implementation/roles/`、`rules/implementation/references/`、`rules/implementation/dir-readme.rules`／`discipline.md`、`AGENTS.md`／`README.md`／`CLAUDE.md`、`delivery.rules`、`.githooks/`、`.zcode/`）。闭包件都是站内独立跑 `test-runner.sh --suite all`、`check-package.sh`、`record-commit.sh` 与 `ticket-ops close` 预检的必需件；闭包外的件仍只按票面 scope 与 verification 推，多料判定不放宽。闭包只取 HEAD 跟踪面，仓内不存在的条目自然零行。
+
 ## 文法
 
 行形态：指令行须顶格；每行恰一条指令，指令名与值以单个空格分隔，值须为恰一非空字段（禁空白、制表符与多余空格）；`#` 开头为注释行（跳过）；空行跳过；`# ==== X：Y ====` 形态为本版不识别的锚点行，命中即报「解析破坏」（落地拷贝版本落后的升级信号）。

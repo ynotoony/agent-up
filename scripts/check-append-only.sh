@@ -9,6 +9,9 @@
 #        违规；迁移窗口（HEAD 尚无后继路径）以后继工作树内容与 HEAD 旧路径逐字节
 #        一致为承继通过。文件不存在跳过（懒创建语义）；无 Git 基线（无 HEAD）输出
 #        WARN 退出 0（票 49 先例：不硬猜基线）。
+#        稀疏站（票 356 AC6）：「HEAD 存在但工作树缺失」判定前置 skip-worktree 检查——
+#        路径带该位＝稀疏 checkout 未放行、并非删除，打印「稀疏未物化，按未改动处理」
+#        放行；不带该位时行为逐字不变（真删除仍必红）。
 # Output: 逐文件 OK/SKIP/FAIL 行与结尾汇总：exit 0 全部通过（含跳过与 WARN）；exit 1
 #         存在违规；exit 2 用法或环境错误（口径同 ticket-ops.sh：0 完成 / 1 fail-closed /
 #         2 用法环境）。
@@ -48,6 +51,22 @@ record_append_only_path "${FACTS_PROJECT_MICRO}" || \
 fail1() {
   printf 'check-append-only: FAIL: %s\n' "$1"
   violations=$((violations + 1))
+}
+
+# 稀疏未物化判定（票 356 AC6）：稀疏 checkout 的站里，未放行的已跟踪件物理不在场，
+# 但仍带 skip-worktree 位——那是「本次未改动」，不是删除。判定只看 Git 索引位，
+# 不看原因：带 S 位的路径由调用方按未改动处理；不带该位时行为逐字不变（真实删除仍必红）。
+is_sparse_unmaterialized() {
+  # $1=仓库根相对路径
+  git -C "${repo_root}" ls-files -v -- "$1" 2>/dev/null | {
+    _sw_seen=0
+    while IFS= read -r _sw_line; do
+      case ${_sw_line%% *} in
+        S) _sw_seen=1; break ;;
+      esac
+    done
+    [ "${_sw_seen}" -eq 1 ]
+  }
 }
 
 usage() {
@@ -99,6 +118,10 @@ check_append_file() {
   fi
   if [ ! -f "${repo_root}/${_f}" ]; then
     if [ "${_old_here}" -eq 1 ]; then
+      if is_sparse_unmaterialized "${_f}"; then
+        printf 'check-append-only: OK: %s（稀疏未物化，按未改动处理）\n' "${_f}"
+        return 0
+      fi
       fail1 "${_f} 在 HEAD 存在但工作树缺失（只追加账本不得删除历史）"
     else
       printf 'check-append-only: SKIP: %s（不存在，懒创建语义）\n' "${_f}"
@@ -162,6 +185,8 @@ check_frozen_file() {
       fi
       if [ "${_mig_ok}" -eq 1 ]; then
         printf 'check-append-only: OK: %s（已迁移至 %s，内容承继核对通过，票 87）\n' "${_f}" "${_suc}"
+      elif is_sparse_unmaterialized "${_f}"; then
+        printf 'check-append-only: OK: %s（稀疏未物化，按未改动处理）\n' "${_f}"
       else
         fail1 "${_f} 冻结历史档案在 HEAD 存在但工作树缺失（冻结档案零写入，不得删除）"
       fi
@@ -208,6 +233,10 @@ check_frozen_file() {
   if [ "${_suc_head}" -eq 1 ]; then
     git -C "${repo_root}" show "HEAD:${_suc}" > "${tmp_new}"
     if [ "${_suc_wt}" -eq 0 ]; then
+      if is_sparse_unmaterialized "${_suc}"; then
+        printf 'check-append-only: OK: %s（稀疏未物化，按未改动处理）\n' "${_suc}"
+        return 0
+      fi
       fail1 "${_suc} 冻结历史档案在 HEAD 存在但工作树缺失（冻结档案零写入，不得删除）"
       return 0
     fi
