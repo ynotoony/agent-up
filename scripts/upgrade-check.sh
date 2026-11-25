@@ -77,8 +77,9 @@ tmp_anchors=$(mktemp "${TMPDIR:-/tmp}/upchk-anchors.XXXXXX")
 tmp_readmes=$(mktemp "${TMPDIR:-/tmp}/upchk-readmes.XXXXXX")
 tmp_retired=$(mktemp "${TMPDIR:-/tmp}/upchk-retired.XXXXXX")
 tmp_dist=$(mktemp "${TMPDIR:-/tmp}/upchk-dist.XXXXXX")
+tmp_lock=$(mktemp "${TMPDIR:-/tmp}/upchk-lock.XXXXXX")
 # shellcheck disable=SC2329  # shellcheck 0.11.0 伪影：cleanup 经 trap 引用真实生效（运行期逐字节等价），末行无条件 exit 0 与 trap 组合触发误报——最小复现：trap f EXIT 后接无条件 exit 0
-cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist"; }
+cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist" "$tmp_lock"; }
 trap cleanup 0 HUP INT TERM
 
 # Keep policy data as data and fail closed on malformed rows relevant to this checker.
@@ -190,8 +191,60 @@ fi
 uc_sync=0
 uc_behind=0
 uc_drift=0
+uc_lag=0
 uc_conflict=0
 uc_manual=0
+
+# ---- 装机指纹锁读面（票 347：唯一路径＝<repo-root>/rules/implementation/scripts/.install-state，
+#      唯一写入者＝install.sh；读面 fail-soft——坏行逐行丢弃、对应件退现口径；锁整体不可解析
+#      ＝按缺锁处理并提示「锁不可读」；锁的一切问题不改退出码语义，绝不 exit 2）----
+# 解析口径与 install.sh install_parse_lock 同源：TAB 四字段（算法 sha256、仓根相对路径、
+# 64 位小写十六进制摘要、YYYY-MM-DD 日期），# 注释行与空行跳过；legal＝全合法行，
+# badline＝有合法行有坏行（坏行丢弃合法行仍可用），broken＝有内容但零合法行（整体不可解析）。
+uc_lock_usable=0
+uc_lock_n=0
+uc_sha_missing=0
+uc_lock_hint=''
+uc_lock_path="$repo_root/rules/implementation/scripts/.install-state"
+if [ -f "$uc_lock_path" ]; then
+  # shellcheck disable=SC2016  # awk 程序刻意单引号形态：程序内 $2 等禁 shell 展开（形态必需非缺陷）
+  uc_lock_state=$(LC_ALL=C awk -F'\t' -v rec_out="$tmp_lock" '
+    /^#/ || $0 == "" { next }
+    {
+      if (NF != 4 || $1 != "sha256") { bad++; next }
+      if ($2 == "" || $2 ~ /^\// || $2 ~ /\/\// || $2 ~ /\/$/ || $2 ~ /(^|\/)\.\.(\/|$)/) { bad++; next }
+      if (length($3) != 64 || $3 ~ /[^0-9a-f]/) { bad++; next }
+      if ($4 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) { bad++; next }
+      ok++
+      print >> rec_out
+    }
+    END {
+      if (ok == 0) print "broken"
+      else if (bad > 0) print "badline"
+      else print "legal"
+    }
+  ' "$uc_lock_path")
+  case $uc_lock_state in
+    legal|badline) uc_lock_usable=1 ;;
+    *) uc_lock_hint='锁不可读（按现口径对账；重装可重建）' ;;
+  esac
+else
+  uc_lock_hint='锁缺失（按现口径对账；重装可启用滞后三态，见 references/upgrade.md）'
+fi
+
+# uc_lag_is_lag <仓根相对键> <仓内件绝对路径>：cmp 失配件的滞后判定——锁可用且该件有锁
+# 记录且 sha256(在盘内容)==锁记录指纹＝滞后（return 0，不计入退出码）；否则漂移（return 1，
+# 现口径原样）。作用面仅 modern 落位脚本件与数据件（锁唯一写入者 install.sh 固定 modern
+# 落位；legacy 落位（scripts/）件无锁记录恒现口径，调用面即不查）。指纹计算失败（SHA-256
+# 工具链缺失等）＝该记录退现口径＋置退化旗标（汇总后一行提示，不改退出码语义）。
+uc_lag_is_lag() {
+  [ "$uc_lock_usable" -eq 1 ] || return 1
+  _ulg_fp=$(LC_ALL=C awk -F'\t' -v k="$1" '$2 == k { print $3; exit }' "$tmp_lock")
+  [ -n "$_ulg_fp" ] || return 1
+  _ulg_now=$(sha256_of "$2") || { uc_sha_missing=1; return 1; }
+  [ "$_ulg_now" = "$_ulg_fp" ]
+}
+
 printf '%s: 布局: %s（模式由用户意图确认；布局由完整信号组合识别）\n' "$prog" "$layout"
 
 # Fast evidence has two independent sources: the delivery.rules file itself (the
@@ -254,6 +307,9 @@ while IFS="$tab" read -r _f _gates; do
     if cmp -s "$_pkg" "$_new"; then
       printf '%s:   同步  rules/implementation/scripts/%s（与包基线 cmp 一致）\n' "$prog" "$_f"
       uc_sync=$((uc_sync + 1))
+    elif uc_lag_is_lag "rules/implementation/scripts/$_f" "$_new"; then
+      printf '%s:   滞后  rules/implementation/scripts/%s（与装机指纹一致，包基线已更新；可机械跟新——见 references/upgrade.md）\n' "$prog" "$_f"
+      uc_lag=$((uc_lag + 1))
     else
       printf '%s:   漂移  rules/implementation/scripts/%s（与包基线不同）\n' "$prog" "$_f"
       uc_drift=$((uc_drift + 1))
@@ -288,6 +344,9 @@ if [ -s "$tmp_data" ]; then
     elif cmp -s "$_dpkg" "$repo_root/$_ddst"; then
       printf '%s:   同步  %s（与包基线 cmp 一致）\n' "$prog" "$_ddst"
       uc_sync=$((uc_sync + 1))
+    elif uc_lag_is_lag "$_ddst" "$repo_root/$_ddst"; then
+      printf '%s:   滞后  %s（与装机指纹一致，包基线已更新；可机械跟新——见 references/upgrade.md）\n' "$prog" "$_ddst"
+      uc_lag=$((uc_lag + 1))
     else
       printf '%s:   漂移  %s（与包基线不同）\n' "$prog" "$_ddst"
       uc_drift=$((uc_drift + 1))
@@ -491,6 +550,18 @@ printf '%s: Derived 面: 人工回访（本器不验证生成新鲜度；按 ref
 uc_manual=$((uc_manual + 1))
 printf '%s: 汇总: 自动同步 %d，落后 %d，漂移 %d，双布局冲突 %d，人工核对 %d\n' \
   "$prog" "$uc_sync" "$uc_behind" "$uc_drift" "$uc_conflict" "$uc_manual"
+# 装机指纹汇总行（票 347：汇总行字节不变，其后接一行指纹汇总；缺锁＝一行提示；滞后
+# 不计入退出码，退出条件维持 drift/behind/conflict 原样；锁的一切问题不 exit 2）
+uc_lock_n=$(LC_ALL=C awk 'END { print NR }' "$tmp_lock")
+if [ "$uc_lock_usable" -eq 1 ]; then
+  printf '%s: 装机指纹: 锁在位（%d 件记录，算法 sha256），滞后 %d（滞后不计入退出码）\n' \
+    "$prog" "$uc_lock_n" "$uc_lag"
+  if [ "$uc_sha_missing" -eq 1 ]; then
+    printf '%s: 装机指纹: SHA-256 工具不可用——滞后判定退化现口径（按漂移对账）\n' "$prog"
+  fi
+else
+  printf '%s: 装机指纹: %s\n' "$prog" "$uc_lock_hint"
+fi
 if [ "$uc_drift" -gt 0 ] || [ "$uc_behind" -gt 0 ] || [ "$uc_conflict" -gt 0 ]; then
   printf '%s: 有差距（处置流程见 references/upgrade.md；人工核对项仍须完成）\n' "$prog"
   exit 1

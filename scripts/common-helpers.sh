@@ -114,6 +114,49 @@ lc_locate() {
   return 1
 }
 
+# ---- SHA-256 指纹（票 347：装机指纹锁读写共用的唯一哈希实现）----
+
+# sha256_probe：SHA-256 工具链四级探测，探测序逐字对齐仓内先例（generate-module-map.sh
+# 探测序；run-record.sh 同款）：sha256sum → shasum -a 256 → cksum -a sha256（先探测
+# 可用性）→ openssl dgst -sha256。macOS 无 sha256sum 有 shasum，GNU/Linux 反之，四级链
+# 双平台全覆盖。探测结果缓存全局 _sha_cmd／_sha_probed（首调探测一次，负结果同样缓存，
+# 不重复扫描 PATH）；全部缺失 return 1——不落弱哈希兜底（杜绝弱碰撞把漂移误标滞后）。
+sha256_probe() {
+  if [ "${_sha_probed-}" = 1 ]; then
+    [ -n "${_sha_cmd-}" ]
+    return
+  fi
+  _sha_probed=1
+  _sha_cmd=''
+  if command -v sha256sum >/dev/null 2>&1; then
+    _sha_cmd='sha256sum'
+  elif command -v shasum >/dev/null 2>&1; then
+    _sha_cmd='shasum -a 256'
+  elif command -v cksum >/dev/null 2>&1 && cksum -a sha256 </dev/null >/dev/null 2>&1; then
+    _sha_cmd='cksum -a sha256'
+  elif command -v openssl >/dev/null 2>&1; then
+    _sha_cmd='openssl dgst -sha256'
+  fi
+  [ -n "$_sha_cmd" ]
+}
+
+# sha256_of <文件路径>
+# 打印文件内容的 SHA-256 全长 64 位小写十六进制指纹到 stdout（后处理与仓内先例同款：
+# sed 抽取 64 位十六进制子串，四工具输出同一摘要，跨机跨工具值相同）。工具链缺失、文件
+# 不可读或输出不合预期（空／非 64 位十六进制）一律 return 1 且无输出——调用方按各自
+# 失败姿态退化（install.sh 写锁累计＝不写锁＋NOTE；--follow-lag 放行判定＝保守停；
+# upgrade-check 记录比对＝该记录退现口径＋提示）。
+sha256_of() {
+  sha256_probe || return 1
+  # shellcheck disable=SC2086  # ${_sha_cmd} 刻意不带引号：含空格工具命令（shasum -a 256 等）按词切分（run-record.sh 同款）
+  _s256_fp=$(LC_ALL=C ${_sha_cmd} < "$1" | sed -n 's/.*\([0-9a-f]\{64\}\).*/\1/p')
+  case $_s256_fp in
+    *[!0-9a-f]*) return 1 ;;
+  esac
+  [ "${#_s256_fp}" -eq 64 ] || return 1
+  printf '%s\n' "$_s256_fp"
+}
+
 # whitelist_commit <仓库根> <白名单集合> <提交信息> [<空暂存报文>] [<越界报文>]
 # 白名单产品提交唯一实现（票 320：ticket-run 与 lane-commit 两条流水线同一实现）：
 # 逐条 git add → 取暂存面 → 空暂存拒绝 → 防御性核对暂存面不越出白名单 → 创建提交。

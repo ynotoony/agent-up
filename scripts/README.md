@@ -53,7 +53,7 @@
 | `absorption-trigger.sh` | 吸收触发器 | 读 lesson 账本按 scope 出吸收候选，只读提示不裁决；见 scripts-manual.md |
 | `health-summary.sh` | 体系仪表盘 | 四分区只读汇总：打分趋势／吸收候选／扫描报警／对账；见 scripts-manual.md |
 | `json-line.sh` | 内联 JSON 行共享解析库 | 扁平 JSON 行取值原语（jval/jnum），两消费件共用。 |
-| `install.sh` | 安装脚本（包侧安装器） | 包侧安装器：按 install-policy 复制并逐件 cmp，包内自拒；见 scripts-manual.md |
+| `install.sh` | 安装脚本（包侧安装器） | 包侧安装器：按 install-policy 复制并逐件 cmp，写装机指纹锁，--follow-lag 滞后跟新通道，包内自拒；见 scripts-manual.md |
 | `worktree-add.sh` | worktree 栅栏化创建单命令 | 建站栅栏：主检出自拒、main-only 校验、合同取票。 |
 | `worktree-prune.sh` | 工作树清理独立命令 | worktree 清理：干净且已并入 main 或 done 才删，--apply 才写。 |
 | `worktree-deps.sh` | worktree 依赖准备单命令 | worktree 依赖准备：拒 symlink node_modules，逐 workspace 安装。 |
@@ -64,7 +64,7 @@
 | `ticket-audit.sh` | 证据审计引擎 | 审查收据只读审计：P01–P11 逐谓词判定＋操作面裁决；见 scripts-manual.md |
 | `merge-ticket.sh` | 合并站脚本（合并与收尾原子化） | 站分支→main 合并与收尾原子化：持合并锁，ff-only。 |
 | `evidence-rebind.sh` | 审查证据重绑单点实现 | 审查证据复绑：--authorize 必填，锁内改写三 sha 并留痕；见 scripts-manual.md |
-| `upgrade-check.sh` | 落地面升级对账器 | 升级对账：modern/legacy/mixed 识别与门控落位比对；见 scripts-manual.md |
+| `upgrade-check.sh` | 落地面升级对账器 | 升级对账：modern/legacy/mixed 识别、门控落位比对与装机指纹滞后分类；见 scripts-manual.md |
 | `artifacts-fix.sh` | 包检 --fix 写面模块 | check-artifacts --fix：未登记条目骨架生成，--apply 才写。 |
 | `dispatch-contract-modes.sh` | 派发合同四模式实现模块 | 派发合同四模式实现（模板/自查/前置/预算）；CLI 不变。 |
 | `evidence-gate.sh` | 证据门策略模块 | 证据门策略：Review Checkpoint 允许集判定唯一实现。 |
