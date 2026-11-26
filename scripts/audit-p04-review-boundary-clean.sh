@@ -19,22 +19,38 @@
 #      base≠head 且均为合法 sha；reviewer_identity 与收据提交 author 均属可信审查者名单、
 #      且不在实现者身份集内。票 362 一轮审查 B1：只读 verdict 与两个 sha 时，一份三行伪
 #      JSON 即可放行任意未审查改动。
-#   ② 该提交只改动记录层（票表目录与变更账本），一行产品代码都没动——收口面派生写由
-#      记录载体承载，本就不该有审查收据，也无法被自己的收据覆盖。
-#      记录层判定按 --name-status --find-renames 取「每一行的全部路径」：改名提交的源路径
-#      必须一并判定，否则「产品件改名进记录层」可凭空洗白（票 362 二轮审查 BLK-2 实测
-#      --name-only 只报新路径）。记录层内出现可执行件即判「不是记录层」（BLK-1 实测
-#      facts/requirements/tickets/evil-payload.sh 曾被放行）。
+#   ② 该提交只改动「免判面」——记录层（票表目录与变更账本）＋显式允许集（--allow-after），
+#      一行产品代码都没动——收口面派生写由记录载体承载，本就不该有审查收据，也无法被自己
+#      的收据覆盖。
+#      免判面的路径判定按 --name-status --find-renames 取「每一行的全部路径」：改名提交的
+#      源路径必须一并判定，否则「产品件改名进记录层」可凭空洗白（票 362 二轮审查 BLK-2 实测
+#      --name-only 只报新路径）。顶层改动清单同样用 --no-renames 兜住同一面（三轮审查 A：
+#      git mv 产品件→progress-current.md 曾判 conformant；该面由逐提交判定独立覆盖，
+#      --no-renames 是冗余防线，单撤它不会翻红，实测见套件）。
+#      免判面内不得出现可执行载体：后缀在册即拒，另按提交内 blob 首字节嗅探（#!、ELF、
+#      Mach-O、zip、gzip）——后缀可改大小写、可整段省略，只按后缀会漏（三轮审查 C 实测
+#      evil.JSON、无后缀 #! 脚本、无后缀 Mach-O 全部曾漏过）。
+#      允许集路径不整条跳过，而是并入免判面：某提交若既改允许集路径又顺带改产品件，就不是
+#      「只碰免判面」，仍须归属收据——既保住 --allow-after 既有语义（派生写照旧放行），
+#      又堵住「新建或改名进允许集路径」的洗白通道（三轮审查 A/A2）。
 # 他票收据一律取自 TARGET 树（git ls-tree/git show），不读工作盘：工作盘里现写一份未提交
 # 的"收据"若能放行，边界门就等于没有。
+# 收据的作者核验取「全部触及该收据的提交」，不是只看最后一个：本仓「审查证据复绑」（rebase
+# 后重绑 base/head/diff）属常规动作，若只核最后作者，实现者伪造的旧收据只要被审查者复绑
+# 一次即转为合格（三轮审查 B 实测）。
 # 任何一次 git 调用失败都不得当作「没有改动」：diff、ls-tree、票索引取不到整条判 UNKNOWN；
 # log 失败该路径判污染；name-status 取不到即判「不是记录层」（票 362 一轮审查 B2/B3）。
 #
-# 残余风险（已在票面记录，非本分片可解）：记录层自身是唯一可免审的写入面，故「一份字段
-# 齐全的收据 + 一个只改记录层的提交」仍能让该收据进入归属通道。收窄到此为止的理由：收据
-# 文件本身就是记录层提交（实测排除它会使 356 收口区间内 5 张真收据全部不可归属），且最终
-# 闸门是收据必须由可信审查者身份提交——伪造该身份需要冒用审查者 Git 身份，成本高于正常
-# 开票流程。要彻底关闭须引入签名，属另一张票的范围。
+# 残余风险（已在票面记录，非本分片可解）：
+#   ① 记录层/允许集仍是可免审的写入面，故「一份字段齐全的收据 + 一个只碰免判面的提交」仍能
+#      让该收据进入归属通道。收窄到此为止的理由：收据文件本身就是记录层提交（实测排除它会使
+#      356 收口区间内真收据全部不可归属）。
+#   ② 该通道的门槛是「提交作者须属可信审查者名单」——三轮审查实测：冒充审查者 Git 身份提交
+#      即可通过（`GIT_AUTHOR_EMAIL=reviewer@…`）；这是本分片的能力上限，不是遗漏。
+#   ③ 本分片不核收据自身的 P09 时效与 P10 验收明细（他票收据只核 verdict 三值与字段形态），
+#      故一份「verdict=PASS 但 acceptance 全 fail」的他票收据仍被采信。收紧会误伤历史收据，
+#      属另一张票的范围。
+# 要彻底关闭 ①② 须引入提交签名，属另一张票的范围。
 _p04_judge() {
   P04_REPO=$REPO P04_TARGET=$TARGET P04_HEAD=$R_HEAD \
     P04_EVIDENCE_REL=$EVIDENCE_REL P04_ALLOW_AFTER=$ALLOW_AFTER \
@@ -61,6 +77,10 @@ PASS_VERDICTS = {'PASS', 'PASS_WITH_NOTES'}
 SHA_CHARS = set('0123456789abcdef')
 EXECUTABLE_SUFFIXES = ('.sh', '.bash', '.zsh', '.py', '.pl', '.rb', '.js', '.ts',
                        '.jar', '.bat', '.ps1', '.exe', '.bin', '.so', '.dylib')
+# 内容嗅探：后缀可改可省（`evil.JSON`、无后缀 ELF 都实测漏过），故按首字节判载体类型。
+EXECUTABLE_MAGIC = (b'#!', b'\x7fELF', b'\xca\xfe\xba\xbe', b'\xcf\xfa\xed\xfe',
+                    b'\xfe\xed\xfa\xcf', b'\xfe\xed\xfa\xce', b'PK\x03\x04',
+                    b'\x1f\x8b')
 
 
 def git(*args):
@@ -123,12 +143,18 @@ def qualifying(shown_path, shown_body, known_ids):
         return False
     if reviewer in implementers:
         return False
-    author = git('log', '-1', '--format=%ae', target, '--', shown_path)
-    if author.returncode != 0:
+    # 作者核验取「全部触及该收据的提交」，不是只看最后一个。本仓的「审查证据复绑」
+    # （rebase 后重绑 base/head/diff，属常规动作）会改写收据，若只核最后作者，则任意
+    # 实现者伪造的旧收据只要之后被审查者复绑一次即转为合格（三轮审查实测）。
+    authors = git('log', '--format=%ae', target, '--', shown_path)
+    if authors.returncode != 0:
         return False
-    author = author.stdout.strip()
-    if not author or author not in trusted or author in implementers:
+    seen = [a for a in authors.stdout.split() if a]
+    if not seen:
         return False
+    for author in seen:
+        if author not in trusted or author in implementers:
+            return False
     return True
 
 
@@ -176,16 +202,38 @@ def commit_paths(commit):
 
 
 def record_only(commit):
-    """该提交是否只碰记录层：每个路径（含改名源）都在记录层且不含可执行件。"""
+    """该提交是否只碰「免判面」：记录层＋显式允许集，且不含可执行载体。
+
+    显式允许集（--allow-after）才算免判面，不是「整条路径无条件跳过」：若某提交既改了
+    允许集路径、又顺带改了一件产品件，它就不是「只碰免判面」，仍须归属到审查收据。
+    这样既保住 --allow-after 的既有语义（记录层派生写照旧放行），又堵住「把产品件改名
+    或新建进允许集路径」的洗白通道（票 362 三轮审查 A/A2）。
+
+    可执行判定不看后缀：后缀可改大小写、可整段省略（三轮审查实测 `evil.JSON`、
+    无后缀 `#!/bin/sh`、无后缀 Mach-O 全部漏过），故在路径形态之外再加内容嗅探。
+    """
     paths = commit_paths(commit)
     if not paths:
         return False
     for path in paths:
         if path.endswith(EXECUTABLE_SUFFIXES):
             return False
-        if not (path.startswith(RECORD_PREFIX) or path == RECORD_LEDGER):
+        if not (path.startswith(RECORD_PREFIX) or path == RECORD_LEDGER or path in allow_after):
+            return False
+        if is_executable_payload(commit, path):
             return False
     return True
+
+
+def is_executable_payload(commit, path):
+    """该提交里该路径的内容是否可执行载体（首字节嗅探）。
+
+    读该提交的 blob（不是工作盘）：工作盘内容不构成提交内容。该提交没有这个路径的 blob
+    （删除型／改名源）时返回 False，交由路径形态判定——改名源路径本就不在记录层前缀内。
+    """
+    blob = subprocess.run(('git', '-C', repo, 'cat-file', 'blob',
+                           '%s:%s' % (commit, path)), capture_output=True).stdout
+    return any(blob.startswith(magic) for magic in EXECUTABLE_MAGIC)
 
 
 def main():
@@ -195,12 +243,15 @@ def main():
         print('UNKNOWN')
         return 0
     verdict_cache = {}
-    diff = git('diff', '--name-only', r_head, target)
+    # 顶层清单也按 --no-renames：默认的改名检测只报新路径，于是「产品件改名进允许集
+    # 路径」在顶层就消失了（三轮审查实测：git mv 产品件→progress-current.md 判 conformant，
+    # 端到端可经 flip 利用）。逐提交面早已用 --name-status 取源路径，顶层这一处曾漏。
+    diff = git('diff', '--no-renames', '--name-only', r_head, target)
     if diff.returncode != 0:
         print('UNKNOWN')
         return 0
     for path in diff.stdout.splitlines():
-        if not path or path == evidence_rel or path in allow_after:
+        if not path or path == evidence_rel:
             continue
         commits = git('log', '--full-history', '--format=%H', '%s..%s' % (r_head, target), '--', path)
         if commits.returncode != 0:
