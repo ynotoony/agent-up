@@ -400,8 +400,12 @@ USAGE
 }
 
 tmp_idx=''
+# 票 359：patch 写点的票本体临时件也登记在此，由退出兜底统一清理——任何失败路径
+# （含未来新增分支）都不会把 .tix-tmp.patch.* 留在票目录。
+tmp_patch=''
 cleanup() {
   if [ -n "${tmp_idx}" ]; then rm -f "${tmp_idx}"; tmp_idx=''; fi
+  if [ -n "${tmp_patch}" ]; then rm -f "${tmp_patch}"; tmp_patch=''; fi
   # 票 271：按所有权释放——继承父进程锁时只清本地标记，绝不删除父锁
   record_lock_release_owned
 }
@@ -1095,9 +1099,8 @@ patch_write_fields() {
   # 逐条 spec 先过 patch_field_check（白名单/禁列/禁数字下标），再过 json set（唯一 JSON 引擎
   # 序列化）；写入后复核顶层 id 未变且仍过读取面 schema 校验；全部通过才落盘，任一不过即
   # fail-closed 零写入（索引/账本零改动）。
-  _pw_tmp=$(mktemp "${ticket_dir}/.tix-tmp.patch.XXXXXX") || die1 'patch 临时件创建失败'
-  cp "${ticket_file}" "${_pw_tmp}" || { rm -f "${_pw_tmp}"; die1 'patch 临时件初始化失败'; }
-  _pw_before_id=$(python3 "${_engine}" json get "${ticket_file}" id 2>/dev/null) || _pw_before_id=''
+  # 票 359：字段校验整体前移到临时件创建之前——非法字段根本不会产生文件（AC1）。
+  # 校验只看 spec 文本、不碰票本体，故前移零副作用；循环内不再重复校验。
   _pw_rest=${field_specs}
   while [ -n "${_pw_rest}" ]; do
     case ${_pw_rest} in
@@ -1106,6 +1109,18 @@ patch_write_fields() {
     esac
     [ -n "${_pw_spec}" ] || continue
     patch_field_check "${_pw_spec}"
+  done
+  _pw_tmp=$(mktemp "${ticket_dir}/.tix-tmp.patch.XXXXXX") || die1 'patch 临时件创建失败'
+  tmp_patch=${_pw_tmp}
+  cp "${ticket_file}" "${_pw_tmp}" || die1 'patch 临时件初始化失败'
+  _pw_before_id=$(python3 "${_engine}" json get "${ticket_file}" id 2>/dev/null) || _pw_before_id=''
+  _pw_rest=${field_specs}
+  while [ -n "${_pw_rest}" ]; do
+    case ${_pw_rest} in
+      *"${NL}"*) _pw_spec=${_pw_rest%%"${NL}"*}; _pw_rest=${_pw_rest#*"${NL}"} ;;
+      *) _pw_spec=${_pw_rest}; _pw_rest='' ;;
+    esac
+    [ -n "${_pw_spec}" ] || continue
     _pw_path=${_pw_spec%%=*}
     _pw_val=${_pw_spec#*=}
     _pw_next=$(python3 "${_engine}" json set "${_pw_tmp}" "${_pw_path}" "${_pw_val}") || {
