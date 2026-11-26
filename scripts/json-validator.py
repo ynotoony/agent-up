@@ -22,7 +22,7 @@ Entry points:
 - contract: dispatch-contract TICKET_ID extraction (worktree-add.sh)
 - schema: validate a JSON document against a draft-07 subset schema
   (type/const/enum/pattern/minLength/minItems/required/properties/
-  additionalProperties/items/allOf/if-then; path-stamped failures)
+  additionalProperties/items/allOf/oneOf/anyOf/if-then; path-stamped failures)
 - help: print usage to stderr; aliases -h/--help (exit 0)
 
 七族实现下沉同目录模块（票 290）：jv_ticket.py（ticket schema 解释器）、jv_grade.py、
@@ -102,7 +102,8 @@ def _load_json_file(path, on_error, strict=False):
 # ============================================================
 # schema mode（票 321：draft-07 子集通用校验器；零业务字段名）
 # 支持构造：type／const／enum／pattern／minLength／minItems／required／
-# properties／additionalProperties／items／allOf／if-then-else。校验器不认字段语义，
+# properties／additionalProperties／items／allOf／oneOf／anyOf／if-then-else。
+# 校验器不认字段语义，
 # 字段路径与原因全部由 schema 驱动生成。
 # ============================================================
 
@@ -254,6 +255,34 @@ def _schema_validate(value, schema, path, errors):
         for subschema in all_of:
             _schema_validate(value, subschema, path, errors)
 
+    # 票 358：oneOf/anyOf 分支语义。此前校验器只认 allOf，schema 里 acceptance／
+    # verification／checkpoint 的分支定义整块不执行——非法形态静默通过（票 176 两个
+    # 反例夹具曾判 PASS）。分支各自跑进独立 errors 缓冲再按命中数判定：
+    # oneOf＝恰一个通过（多通过同样违规，draft-07 口径），anyOf＝至少一个通过。
+    for _keyword, _exactly_one in (('oneOf', True), ('anyOf', False)):
+        _branches = schema.get(_keyword)
+        if not isinstance(_branches, list):
+            continue
+        _matched = 0
+        _branch_errors = []
+        for _subschema in _branches:
+            _probe = []
+            _schema_validate(value, _subschema, path, _probe)
+            if _probe:
+                _branch_errors.append(_probe)
+            else:
+                _matched += 1
+        if _matched == 0:
+            errors.append((path, '%s 无一分支通过（%d 个分支全不符）: %s' % (
+                _keyword, len(_branches), _schema_repr(value))))
+            for _index, _probe in enumerate(_branch_errors):
+                for _sub_path, _reason in _probe:
+                    errors.append((_sub_path, '%s 分支 %d: %s' % (
+                        _keyword, _index + 1, _reason)))
+        elif _exactly_one and _matched > 1:
+            errors.append((path, '%s 命中 %d 个分支（须恰为一个）: %s' % (
+                _keyword, _matched, _schema_repr(value))))
+
     condition = schema.get('if')
     if isinstance(condition, dict):
         condition_errors = []
@@ -390,7 +419,8 @@ def print_usage():
 
   schema <schema.json> <target.json>
       按 draft-07 子集校验目标 JSON（type/const/enum/pattern/minLength/
-      minItems/required/properties/additionalProperties/items/allOf/if-then）；
+      minItems/required/properties/additionalProperties/items/allOf/oneOf/
+      anyOf/if-then）；
       失败逐条打印 schema: FAIL: <字段路径或 (root)>: <原因>
       退出码: 0=通过, 1=不合规或文件不可读/非合法 JSON, 2=用法
 
