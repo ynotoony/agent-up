@@ -14,17 +14,27 @@
 # 判定逐路径、逐提交，不看提交标题（现行提交规范不要求标题含票号）。每个改动该路径的
 # 提交须满足其一，否则该路径判污染：
 #   ① 落在某张票审查收据的 base_sha..head_sha 区间内，且该收据通过「收据资格」核验
-#      ——verdict 受控三值中 PASS / PASS_WITH_NOTES（与引擎 P10 同口径）；字段齐全且
-#      schema_version＝1、receipt_kind＝review；ticket_id 在 TARGET 树的票索引中真实存在；
-#      reviewer_identity 在可信审查者名单内且不在实现者身份集内；收据提交作者同属可信
-#      审查者名单。票 362 审查 B1：只读 verdict 与两个 sha 时，一份三行伪 JSON 即可放行
-#      任意未审查改动——资格核验即为此而设。
+#      ——verdict 受控三值中 PASS / PASS_WITH_NOTES（与引擎 P10 同口径）；schema_version
+#      ＝1、receipt_kind＝review；ticket_id 在 TARGET 树票索引中真实登记且该票本体存在；
+#      base≠head 且均为合法 sha；reviewer_identity 与收据提交 author 均属可信审查者名单、
+#      且不在实现者身份集内。票 362 一轮审查 B1：只读 verdict 与两个 sha 时，一份三行伪
+#      JSON 即可放行任意未审查改动。
 #   ② 该提交只改动记录层（票表目录与变更账本），一行产品代码都没动——收口面派生写由
 #      记录载体承载，本就不该有审查收据，也无法被自己的收据覆盖。
+#      记录层判定按 --name-status --find-renames 取「每一行的全部路径」：改名提交的源路径
+#      必须一并判定，否则「产品件改名进记录层」可凭空洗白（票 362 二轮审查 BLK-2 实测
+#      --name-only 只报新路径）。记录层内出现可执行件即判「不是记录层」（BLK-1 实测
+#      facts/requirements/tickets/evil-payload.sh 曾被放行）。
 # 他票收据一律取自 TARGET 树（git ls-tree/git show），不读工作盘：工作盘里现写一份未提交
 # 的"收据"若能放行，边界门就等于没有。
-# 任何一次 git 调用失败都不得当作「没有改动」：diff 失败整条判 UNKNOWN，log 失败该路径判
-# 污染（票 362 审查 B2/B3——旧实现把子进程失败静默吞成通过）。
+# 任何一次 git 调用失败都不得当作「没有改动」：diff、ls-tree、票索引取不到整条判 UNKNOWN；
+# log 失败该路径判污染；name-status 取不到即判「不是记录层」（票 362 一轮审查 B2/B3）。
+#
+# 残余风险（已在票面记录，非本分片可解）：记录层自身是唯一可免审的写入面，故「一份字段
+# 齐全的收据 + 一个只改记录层的提交」仍能让该收据进入归属通道。收窄到此为止的理由：收据
+# 文件本身就是记录层提交（实测排除它会使 356 收口区间内 5 张真收据全部不可归属），且最终
+# 闸门是收据必须由可信审查者身份提交——伪造该身份需要冒用审查者 Git 身份，成本高于正常
+# 开票流程。要彻底关闭须引入签名，属另一张票的范围。
 _p04_judge() {
   P04_REPO=$REPO P04_TARGET=$TARGET P04_HEAD=$R_HEAD \
     P04_EVIDENCE_REL=$EVIDENCE_REL P04_ALLOW_AFTER=$ALLOW_AFTER \
@@ -49,6 +59,8 @@ RECORD_LEDGER = 'facts/project/changes.jsonl'
 TICKET_INDEX = 'facts/requirements/tickets/index.json'
 PASS_VERDICTS = {'PASS', 'PASS_WITH_NOTES'}
 SHA_CHARS = set('0123456789abcdef')
+EXECUTABLE_SUFFIXES = ('.sh', '.bash', '.zsh', '.py', '.pl', '.rb', '.js', '.ts',
+                       '.jar', '.bat', '.ps1', '.exe', '.bin', '.so', '.dylib')
 
 
 def git(*args):
@@ -60,7 +72,7 @@ def is_sha(value):
 
 
 def ticket_ids():
-    """TARGET 树内票索引登记的票 id 集；索引缺失或不可解析即 None（改用票面文件核验）。"""
+    """TARGET 树内票索引登记的票 id 集；索引缺失或不可解析即 None（改用票本体核验）。"""
     shown = git('show', '%s:%s' % (target, TICKET_INDEX))
     if shown.returncode != 0:
         return None
@@ -84,7 +96,7 @@ def ticket_exists(ticket_id):
 
 
 def qualifying(shown_path, shown_body, known_ids):
-    """收据资格核验：字段齐全、票号真实存在、审查者与提交作者均属可信审查者。
+    """收据资格核验：字段齐全、票号真实登记、审查者与提交作者均属可信审查者。
 
     刻意不核 diff_sha：该指纹随 git 版本重算口径漂移（实测本仓 76 张历史收据全部
     对不上当前 git 的重算值），纳入即等于让全部历史票失效。任务在建票时已过 P05。
@@ -121,7 +133,7 @@ def qualifying(shown_path, shown_body, known_ids):
 
 
 def receipt_ranges(known_ids):
-    """TARGET 树内全部他票收据里通过资格核验的 (base, head)。"""
+    """TARGET 树内全部他票收据里通过资格核验的 (base, head)；取不到目录列表即 None。"""
     listed = git('ls-tree', '-r', '--name-only', target, '--', RECORD_PREFIX.rstrip('/'))
     if listed.returncode != 0:
         return None
@@ -149,15 +161,31 @@ def in_range(commit, base_sha, head_sha):
             and git('merge-base', '--is-ancestor', commit, head_sha).returncode == 0)
 
 
-def record_only(commit):
-    """该提交是否只碰记录层：一个产品路径都不许有；取不到改动清单即「不是」。"""
-    shown = git('show', '--name-only', '--format=', commit)
+def commit_paths(commit):
+    """该提交触及的全部路径；改名/复制行的源路径一并纳入。取不到即 None。"""
+    shown = git('show', '--name-status', '--find-renames', '--format=', commit)
     if shown.returncode != 0:
-        return False
-    paths = [p for p in shown.stdout.splitlines() if p]
+        return None
+    paths = []
+    for line in shown.stdout.splitlines():
+        fields = line.split('\t')
+        if len(fields) < 2:
+            continue
+        paths.extend(p for p in fields[1:] if p)
+    return paths
+
+
+def record_only(commit):
+    """该提交是否只碰记录层：每个路径（含改名源）都在记录层且不含可执行件。"""
+    paths = commit_paths(commit)
     if not paths:
         return False
-    return all(p.startswith(RECORD_PREFIX) or p == RECORD_LEDGER for p in paths)
+    for path in paths:
+        if path.endswith(EXECUTABLE_SUFFIXES):
+            return False
+        if not (path.startswith(RECORD_PREFIX) or path == RECORD_LEDGER):
+            return False
+    return True
 
 
 def main():
