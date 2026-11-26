@@ -27,9 +27,12 @@
 #      --name-only 只报新路径）。顶层改动清单同样用 --no-renames 兜住同一面（三轮审查 A：
 #      git mv 产品件→progress-current.md 曾判 conformant；该面由逐提交判定独立覆盖，
 #      --no-renames 是冗余防线，单撤它不会翻红，实测见套件）。
-#      免判面内不得出现可执行载体：后缀在册即拒，另按提交内 blob 首字节嗅探（#!、ELF、
-#      Mach-O、zip、gzip）——后缀可改大小写、可整段省略，只按后缀会漏（三轮审查 C 实测
-#      evil.JSON、无后缀 #! 脚本、无后缀 Mach-O 全部曾漏过）。
+#      免判面内不得出现可执行载体：后缀在册即拒，另按记录载体正向白名单判内容——只放行
+#      `json/jsonl/md/yaml/yml`、无 NUL、可解码 UTF-8、JSON(L) 可真正解析的文本，且不以
+#      `#!` 开头。黑名单（只认 #!、ELF 等魔数）漏下整类包装：BOM 前缀的 shebang、前导空格、
+#      `.pyc`、`Makefile`、把 `; rm -rf /` 塞进 `{}` 的 `evil.json`（四轮审查 C 实测）。
+#      白名单依据：本仓全历史 3248 个记录层 blob 只有 `.json`/`.md`/`.yaml` 三类、全部
+#      `100644`；唯一被拒的历史版本是票 164 那份「JSON 后拼 Markdown」的畸形文件，本就该拒。
 #      允许集路径不整条跳过，而是并入免判面：某提交若既改允许集路径又顺带改产品件，就不是
 #      「只碰免判面」，仍须归属收据——既保住 --allow-after 既有语义（派生写照旧放行），
 #      又堵住「新建或改名进允许集路径」的洗白通道（三轮审查 A/A2）。
@@ -37,7 +40,9 @@
 # 的"收据"若能放行，边界门就等于没有。
 # 收据的作者核验取「全部触及该收据的提交」，不是只看最后一个：本仓「审查证据复绑」（rebase
 # 后重绑 base/head/diff）属常规动作，若只核最后作者，实现者伪造的旧收据只要被审查者复绑
-# 一次即转为合格（三轮审查 B 实测）。
+# 一次即转为合格（三轮审查 B 实测）。取作者必须带 --follow：不带时只沿当前路径回溯，一次
+# 改名即截断改名前的全部历史——实现者把伪收据提交在暂存名下、审查者再 git mv 到规范路径，
+# 作者核验就只见得到改名那一次（四轮审查实测现役引擎判 conformant）。
 # 任何一次 git 调用失败都不得当作「没有改动」：diff、ls-tree、票索引取不到整条判 UNKNOWN；
 # log 失败该路径判污染；name-status 取不到即判「不是记录层」（票 362 一轮审查 B2/B3）。
 #
@@ -50,6 +55,11 @@
 #   ③ 本分片不核收据自身的 P09 时效与 P10 验收明细（他票收据只核 verdict 三值与字段形态），
 #      故一份「verdict=PASS 但 acceptance 全 fail」的他票收据仍被采信。收紧会误伤历史收据，
 #      属另一张票的范围。
+#   ④ --follow 只沿单个改名链回溯：收据若被「改名后再复制成两份各自演化」拆开，作者核验
+#      覆盖的是沿当前路径的那一条链，另一条链上的提交不进入核验。本仓没有这种用法，且复制
+#      出来的第二份要成为 canonical 路径本身仍须过全部资格核验（票号、verdict、审查者身份）。
+#   ⑤ audit_gate 的硬编码免判面（tickets/README.md 与本票本体）由引擎传参，形态校验挡回
+#      非记录载体；本分片按路径前缀统一处理，不额外区分来源。
 # 要彻底关闭 ①② 须引入提交签名，属另一张票的范围。
 _p04_judge() {
   P04_REPO=$REPO P04_TARGET=$TARGET P04_HEAD=$R_HEAD \
@@ -77,10 +87,8 @@ PASS_VERDICTS = {'PASS', 'PASS_WITH_NOTES'}
 SHA_CHARS = set('0123456789abcdef')
 EXECUTABLE_SUFFIXES = ('.sh', '.bash', '.zsh', '.py', '.pl', '.rb', '.js', '.ts',
                        '.jar', '.bat', '.ps1', '.exe', '.bin', '.so', '.dylib')
-# 内容嗅探：后缀可改可省（`evil.JSON`、无后缀 ELF 都实测漏过），故按首字节判载体类型。
-EXECUTABLE_MAGIC = (b'#!', b'\x7fELF', b'\xca\xfe\xba\xbe', b'\xcf\xfa\xed\xfe',
-                    b'\xfe\xed\xfa\xcf', b'\xfe\xed\xfa\xce', b'PK\x03\x04',
-                    b'\x1f\x8b')
+# 记录载体白名单：本仓记录层与允许集的真实载体只有这些后缀（全历史 3248 个 blob 实测）。
+RECORD_SUFFIXES = ('.json', '.jsonl', '.md', '.yaml', '.yml')
 
 
 def git(*args):
@@ -146,7 +154,11 @@ def qualifying(shown_path, shown_body, known_ids):
     # 作者核验取「全部触及该收据的提交」，不是只看最后一个。本仓的「审查证据复绑」
     # （rebase 后重绑 base/head/diff，属常规动作）会改写收据，若只核最后作者，则任意
     # 实现者伪造的旧收据只要之后被审查者复绑一次即转为合格（三轮审查实测）。
-    authors = git('log', '--format=%ae', target, '--', shown_path)
+    # 必须带 --follow：不带时 git log 只沿「当前路径」回溯，一次改名即把改名前的历史整段
+    # 截断。四轮审查给出端到端利用：实现者先把伪造收据提交在任意暂存名下，再由可信审查者
+    # 身份 git mv 到规范路径，作者核验只见得到改名那一次提交，伪造者身份被抹掉（实测现役
+    # 引擎对该夹具判 conformant，未审产品件被一并放行）。
+    authors = git('log', '--follow', '--format=%ae', target, '--', shown_path)
     if authors.returncode != 0:
         return False
     seen = [a for a in authors.stdout.split() if a]
@@ -210,7 +222,7 @@ def record_only(commit):
     或新建进允许集路径」的洗白通道（票 362 三轮审查 A/A2）。
 
     可执行判定不看后缀：后缀可改大小写、可整段省略（三轮审查实测 `evil.JSON`、
-    无后缀 `#!/bin/sh`、无后缀 Mach-O 全部漏过），故在路径形态之外再加内容嗅探。
+    无后缀 `#!/bin/sh`、无后缀 Mach-O 全部漏过），故在路径形态之外再按内容判载体类型。
     """
     paths = commit_paths(commit)
     if not paths:
@@ -220,19 +232,55 @@ def record_only(commit):
             return False
         if not (path.startswith(RECORD_PREFIX) or path == RECORD_LEDGER or path in allow_after):
             return False
-        if is_executable_payload(commit, path):
+        if not is_record_payload(commit, path):
             return False
     return True
 
 
-def is_executable_payload(commit, path):
-    """该提交里该路径的内容是否可执行载体（首字节嗅探）。
+def is_record_payload(commit, path):
+    """该提交里该路径的内容是否是「记录载体」——正向白名单，不是黑名单补丁。
+
+    黑名单（只认 `#!`、ELF 等魔数）永远漏下一种包装：带 BOM 的 shebang、前导空格、
+    `.pyc`、`Makefile`、以及把 `; rm -rf /` 塞进 `{}` 里冒充 JSON 的 `evil.json`。
+    改为只放行「有明确结构的记录载体」：后缀在三类之内、无 NUL、可解码 UTF-8，
+    且 JSON/JSONL 必须能真正解析。依据是本仓全历史实测——记录层 651 个文件全部是
+    `100644` 的 `.json` / `.md`，三元组之外没有真实载体被误伤。
 
     读该提交的 blob（不是工作盘）：工作盘内容不构成提交内容。该提交没有这个路径的 blob
-    （删除型／改名源）时返回 False，交由路径形态判定——改名源路径本就不在记录层前缀内。
+    时按「删除」对待——删除记录文件不引入任何载体内容，属记录层动作；改名源路径本就不在
+    记录层前缀内，由 record_only 的路径形态先行拒绝。
     """
     blob = subprocess.run(('git', '-C', repo, 'cat-file', 'blob',
-                           '%s:%s' % (commit, path)), capture_output=True).stdout
+                           '%s:%s' % (commit, path)), capture_output=True)
+    if blob.returncode != 0:
+        return True
+    suffix = os.path.splitext(path)[1].lower()
+    if suffix not in RECORD_SUFFIXES:
+        return False
+    blob = blob.stdout
+    if not blob or b'\x00' in blob:
+        return False
+    try:
+        text = blob.decode('utf-8')
+    except UnicodeDecodeError:
+        return False
+    if text.startswith('\ufeff'):
+        text = text[1:]
+    if text.lstrip().startswith('#!'):
+        return False
+    if suffix == '.json':
+        try:
+            json.loads(text)
+        except ValueError:
+            return False
+    elif suffix == '.jsonl':
+        for line in text.splitlines():
+            if line.strip():
+                try:
+                    json.loads(line)
+                except ValueError:
+                    return False
+    return True
     return any(blob.startswith(magic) for magic in EXECUTABLE_MAGIC)
 
 
