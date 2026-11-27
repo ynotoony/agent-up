@@ -31,18 +31,28 @@
 #      `json/jsonl/md/yaml/yml`、无 NUL、可解码 UTF-8、JSON(L) 可真正解析的文本，且不以
 #      `#!` 开头。黑名单（只认 #!、ELF 等魔数）漏下整类包装：BOM 前缀的 shebang、前导空格、
 #      `.pyc`、`Makefile`、把 `; rm -rf /` 塞进 `{}` 的 `evil.json`（四轮审查 C 实测）。
-#      白名单依据：本仓全历史 3248 个记录层 blob 只有 `.json`/`.md`/`.yaml` 三类、全部
-#      `100644`；唯一被拒的历史版本是票 164 那份「JSON 后拼 Markdown」的畸形文件，本就该拒。
+#      白名单依据（实测，口径严格区分）：记录层 `facts/requirements/tickets/` 全历史
+#      **2647 个 blob / 649 条路径**，后缀只有 `.json`(1549) 与 `.md`(1098)，权限位全部
+#      `100644`；允许集载体（`artifacts.yaml`、`changes.jsonl`）另计 601 个 blob。两者合计
+#      3248，但**三者范围不同，不可混称「记录层 3248」**。唯一被白名单拒掉的历史版本是票
+#      164 那份「JSON 后拼 Markdown」的畸形文件，本就该拒。
 #      允许集路径不整条跳过，而是并入免判面：某提交若既改允许集路径又顺带改产品件，就不是
 #      「只碰免判面」，仍须归属收据——既保住 --allow-after 既有语义（派生写照旧放行），
 #      又堵住「新建或改名进允许集路径」的洗白通道（三轮审查 A/A2）。
 # 他票收据一律取自 TARGET 树（git ls-tree/git show），不读工作盘：工作盘里现写一份未提交
 # 的"收据"若能放行，边界门就等于没有。
-# 收据的作者核验取「全部触及该收据的提交」，不是只看最后一个：本仓「审查证据复绑」（rebase
-# 后重绑 base/head/diff）属常规动作，若只核最后作者，实现者伪造的旧收据只要被审查者复绑
-# 一次即转为合格（三轮审查 B 实测）。取作者必须带 --follow：不带时只沿当前路径回溯，一次
-# 改名即截断改名前的全部历史——实现者把伪收据提交在暂存名下、审查者再 git mv 到规范路径，
-# 作者核验就只见得到改名那一次（四轮审查实测现役引擎判 conformant）。
+# 收据的作者核验取「全部触及该收据内容的提交」，不是只看最后一个：本仓「审查证据复绑」
+# （rebase 后重绑 base/head/diff）属常规动作，若只核最后作者，实现者伪造的旧收据只要被
+# 审查者复绑一次即转为合格（三轮审查 B 实测）。
+# 单条「按路径回溯」不够：四轮审查实测，一次改名即把改名前的提交整段截断（暂存名 git mv
+# 到规范路径，作者核验只见改名那一次）；五轮审查进一步实测，先删除、再从规范路径新建同内容，
+# `--follow` 连删除点之前的历史也一并丢掉，现役引擎对该夹具判 conformant、未审产品件放行。
+# 故作者核验取两条通道的并集：
+#   ① `git log --follow`：沿改名链回溯（管「改名」这一种搬移）。
+#   ② 非可信身份「仅空白差异」副本：按内容认同一份记录（管「删除后重建」与「改空白再重建」，
+#      改名也在其覆盖内）。候选集由 `git log -S<head_sha 行>` 交 git 筛，不逐提交扫描——
+#      逐提交扫描会把真实仓审计从 45 秒拖到 5 分钟以上仍未完。
+# 两条都是「多核几个作者」的方向；任一通道出错一律 fail-closed。
 # 任何一次 git 调用失败都不得当作「没有改动」：diff、ls-tree、票索引取不到整条判 UNKNOWN；
 # log 失败该路径判污染；name-status 取不到即判「不是记录层」（票 362 一轮审查 B2/B3）。
 #
@@ -55,11 +65,16 @@
 #   ③ 本分片不核收据自身的 P09 时效与 P10 验收明细（他票收据只核 verdict 三值与字段形态），
 #      故一份「verdict=PASS 但 acceptance 全 fail」的他票收据仍被采信。收紧会误伤历史收据，
 #      属另一张票的范围。
-#   ④ --follow 只沿单个改名链回溯：收据若被「改名后再复制成两份各自演化」拆开，作者核验
-#      覆盖的是沿当前路径的那一条链，另一条链上的提交不进入核验。本仓没有这种用法，且复制
-#      出来的第二份要成为 canonical 路径本身仍须过全部资格核验（票号、verdict、审查者身份）。
-#   ⑤ audit_gate 的硬编码免判面（tickets/README.md 与本票本体）由引擎传参，形态校验挡回
-#      非记录载体；本分片按路径前缀统一处理，不额外区分来源。
+#   ④ 两条通道都在「按内容或按路径找历史」这一层。若伪收据先删除、再从规范路径**新建**，
+#      且新建时内容改到「去空白后也不等」，则 ① 断链、② 认不出，两者都失去线索。此时那份
+#      收据在系统眼里就是审查者新写的一份，与实现者那笔提交无关联——须另立兜底（提交签名）。
+#   ⑤ merge 提交的逐提交路径判定依赖 combined diff：`git show --name-status` 对 merge 只列
+#      「相对两个父提交都不同」的文件。实测本仓 95 个 merge：59 个输出为空、19 个含产品件
+#      路径、17 个只含记录层路径。前两类都不满足「仅改记录层」，只能走 base..head 区间归属；
+#      故「把未审产品改动藏进 merge、再让该 merge 落进某张已批准票的区间」这一面没有独立
+#      断言，属存量行为。
+#   ⑥ 记录层路径若是 symlink(120000) 或 gitlink(160000)，白名单只按后缀与 blob 判，不核
+#      对象类型。实测本仓全历史记录层权限位只有 100644，此形态在本仓不出现。
 # 要彻底关闭 ①② 须引入提交签名，属另一张票的范围。
 _p04_judge() {
   P04_REPO=$REPO P04_TARGET=$TARGET P04_HEAD=$R_HEAD \
@@ -87,7 +102,8 @@ PASS_VERDICTS = {'PASS', 'PASS_WITH_NOTES'}
 SHA_CHARS = set('0123456789abcdef')
 EXECUTABLE_SUFFIXES = ('.sh', '.bash', '.zsh', '.py', '.pl', '.rb', '.js', '.ts',
                        '.jar', '.bat', '.ps1', '.exe', '.bin', '.so', '.dylib')
-# 记录载体白名单：本仓记录层与允许集的真实载体只有这些后缀（全历史 3248 个 blob 实测）。
+# 记录载体白名单：本仓记录层与允许集的真实载体只有这些后缀（实测：记录层 2647 blob 为
+# .json/.md，允许集 601 blob 为 .yaml/.jsonl；合计 3248，三者口径不同，见文件头）。
 RECORD_SUFFIXES = ('.json', '.jsonl', '.md', '.yaml', '.yml')
 
 
@@ -151,23 +167,86 @@ def qualifying(shown_path, shown_body, known_ids):
         return False
     if reviewer in implementers:
         return False
-    # 作者核验取「全部触及该收据的提交」，不是只看最后一个。本仓的「审查证据复绑」
+    # 作者核验取「全部触及该收据内容的提交」，不是只看最后一个。本仓的「审查证据复绑」
     # （rebase 后重绑 base/head/diff，属常规动作）会改写收据，若只核最后作者，则任意
-    # 实现者伪造的旧收据只要之后被审查者复绑一次即转为合格（三轮审查实测）。
-    # 必须带 --follow：不带时 git log 只沿「当前路径」回溯，一次改名即把改名前的历史整段
-    # 截断。四轮审查给出端到端利用：实现者先把伪造收据提交在任意暂存名下，再由可信审查者
-    # 身份 git mv 到规范路径，作者核验只见得到改名那一次提交，伪造者身份被抹掉（实测现役
-    # 引擎对该夹具判 conformant，未审产品件被一并放行）。
+    # 实现者伪造的旧收据只要之后被审查者复绑一次即转为合格（三轮审查 B 实测）。
+    #
+    # 两条通道取并集（各自堵住对方的一种绕过，实测见文件头）：
+    #   ① git log --follow —— 沿改名链回溯。不带 --follow 时一次改名即截断前缀历史
+    #      （四轮审查实测：暂存名 git mv 到规范路径，作者核验只见改名那一次）。
+    #   ② 非可信身份「仅空白差异」副本 —— 按内容认同一份记录。堵住 --follow 的断链：先删除、
+    #      再从规范路径新建（或改一处空白再新建），--follow 只看到新建那一次（五轮审查实测）。
+    # 都是「多核几个作者」的方向，不会漏出可冒充的提交；任一通道失败一律 fail-closed。
     authors = git('log', '--follow', '--format=%ae', target, '--', shown_path)
     if authors.returncode != 0:
         return False
     seen = [a for a in authors.stdout.split() if a]
+    near = _p04_untrusted_same_content_authors(target, shown_path)
+    if near is None:
+        return False
+    seen.extend(near)
+    seen = [a for a in seen if a]
     if not seen:
         return False
     for author in seen:
         if author not in trusted or author in implementers:
             return False
     return True
+
+
+def _p04_untrusted_same_content_authors(target, shown_path):
+    """非可信身份的提交里，有没有与本案收据「仅空白差异」的副本；返回那些提交的作者。
+
+    判据是「规范化后逐字节相等」——去掉全部空白与 BOM 再比较。不用行集合：行集合会漏掉
+    「同一行里改一个字符」的变体，也会把「行序被打乱的独立文件」误判成同一份。
+
+    候选集由 git 自己筛，不逐提交扫描：`git log -S<标志行>` 只回带该行增删的提交，再在
+    这批提交里排除可信审查者、比对规范化全文。收据里必有一行 `"head_sha": "<40 位>"`，
+    它唯一标识一份收据，作为 -S 的检索键足够精确。
+    取不到任何一环即 None（fail-closed）。
+    """
+    shown = git('show', '%s:%s' % (target, shown_path))
+    if shown.returncode != 0:
+        return None
+    wanted = _p04_squash(shown.stdout)
+    if not wanted:
+        return None
+    anchor = ''
+    for line in shown.stdout.splitlines():
+        if '"head_sha"' in line:
+            anchor = line.strip().rstrip(',')
+            break
+    if not anchor:
+        return None
+    cands = git('log', '-S%s' % anchor, '--format=%ae%x09%H', target)
+    if cands.returncode != 0:
+        return None
+    hits = []
+    for row in cands.stdout.splitlines():
+        fields = row.split('\t')
+        if len(fields) != 2:
+            continue
+        author, commit = fields
+        if author in trusted and author not in implementers:
+            continue
+        names = git('show', '--name-only', '--diff-filter=AM', '--format=', commit)
+        if names.returncode != 0:
+            return None
+        for path in names.stdout.splitlines():
+            if not path.endswith('.json'):
+                continue
+            body = git('show', '%s:%s' % (commit, path))
+            if body.returncode != 0:
+                continue
+            if _p04_squash(body.stdout) == wanted:
+                hits.append(author)
+                break
+    return hits
+
+
+def _p04_squash(text):
+    """去掉全部空白与 BOM 后的文本指纹（用于「仅空白差异」的比较）。"""
+    return ''.join(text.replace('\ufeff', '').split())
 
 
 def receipt_ranges(known_ids):
@@ -281,7 +360,6 @@ def is_record_payload(commit, path):
                 except ValueError:
                     return False
     return True
-    return any(blob.startswith(magic) for magic in EXECUTABLE_MAGIC)
 
 
 def main():
