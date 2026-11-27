@@ -49,12 +49,14 @@
 # `--follow` 连删除点之前的历史也一并丢掉，现役引擎对该夹具判 conformant、未审产品件放行。
 # 故作者核验取两条通道的并集：
 #   ① `git log --follow`：沿改名链回溯（管「改名」这一种搬移）。
-#   ② 非可信身份「仅空白差异」副本：按内容认同一份记录（管「删除后重建」与「改空白再重建」，
-#      改名也在其覆盖内）。候选集由 `git log -S<40 位裸 sha>` 交 git 筛，不逐提交扫描——
-#      逐提交扫描会把真实仓审计从 45 秒拖到 5 分钟以上仍未完。
-#      检索键必须是排版无关的片段：用 `"head_sha": "<sha>"` 整行时，暂存件写成紧凑 JSON
-#      （`"head_sha":"…"`）就选不中，预筛严于终判、绕过链复活（六轮审查实测）。候选路径
-#      同样按记录载体白名单判，不写死 `.json`（暂存名写成 `.md` 时曾整段漏掉）。
+#   ② 非可信身份「内容等价」副本：按内容认同一份记录（管「删除后重建」与「改排版再重建」，
+#      改名也在其覆盖内）。命中判据对记录层全部 blob 逐个算一次规范化：JSON 解析后对字符串值
+#      去全部空白并小写、对象按键排序，解析失败退回「原文去空白去 BOM 小写」；内容规范化后
+#      相等即同一份记录，再用 `git log --find-object=<blob>` 反查引入它的提交取作者。
+#      这里刻意**不做**任何文本检索预筛：六轮审查实测紧凑 JSON（`"head_sha":"…"`）会漏，
+#      七轮审查再实测 sha 值内插空格、`\\u` 转义、大写十六进制的写法全部漏——凡「预筛用文本、
+#      终判用语义」两套判据的方案，下一种合法写法就能破。故预筛即终判，只有一个判据。
+#      一次全量枚举 + batch 读 + 规范化约 0.5 秒；结果按进程缓存，否则 111 份收据 × 1.8 秒。
 #      「新建时内容有实质差异」这一情形②认不出，见残余风险④。
 # 两条都是「多核几个作者」的方向；任一通道出错一律 fail-closed。
 # 任何一次 git 调用失败都不得当作「没有改动」：diff、ls-tree、票索引取不到整条判 UNKNOWN；
@@ -72,9 +74,9 @@
 #   ④ 两条通道都在「按内容或按路径找历史」这一层。仍未堵住的是「先删除、再从规范路径
 #      **新建**，且新建内容与暂存件在**去全部空白后也不相等**」——此时 ① 断链、② 认不出，
 #      那份收据在系统眼里就是审查者新写的一份。须另立兜底（提交签名）。
-#      注：六轮审查把 ② 的两处退化补齐了（检索键改 40 位裸 sha，候选路径改按记录载体
-#      白名单判），故「紧凑 JSON」「暂存名非 .json」不再构成绕过；但「内容有实质差异」
-#      这一类仍在 ④ 的范围之内，不可按本条以为 ② 覆盖了所有重建方式。
+#      注：六轮、七轮审查把 ② 的退化逐层补齐后，判据只剩内容规范化这一条，故「紧凑 JSON」
+#      「sha 内插空格」「转义写 sha」「大写十六进制」「暂存名非 .json」都不再构成绕过；
+#      但「内容有实质差异」这一类仍在 ④ 的范围之内，不可按本条以为 ② 覆盖了所有重建方式。
 #   ⑤ merge 提交的逐提交路径判定依赖 combined diff：`git show --name-status` 对 merge 只列
 #      「相对两个父提交都不同」的文件。实测本仓 95 个 merge：59 个输出为空、19 个含产品件
 #      路径、17 个只含记录层路径。前两类都不满足「仅改记录层」，只能走 base..head 区间归属；
@@ -82,9 +84,10 @@
 #      断言，属存量行为。
 #   ⑥ 记录层路径若是 symlink(120000) 或 gitlink(160000)，白名单只按后缀与 blob 判，不核
 #      对象类型。实测本仓全历史记录层权限位只有 100644，此形态在本仓不出现。
-#   ⑦ 作者核验通道②的结构性风险：预筛（`git log -S`）与终判（去空白等价）用不同判据，
-#      凡是让「检索键」不再逐字节出现的排版，候选集都会漏项——六轮审查的紧凑 JSON 即其
-#      第一个实例。后续扩展该通道时，检索键必须取与排版无关的片段（如 sha 裸串）。
+#   ⑦ 已关闭（保留记录）：曾存在「预筛用文本检索、终判用语义等价」两套判据的结构性风险，
+#      六轮、七轮审查各给出一种破法。现 ② 只剩一条判据（全量枚举 blob + 统一规范化），
+#      预筛即终判，该风险不再成立。改动本通道时**不得再引入任何文本检索预筛**，
+#      否则本风险立即复活。
 # 要彻底关闭 ①②④ 须引入提交签名，属另一张票的范围。
 _p04_judge() {
   P04_REPO=$REPO P04_TARGET=$TARGET P04_HEAD=$R_HEAD \
@@ -205,65 +208,152 @@ def qualifying(shown_path, shown_body, known_ids):
 
 
 def _p04_untrusted_same_content_authors(target, shown_path):
-    """非可信身份的提交里，有没有与本案收据「仅空白差异」的副本；返回那些提交的作者。
+    """历史上存在与本案收据「语义等价」的副本时，返回那些副本的提交作者。
 
-    判据是「规范化后逐字节相等」——去掉全部空白与 BOM 再比较。不用行集合：行集合会漏掉
-    「同一行里改一个字符」的变体，也会把「行序被打乱的独立文件」误判成同一份。
+    判据只有一套：`_p04_canon`。它先把文本按 JSON 解析，再对树做递归规范化（字符串值去
+    全部空白并折小写、字典按键排序、其余原样）；解析失败才退回「去空白＋小写」的文本
+    指纹。规范化后相等的两份内容就是「同一份记录」，与它是怎么排版的无关。
 
-    候选集由 git 自己筛，不逐提交扫描：`git log -S<检索键>` 只回带该键增删的提交，再在
-    这批提交里排除可信审查者、比对规范化全文。
+    这里刻意**不做文本检索预筛**。前一轮用 `git log -S<裸 sha>` 做候选集，等于让预筛依赖
+    「sha 在源文件里连续出现且是小写」这条排版假设——终判却是语义等价，两套判据，实现者
+    只要在 sha 中间插一个空格、写成 `\\u0037\\u0037…` 转义、或用大写十六进制，预筛就失明
+    而终判照样认定「同一份」（七轮审查三种形态实测全部放行，未审产品件被放行）。
+    换成任何「更像样」的检索键都只是换一条排版假设。
 
-    检索键必须是**与排版无关**的那一段：取收据里 head_sha 的 40 位裸串，不取
-    `"head_sha": "<sha>"` 整行。整行做键时预筛比终判严——实现者把暂存件写成紧凑 JSON
-    （`"head_sha":"…"`，无空格）后该行不再逐字节相同，`-S` 选不中，去空白后完全相等的
-    内容根本进不了候选集（六轮审查实测：紧凑件与规范件 squash 相等，仍判 conformant）。
-    裸 sha 串在两种排版下都连续出现，预筛与终判因此对齐。
+    改为按内容建索引：一次性枚举记录层全部 blob、一次 `cat-file --batch` 批量取内容、逐个
+    用同一套判据算规范形，建成「规范形 → blob 列表」的倒排表；此后每份收据只做一次字典
+    查找。预筛就是终判，两者不可能再不一致。
 
-    候选路径按**记录载体白名单**判，不写死 `.json`：暂存件写成 `staging.md` 时同样进候选
-    （六轮审查实测漏判）。读不到任何一环即 None（fail-closed）。
+    索引必须全局复用：一份收据一次全量扫描在真仓是 1.8 秒，而他票收据有 111 份，逐份重扫
+    会把单票审计拖到三分半（实测）。故索引与 `--find-object` 结果都按进程缓存。
+
+    命中的 blob 用 `git log --find-object` 反查「哪些提交引入了这个 blob」，作者全部纳入
+    核验。`--find-object` 按对象 id 匹配，与路径与文本都无关，因此改名、删除重建、改排版
+    重建都在覆盖内。
+
+    取不到任何一环即 None（fail-closed）。
     """
     shown = git('show', '%s:%s' % (target, shown_path))
     if shown.returncode != 0:
         return None
-    wanted = _p04_squash(shown.stdout)
-    if not wanted:
+    wanted = _p04_canon(shown.stdout)
+    if wanted is None:
         return None
-    try:
-        body = json.loads(shown.stdout)
-    except ValueError:
+
+    index = _p04_record_index()
+    if index is None:
         return None
-    anchor = body.get('head_sha') if isinstance(body, dict) else None
-    if not is_sha(anchor):
+    shas = index.get(wanted) or []
+    authors = []
+    for sha in shas:
+        found = _p04_blob_authors(sha)
+        if found is None:
+            return None
+        authors.extend(found)
+    return authors
+
+
+_RECORD_INDEX = None
+_BLOB_AUTHORS = {}
+
+
+def _p04_record_index():
+    """记录层全历史 blob 的「规范形 → [blob]」倒排表；进程内只建一次。
+
+    取不到对象清单或批量读失败即 None（fail-closed，调用方据此判污染）。
+    """
+    global _RECORD_INDEX
+    if _RECORD_INDEX is not None:
+        return _RECORD_INDEX
+
+    listed = git('rev-list', '--objects', '--all', '--', RECORD_PREFIX, RECORD_LEDGER)
+    if listed.returncode != 0:
         return None
-    cands = git('log', '-S%s' % anchor, '--format=%ae%x09%H', target)
-    if cands.returncode != 0:
-        return None
-    hits = []
-    for row in cands.stdout.splitlines():
-        fields = row.split('\t')
+    blobs = []
+    for line in listed.stdout.splitlines():
+        fields = line.split(' ', 1)
         if len(fields) != 2:
             continue
-        author, commit = fields
-        if author in trusted and author not in implementers:
-            continue
-        names = git('show', '--name-only', '--diff-filter=AM', '--format=', commit)
-        if names.returncode != 0:
+        sha, path = fields
+        if os.path.splitext(path)[1].lower() in RECORD_SUFFIXES:
+            blobs.append(sha)
+    if not blobs:
+        return None
+
+    batch = subprocess.run(('git', '-C', repo, 'cat-file', '--batch'),
+                           input=('\n'.join(blobs) + '\n').encode(),
+                           capture_output=True)
+    if batch.returncode != 0:
+        return None
+    data = batch.stdout
+    index = {}
+    pos = 0
+    for sha in blobs:
+        if pos >= len(data):
             return None
-        for path in names.stdout.splitlines():
-            if os.path.splitext(path)[1].lower() not in RECORD_SUFFIXES:
-                continue
-            body = git('show', '%s:%s' % (commit, path))
-            if body.returncode != 0:
-                continue
-            if _p04_squash(body.stdout) == wanted:
-                hits.append(author)
-                break
-    return hits
+        nl = data.find(b'\n', pos)
+        if nl < 0:
+            return None
+        header = data[pos:nl].split()
+        pos = nl + 1
+        if len(header) < 3:
+            # 形如 `<sha> missing`：该对象不存在，跳过这一个。
+            continue
+        if header[1] != b'blob':
+            continue
+        try:
+            size = int(header[2])
+        except ValueError:
+            return None
+        body = data[pos:pos + size]
+        pos += size + 1
+        canon = _p04_canon(body.decode('utf-8', 'replace'))
+        if canon is None:
+            continue
+        index.setdefault(canon, []).append(sha)
+    _RECORD_INDEX = index
+    return index
 
 
-def _p04_squash(text):
-    """去掉全部空白与 BOM 后的文本指纹（用于「仅空白差异」的比较）。"""
-    return ''.join(text.replace('\ufeff', '').split())
+def _p04_blob_authors(sha):
+    """引入该 blob 的全部提交作者（同一 blob 只查一次）。"""
+    if sha in _BLOB_AUTHORS:
+        return _BLOB_AUTHORS[sha]
+    log = git('log', '--all', '--format=%ae', '--find-object=%s' % sha)
+    if log.returncode != 0:
+        return None
+    found = [a for a in log.stdout.split() if a]
+    _BLOB_AUTHORS[sha] = found
+    return found
+
+
+def _p04_canon(text):
+    """收据内容的规范形：JSON 语义等价即同一份记录，与排版无关。
+
+    字符串值去掉全部空白并折小写——`"verdict":   "PASS"`、`"PASS"`、`"pass"` 视为同一值；
+    字典按键排序——字段顺序不影响身份；数组保序（顺序变了的不是同一份）。非 JSON 文本
+    退回「去全部空白＋折叠 BOM＋小写」的文本指纹，覆盖 `.md` 等非 JSON 记录载体。
+    """
+    if not isinstance(text, str):
+        return None
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return ('raw', ''.join(text.replace('\ufeff', '').split()).lower())
+
+    def walk(node):
+        if isinstance(node, str):
+            return ('s', ''.join(node.split()).lower())
+        if isinstance(node, bool) or node is None or isinstance(node, (int, float)):
+            return ('v', node)
+        if isinstance(node, list):
+            return ('l', tuple(walk(x) for x in node))
+        if isinstance(node, dict):
+            return ('d', tuple(sorted((k, walk(v)) for k, v in node.items())))
+        return ('?', repr(node))
+
+    return ('json', walk(body))
+
 
 
 def receipt_ranges(known_ids):
