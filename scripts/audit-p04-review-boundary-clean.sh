@@ -50,8 +50,12 @@
 # 故作者核验取两条通道的并集：
 #   ① `git log --follow`：沿改名链回溯（管「改名」这一种搬移）。
 #   ② 非可信身份「仅空白差异」副本：按内容认同一份记录（管「删除后重建」与「改空白再重建」，
-#      改名也在其覆盖内）。候选集由 `git log -S<head_sha 行>` 交 git 筛，不逐提交扫描——
+#      改名也在其覆盖内）。候选集由 `git log -S<40 位裸 sha>` 交 git 筛，不逐提交扫描——
 #      逐提交扫描会把真实仓审计从 45 秒拖到 5 分钟以上仍未完。
+#      检索键必须是排版无关的片段：用 `"head_sha": "<sha>"` 整行时，暂存件写成紧凑 JSON
+#      （`"head_sha":"…"`）就选不中，预筛严于终判、绕过链复活（六轮审查实测）。候选路径
+#      同样按记录载体白名单判，不写死 `.json`（暂存名写成 `.md` 时曾整段漏掉）。
+#      「新建时内容有实质差异」这一情形②认不出，见残余风险④。
 # 两条都是「多核几个作者」的方向；任一通道出错一律 fail-closed。
 # 任何一次 git 调用失败都不得当作「没有改动」：diff、ls-tree、票索引取不到整条判 UNKNOWN；
 # log 失败该路径判污染；name-status 取不到即判「不是记录层」（票 362 一轮审查 B2/B3）。
@@ -65,9 +69,12 @@
 #   ③ 本分片不核收据自身的 P09 时效与 P10 验收明细（他票收据只核 verdict 三值与字段形态），
 #      故一份「verdict=PASS 但 acceptance 全 fail」的他票收据仍被采信。收紧会误伤历史收据，
 #      属另一张票的范围。
-#   ④ 两条通道都在「按内容或按路径找历史」这一层。若伪收据先删除、再从规范路径**新建**，
-#      且新建时内容改到「去空白后也不等」，则 ① 断链、② 认不出，两者都失去线索。此时那份
-#      收据在系统眼里就是审查者新写的一份，与实现者那笔提交无关联——须另立兜底（提交签名）。
+#   ④ 两条通道都在「按内容或按路径找历史」这一层。仍未堵住的是「先删除、再从规范路径
+#      **新建**，且新建内容与暂存件在**去全部空白后也不相等**」——此时 ① 断链、② 认不出，
+#      那份收据在系统眼里就是审查者新写的一份。须另立兜底（提交签名）。
+#      注：六轮审查把 ② 的两处退化补齐了（检索键改 40 位裸 sha，候选路径改按记录载体
+#      白名单判），故「紧凑 JSON」「暂存名非 .json」不再构成绕过；但「内容有实质差异」
+#      这一类仍在 ④ 的范围之内，不可按本条以为 ② 覆盖了所有重建方式。
 #   ⑤ merge 提交的逐提交路径判定依赖 combined diff：`git show --name-status` 对 merge 只列
 #      「相对两个父提交都不同」的文件。实测本仓 95 个 merge：59 个输出为空、19 个含产品件
 #      路径、17 个只含记录层路径。前两类都不满足「仅改记录层」，只能走 base..head 区间归属；
@@ -75,7 +82,10 @@
 #      断言，属存量行为。
 #   ⑥ 记录层路径若是 symlink(120000) 或 gitlink(160000)，白名单只按后缀与 blob 判，不核
 #      对象类型。实测本仓全历史记录层权限位只有 100644，此形态在本仓不出现。
-# 要彻底关闭 ①② 须引入提交签名，属另一张票的范围。
+#   ⑦ 作者核验通道②的结构性风险：预筛（`git log -S`）与终判（去空白等价）用不同判据，
+#      凡是让「检索键」不再逐字节出现的排版，候选集都会漏项——六轮审查的紧凑 JSON 即其
+#      第一个实例。后续扩展该通道时，检索键必须取与排版无关的片段（如 sha 裸串）。
+# 要彻底关闭 ①②④ 须引入提交签名，属另一张票的范围。
 _p04_judge() {
   P04_REPO=$REPO P04_TARGET=$TARGET P04_HEAD=$R_HEAD \
     P04_EVIDENCE_REL=$EVIDENCE_REL P04_ALLOW_AFTER=$ALLOW_AFTER \
@@ -200,10 +210,17 @@ def _p04_untrusted_same_content_authors(target, shown_path):
     判据是「规范化后逐字节相等」——去掉全部空白与 BOM 再比较。不用行集合：行集合会漏掉
     「同一行里改一个字符」的变体，也会把「行序被打乱的独立文件」误判成同一份。
 
-    候选集由 git 自己筛，不逐提交扫描：`git log -S<标志行>` 只回带该行增删的提交，再在
-    这批提交里排除可信审查者、比对规范化全文。收据里必有一行 `"head_sha": "<40 位>"`，
-    它唯一标识一份收据，作为 -S 的检索键足够精确。
-    取不到任何一环即 None（fail-closed）。
+    候选集由 git 自己筛，不逐提交扫描：`git log -S<检索键>` 只回带该键增删的提交，再在
+    这批提交里排除可信审查者、比对规范化全文。
+
+    检索键必须是**与排版无关**的那一段：取收据里 head_sha 的 40 位裸串，不取
+    `"head_sha": "<sha>"` 整行。整行做键时预筛比终判严——实现者把暂存件写成紧凑 JSON
+    （`"head_sha":"…"`，无空格）后该行不再逐字节相同，`-S` 选不中，去空白后完全相等的
+    内容根本进不了候选集（六轮审查实测：紧凑件与规范件 squash 相等，仍判 conformant）。
+    裸 sha 串在两种排版下都连续出现，预筛与终判因此对齐。
+
+    候选路径按**记录载体白名单**判，不写死 `.json`：暂存件写成 `staging.md` 时同样进候选
+    （六轮审查实测漏判）。读不到任何一环即 None（fail-closed）。
     """
     shown = git('show', '%s:%s' % (target, shown_path))
     if shown.returncode != 0:
@@ -211,12 +228,12 @@ def _p04_untrusted_same_content_authors(target, shown_path):
     wanted = _p04_squash(shown.stdout)
     if not wanted:
         return None
-    anchor = ''
-    for line in shown.stdout.splitlines():
-        if '"head_sha"' in line:
-            anchor = line.strip().rstrip(',')
-            break
-    if not anchor:
+    try:
+        body = json.loads(shown.stdout)
+    except ValueError:
+        return None
+    anchor = body.get('head_sha') if isinstance(body, dict) else None
+    if not is_sha(anchor):
         return None
     cands = git('log', '-S%s' % anchor, '--format=%ae%x09%H', target)
     if cands.returncode != 0:
@@ -233,7 +250,7 @@ def _p04_untrusted_same_content_authors(target, shown_path):
         if names.returncode != 0:
             return None
         for path in names.stdout.splitlines():
-            if not path.endswith('.json'):
+            if os.path.splitext(path)[1].lower() not in RECORD_SUFFIXES:
                 continue
             body = git('show', '%s:%s' % (commit, path))
             if body.returncode != 0:
@@ -322,8 +339,9 @@ def is_record_payload(commit, path):
     黑名单（只认 `#!`、ELF 等魔数）永远漏下一种包装：带 BOM 的 shebang、前导空格、
     `.pyc`、`Makefile`、以及把 `; rm -rf /` 塞进 `{}` 里冒充 JSON 的 `evil.json`。
     改为只放行「有明确结构的记录载体」：后缀在三类之内、无 NUL、可解码 UTF-8，
-    且 JSON/JSONL 必须能真正解析。依据是本仓全历史实测——记录层 651 个文件全部是
-    `100644` 的 `.json` / `.md`，三元组之外没有真实载体被误伤。
+    且 JSON/JSONL 必须能真正解析。依据是本仓全历史实测——记录层 2647 个 blob 的载体
+    全在 `.json`(1549) 与 `.md`(1098) 两类之内、权限位全 `100644`，允许集 601 个 blob
+    为 `.yaml`/`.jsonl`；三元组之外没有真实载体被误伤。
 
     读该提交的 blob（不是工作盘）：工作盘内容不构成提交内容。该提交没有这个路径的 blob
     时按「删除」对待——删除记录文件不引入任何载体内容，属记录层动作；改名源路径本就不在
