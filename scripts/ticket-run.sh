@@ -1,75 +1,7 @@
 #!/bin/sh
-# Input: <NN> <command> [args]——command ∈ next|start|contract|record|verify-dispatch|verify-full|repair
-#        （可恢复协调器子命令），或 legacy implementation|review|commit。NN 定位唯一
-#        任务票；repo-root 缺省按脚本落位推导（verify-full 例外：缺省只按 cwd 所在站
-#        推导，显式 repo-root 可为主仓根或站）。contract 收 implementation|review；
-#        record 收收据 JSON 文件；verify-dispatch 收 implementation|review
-#        与可选合同文件；next 另收 --clear-intent（显式清除残留 intent）；
-#        verify-full 另收 --keep（成功也保留完整副本）。
-# Output: 各子命令各自只做一步、只经已登记幂等工具产生副作用，并在有副作用动作前写
-#         intent（<git-common-dir>/ticket-run/<NN>.intent，逐步 started/done），故同一
-#         命令失败后重跑即收敛；无法判定的状态返回 decision-required 而非猜测：
-#         next      只读推导下一步，恰打印「ticket-run: 下一步: <token>」与原因行；
-#                   索引状态 planned（计划态，票 328）不推导 start——打印 decision-required
-#                   并指路 ticket-ops authorize（计划卡不计入待办前沿、不可被 start 领取）；
-#                   intent 显示上次未完成步骤时另打一行恢复提示。恢复提示先对照该命令
-#                   的索引前置（start 只接受 ready|in_progress），前置不满足即
-#                   decision-required 并给出登记清除路径 next --clear-intent，不得提示
-#                   重跑一条会被前置拒绝的命令；decision-required 时 exit 1（与「有下
-#                   一步」的 exit 0 可凭退出码区分）。next --clear-intent 只清已判不可
-#                   收敛的残留：删除前打印原内容；残留仍可收敛时拒绝并 exit 1。
-#         start     备料（按票生成并打印备料单）→ 建站（worktree-add --manifest，站内文件集
-#                   恰为备料单，建站即双向对账）→ 领取（ticket-ops take）；站已在位
-#                   且分支正确即跳过建站，索引已是 in_progress 即走 ticket-ops 幂等重放；
-#                   输出站路径、票状态与下一步。
-#         add-file  补料：<path> 追加进站内备料单（info/material-manifest）并记 intent，
-#                   受跟踪漏料顺带稀疏放行物化；实参是目录时按 HEAD 跟踪面递归展开为
-#                   逐件文件行（清单不写目录字面量，intent 记 dir-expand 与件数）；重复
-#                   补料幂等；无备料单的存量站拒绝。
-#         contract  渲染 implementation|review 合同，stdout 恰两行机器契约（站路径＋
-#                   合同文件），不写任何状态载体。
-#         record    收据按 receipt.schema.json 字段合同校验后幂等落位到站内证据路径；
-#                   同内容重跑收敛，不同内容返回 decision-required（证据不可静默覆盖）。
-#         verify-dispatch  重渲染票面 dispatch.<stage> 并与给定合同文件逐字比对；
-#                   缺阶段对象/缺键/空白值、合同文件缺失、合同漂移三类拒绝。
-#         verify-full  检验台：把站工作树（HEAD＋未提交改动，含未跟踪且未忽略件）做成
-#                   快照并 clone 出完整副本，跑
-#                   dev/tests/test-runner.sh --suite all --require-full 与 dev/check-package.sh，
-#                   全量输出落 <git-common-dir>/ticket-run/logs/<NN>-<UTC>.log；记录
-#                   <git-common-dir>/ticket-run/<NN>.verify-full.json（schema_version/
-#                   ticket_id/head_sha/tree_sha/dirty_count/started_at/finished_at/
-#                   total_assertions/skip_count/suites_failed/check_package/passed/log_path），
-#                   供 merge-ticket 合并前按树指纹核对。成功删副本 exit 0；失败保留副本与
-#                   日志 exit 1；--keep 成功也保留。跳过即红（--require-full 逐条指名）。
-#         repair    安全、幂等、追加式纠偏：补建缺失站（worktree-add）、重建派生投影
-#                   （generate-progress 再生 progress-current.md）、检测 main 直提并给
-#                   工具化迁移建议（拒绝执行 rebase/amend/force-push）、缺 Review 只给
-#                   pending-review 或 decision-required。只写站与派生投影，不改写索引/
-#                   README/账本/票本体，不生成任何审查结论；结果 token 见下。
-#         legacy implementation|review  渲染合同；implementation 缺站时经 worktree-add
-#                   合同入口创建（旧语义原样保留）。legacy commit 在授权记录翻转时，于
-#                   产品提交后把 checkpoint.commit（committed_at＋product commit）原子写入
-#                   站内票本体，并与索引/投影一起收编进纯记录提交。记录收口段（票 271）
-#                   经共享库 record_lock_ensure 自取记录层写锁，覆盖「flip-index →
-#                   checkpoint.commit → 记录提交」全段；flip-index 以继承标记接管同一把
-#                   锁（不再自行取锁），段末按所有权释放。无授权翻转（none）时同样写
-#                   checkpoint.commit 并创建记录提交（票 283：stdout 恒有产品提交／
-#                   checkpoint.commit／记录提交三行，收口不以翻转存在为前提）。
-#                   票 272 起 checkpoint.commit 的字段级
-#                   改写经记录写入 module record-store.sh 的 record_set_json（唯一 JSON 引擎
-#                   json set 序列化＝ensure_ascii=False＋indent=2＋末尾换行，形态与拆出前
-#                   逐字节一致；票本体与索引路径经其路径表 ticket:<id>／index 解析）。
-#                   票 288 起纯记录提交经独立入口 record-commit.sh（--name ticket-run，
-#                   继承同锁窗口）创建，与 lane-commit 两段式第二段同一提交 plumbing；
-#                   记录路径白名单/前缀门/混提与 CAS 语义见该件头注，本件零提交实现。
-# Pos: 主 agent 唯一编排入口（可恢复协调器）；只组合 contract-build/worktree-add/
-#      ticket-ops 原子层，不读取或改写票状态逻辑，不直接写 index/README/账本/投影；
-#      状态写入唯一经 ticket-ops（票 243 核心）。intent 日志只落 Git 公共目录，不进
-#      版本控制面；next --clear-intent 是残留 intent 的唯一登记清除路径（只清已判不可
-#      收敛的残留，删除前打印原内容；仍可收敛时拒绝；不碰任何状态载体）。POSIX sh；
-#      JSON 读取仅经 json-validator.py。commit 不生成 User Review Checkpoint，不伪造
-#      用户裁决；record 只搬已产出的收据，不生成 verdict；repair 只做可重建面与检测，
-#      不生成 verdict、不把缺 Review 的票改成已审查。
+# Input: <NN> <command>（next/start/contract/record/verify-dispatch/verify-full/repair 与 legacy 三命令）及参数；repo-root 缺省按落位推导。
+# Output: 每子命令只做一步、副作用前写 intent（可恢复重跑收敛）；无法判定返回 decision-required；verify-full 全量运行并落检验记录。
+# Pos: 主 agent 唯一编排入口（可恢复协调器）——只组合 contract-build/worktree-add/ticket-ops 原子层，状态写入唯一经 ticket-ops。
 
 set -eu
 set -f
@@ -84,7 +16,7 @@ else
   exit 2
 fi
 
-# 记录写入 module（票 272）：票本体与索引路径经其路径表解析，checkpoint.commit 字段级
+# 记录写入 module：票本体与索引路径经其路径表解析，checkpoint.commit 字段级
 # 改写经 record_set_json（同一把记录层写锁＋唯一 JSON 引擎序列化）；缺失即 fail-closed。
 load_module "$(dirname "$0")/record-store.sh" '记录写入 module 缺失'
 
@@ -93,7 +25,7 @@ NL='
 TAB=$(printf '\t')
 
 set_next() {
-  # 全局簇唯一的赋值点（票 283 收敛）：$1=步骤 $2=原因
+  # 全局簇唯一的赋值点：$1=步骤 $2=原因
   NEXT_STEP=$1
   NEXT_REASON=$2
 }
@@ -218,7 +150,7 @@ case $cmd in
     done
     ;;
   start)
-    # 票 295：串行开工闸的显式豁免开关（--parallel-ok）；位置自由，repo-root 至多一个。
+    # 串行开工闸的显式豁免开关（--parallel-ok）；位置自由，repo-root 至多一个。
     parallel_ok=0
     while [ $# -gt 0 ]; do
       case $1 in
@@ -267,7 +199,7 @@ case $cmd in
     repo_root=${1:-}
     ;;
   verify-full)
-    # 票 350：检验台入口——在站内跑。--keep 成功也保留完整副本；repo-root 至多一个
+    # 检验台入口——在站内跑。--keep 成功也保留完整副本；repo-root 至多一个
     # （显式给＝主仓根或站；缺省只按 cwd 所在 worktree 推导，不借脚本落位猜仓库）。
     keep_copy=0
     vf_repo_explicit=0
@@ -317,11 +249,7 @@ else
 fi
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) || die2 '脚本目录不可解析'
 
-# ---- verify-full 站／主检定位（票 350）----
 # 检验台在站内跑：站＝cwd 所属 worktree（缺省），须有 .git 可解析且分支为 ticket/<NN>-*；
-# 主仓根＝站的 git-common-dir 父目录（票面/索引/日志/记录都落主仓侧）。显式给 repo-root
-# 时接受主仓根或站，一律按「该路径的 git-common-dir 父目录」归一为主仓根，站再由
-# 「<主仓>-wt/wt<NN>」派生（与其它子命令同口径）。
 if [ "$cmd" = 'verify-full' ]; then
   if [ "$vf_repo_explicit" = 1 ]; then
     _vf_common_rel=$(git -C "$repo_root" rev-parse --git-common-dir 2>/dev/null) || \
@@ -349,7 +277,7 @@ if [ "$cmd" = 'verify-full' ]; then
   esac
 fi
 
-# 票 269：唯一 JSON 引擎只认安装闭包同目录，不读包工作树副本；缺失 fail-closed
+# 唯一 JSON 引擎只认安装闭包同目录，不读包工作树副本；缺失 fail-closed
 _engine="${script_dir}/json-validator.py"
 [ -f "$_engine" ] || die2 "唯一 JSON 引擎缺失（安装闭包缺失）: ${_engine}——运行时依赖只认安装闭包（脚本同目录与 ../references/），不回退包工作树副本；缺失即安装不到位——请按 Agent Up 包 references/upgrade.md 升级或运行 scripts/install.sh 修补安装后重跑"
 contract_build="${script_dir}/contract-build.sh"
@@ -359,9 +287,6 @@ issues_dir="${repo_root}/$(dirname -- "$(record_path index)")"
 [ -d "$issues_dir" ] || die1 "票目录不存在: ${issues_dir}"
 # 票本体口径：<NN>-<slug>.json，slug 仅 [a-z0-9-]（与 ticket-record.schema.json 的 id
 # 口径同源），故票本体文件名不含点号；派生件（独立审查收据 <id>.review-evidence.json、
-# runs 侧派生同名件）文件名带点号，不参与定位。原实现按 <NN>-*.json 直接计数，同目录
-# 共存派生件即被算作第二件票，使已产出收据的票一律「定位命中 2 件」。此处先按 id 口径
-# 筛出票本体再计数：0 件与多件仍 fail-closed 报明。
 set +f
 hit_count=0
 hit_list=''
@@ -410,7 +335,6 @@ worktree_branch() {
   git -C "$worktree" rev-parse --abbrev-ref HEAD 2>/dev/null
 }
 
-# ---- 票 295 成本治理闸：串行开工闸与站基线自动快进 ----
 
 station_path_for() {
   # $1=票 id（<NN>-<slug>）：打印该票站目录路径（与 worktree 同源派生，不建目录）
@@ -425,9 +349,8 @@ station_is_valid() {
 }
 
 serial_start_gate() {
-  # 串行开工闸（票 295）：索引中除本票外存在 status=in_progress 且站目录在位的票即拒绝，
+  # 串行开工闸：索引中除本票外存在 status=in_progress 且站目录在位的票即拒绝，
   # 指名在途票与站路径；--parallel-ok 显式豁免并在 stdout 打印「并行豁免」记账行。
-  # 只读判定，拒绝路径零写入（不建站、不领取、不落 intent）。
   _ss_rows=$(python3 "$_engine" json rows "$index_file" issues id status 2>/dev/null) || _ss_rows=''
   _ss_busy=''
   _ss_busy_n=0
@@ -455,9 +378,8 @@ EOF
 }
 
 station_baseline_converge() {
-  # 站基线收敛（票 295）：站分支是 main 祖先且差异仅限 facts/ 记录面（无产品文件）时，
+  # 站基线收敛：站分支是 main 祖先且差异仅限 facts/ 记录面（无产品文件）时，
   # 自动 git -C <station> merge --ff-only <main-tip> 并打印一行记账；差异含产品文件则
-  # fail-closed 报错（decision-required），不改写历史、不自动 rebase。
   station_is_valid "$worktree" || return 0
   _bc_main=$(repair_main_ref 2>/dev/null) || return 0
   _bc_head=$(git -C "$worktree" rev-parse HEAD 2>/dev/null) || return 0
@@ -509,7 +431,7 @@ intent_record() {
 
 intent_last_field() {
   # $1=步骤 $2=列号（2=状态，4/5=载荷）$3=可选行状态过滤（如 started；缺省不过滤）
-  # 打印最后一条匹配行的该列，无匹配或列值为空返回非 0。票 283：三个 intent_last_* 收敛至此。
+  # 打印最后一条匹配行的该列，无匹配或列值为空返回非 0。：三个 intent_last_* 收敛至此。
   intent_ensure
   [ -f "$intent_file" ] || return 1
   awk -F "$TAB" -v step="$1" -v col="$2" -v want="${3:-}" \
@@ -519,8 +441,6 @@ intent_last_field() {
 record_effect_applied() {
   # 幂等实态判定：目标证据已在场，且源收据仍在场时内容逐字相同＝该步效果已落地。
   # 源收据被清理时退化为「intent 记的 kind 对应目标证据存在」——落位即效果成立；
-  # 内容不可再比对属已知限制（证据不可覆盖语义保证目标不会被后续改写）。
-  # 供 pending_intent_step 在崩溃于 mv 与 done 之间时判 record 是否仍算「未完成」。
   _rf=$(intent_last_field record 4 started 2>/dev/null) || _rf=''
   _rk=$(intent_last_field record 5 started 2>/dev/null) || _rk=''
   worktree_path_valid || return 1
@@ -577,7 +497,7 @@ compute_next() {
   fi
   case $_status in
     planned)
-      # 票 328：计划态不进待办前沿——不推导 start（不建站、不领取），指路 authorize 升格
+      # 计划态不进待办前沿——不推导 start（不建站、不领取），指路 authorize 升格
       set_next 'decision-required' '票处于 planned 计划态（先排后做、不计入待办前沿、不可被 start 领取）：须先经 ticket-ops authorize 升为 ready 才授权开工——计划卡只作文件记忆，不是开工授权'
       ;;
     ready)
@@ -623,7 +543,6 @@ compute_next() {
   esac
 }
 
-# ---- next：推导下一步（不落 intent；--clear-intent 仅清已判不可收敛的残留日志）----
 
 conveyor_next() {
   compute_next
@@ -632,7 +551,6 @@ conveyor_next() {
   if [ -n "$_pending" ]; then
     # 恢复提示须先对照该命令的状态前置：start 只接受 ready|in_progress。前置不满足时
     # 提示重跑会立刻被拒且 intent 永不清除（永不收敛），故归 decision-required 并给
-    # 登记清除路径；review_ready/review_pass/blocked 等非可领取状态同口径。
     case $_pending in
       worktree|take)
         case ${_status:-} in
@@ -697,18 +615,10 @@ conveyor_next() {
   exit 0
 }
 
-# ---- start：建站 → 领取（各步幂等工具，intent 先行）----
 
 worktree_fence_intact() {
   # 站完整性核验（skip 与新建主路径共用）：两种口径按站内状态自动选取——
-  # ① 有备料单（info/material-manifest，票 349 新口径站）：站内文件集须恰为清单——
-  #    清单在 HEAD 已跟踪件逐件在场、站内物化件逐件在清单里（双向对账，同建站时判定）；
-  #    开工后新建的未跟踪件不参与（归票面范围与收尾对账），add-file 补入件在清单里。
-  # ② 无备料单（存量站）：栅栏配置与 delivery.rules main-only 清单同源，口径不变。
-  # 返回 0=完整；2=解析器缺失/解析破坏；3=main-only 节未声明；4=sparseCheckout 未设；
-  # 5=清单件不在场（栅栏未生效）；6=索引非空但工作树有删除记录（不完整）；
-  # 7=sparse 配置缺 main-only 排除规则；8=索引为空（未物化）；
-  # 9=站内有清单外文件（多料，新口径双向对账反向）。
+  # ① 有备料单：站内文件集须恰为清单——
   _fence_path=''
   _fence_gitdir=$(git -C "$worktree" rev-parse --absolute-git-dir 2>/dev/null) || return 2
   _fence_manifest="${_fence_gitdir}/info/material-manifest"
@@ -719,7 +629,6 @@ worktree_fence_intact() {
   _fence_status=$(git -C "$worktree" status --porcelain 2>/dev/null) || return 2
   # 空索引窗口（--no-checkout 后 read-tree 前被杀）单独判「未物化」；非新口径站再按
   # 删除记录判「工作树不完整」。新口径站（有备料单）的删除交由下方清单双向对账
-  # 指名具体件——同一状态只报一次，且报文点名差异项。
   _fence_deleted=0
   if printf '%s\n' "$_fence_status" | grep -qE '^(D | D|DD)'; then
     [ -n "$_fence_files" ] || return 8
@@ -791,7 +700,6 @@ worktree_fence_require() {
   esac
 }
 
-# ---- 站构建/守卫共享实现（票 283 去重：start 与 repair 原各一份）----
 station_guard_existing() {
   # $1=场景注记（拼进 fail-closed 报文）；站已存在时的分支/形态守卫
   worktree_path_valid || \
@@ -833,7 +741,7 @@ conveyor_start() {
     *) die1 "decision-required: start 只接受 ready|in_progress，实际 ${_status}" ;;
   esac
 
-  # 备料单（票 349）：推导唯一实现＝worktree-add.sh --print-manifest（本件不复制推导），
+  # 备料单：推导唯一实现＝worktree-add.sh --print-manifest（本件不复制推导），
   # 建站按同一份清单物化并双向对账；站已在位时同样打印，供执行体核对站内文件集。
   _plan_wa="${script_dir}/worktree-add.sh"
   [ -r "$_plan_wa" ] || die2 "建站原子层缺失: ${_plan_wa}"
@@ -865,7 +773,6 @@ conveyor_start() {
 
   # 领取账本行：日期与 ticket-ops 的 updated_at 同源（本地 date +%F），否则本地
   # 00:00–07:59 领取时 UTC 日期落后一天，重跑会因日期不同落第二条账本行。
-  # 索引已 in_progress（重放）时取索引 updated_at 的日期，跨午夜重跑仍是同一行。
   _ledger_date=$(date '+%F')
   if [ "$_status" = 'in_progress' ]; then
     _updated=$(index_updated_at) || _updated=''
@@ -889,7 +796,6 @@ conveyor_start() {
   exit 0
 }
 
-# ---- add-file：补料（票 349；目录实参递归展开，票 350 AC6）----
 
 # 补料取件：清该件 skip-worktree 后按路径从 HEAD 取件。只碰这一条路径——整树
 # `read-tree -mu HEAD` 会把站内未提交改动整体丢回 HEAD，绝不能用来补料。
@@ -1000,7 +906,6 @@ conveyor_add_file() {
   exit 0
 }
 
-# ---- contract：渲染合同（纯函数，站必须在位）----
 
 conveyor_contract() {
   worktree_path_valid || die1 "站不存在或不是有效 Git worktree（先 start）: ${worktree}"
@@ -1015,8 +920,7 @@ conveyor_contract() {
 }
 
 # ---- record：收据字段合同校验＋幂等落位 ----
-# 票 321：字段合同只认安装闭包邻接 schema，运行时经 json-validator.py 的 schema 模式校验，
-# 脚本零字段常量（拒绝集由 schema 单源决定；ticket_id 与票文件的跨文档一致性在此核对）。
+# 字段合同只认安装闭包邻接 schema，运行时经 json-validator.py 的 schema 模式校验，
 
 _receipt_schema_dir="${script_dir}/../references/schemas"
 if _receipt_schema_phys=$(CDPATH='' cd -- "$_receipt_schema_dir" 2>/dev/null && pwd -P); then
@@ -1071,7 +975,6 @@ conveyor_record() {
   exit 0
 }
 
-# ---- repair：安全、幂等、追加式纠偏（四类动作，状态载体零改写）----
 
 repair_main_ref() {
   # 打印 main（或 master）提交 OID；两者皆无返回非 0
@@ -1090,7 +993,6 @@ repair_divergence_base() {
 repair_main_direct() {
   # 打印 main 直提候选，一行一件：<sha> <subject>；无候选零输出。
   # 判定面：main 可达但票分支不可达的非合并提交，且改动含治理记录面之外的路径。
-  # 只检测不执行——任何迁移都需人工确认，repair 不碰历史。
   _rd_branch="refs/heads/ticket/${ticket_id}"
   git -C "$repo_root" rev-parse --verify -q "$_rd_branch" >/dev/null 2>&1 || return 0
   _rd_main=$(repair_main_ref 2>/dev/null) || return 0
@@ -1271,12 +1173,7 @@ conveyor_repair() {
   esac
 }
 
-# ---- verify-full：完整副本全量检验台（票 350 AC1）----
 # 站在工作台只跑定位；合并前真实全量证据只由本命令产出：把站工作树（HEAD＋未提交改动）
-# 做成快照树，临时 clone 出完整副本、副本内跑 test-runner --suite all
-# --require-full 与 check-package.sh，记录绑快照树指纹（tree_sha；认树不认提交号，
-# 提交后树不变则记录继续有效），成功删副本、失败保留副本与日志。副本建在仓库根同级
-# 目录（不在主检出内），失败保留时不会把主检出弄脏阻断后续合并。
 conveyor_verify_full() {
   _vf_head=$(git -C "$station_path" rev-parse HEAD 2>/dev/null) || die2 "verify-full 无法解析站 HEAD: ${station_path}"
   _vf_common_rel=$(git -C "$station_path" rev-parse --git-common-dir 2>/dev/null) || \
@@ -1295,10 +1192,8 @@ conveyor_verify_full() {
   : >"$_vf_log" || die2 "verify-full 日志不可写: ${_vf_log}"
 
   _vf_dirty=$(git -C "$station_path" -c core.quotepath=false status --porcelain -uall | wc -l | tr -d ' ')
-  # 检验台认树不认提交号（票 350）：副本＝站工作树快照（HEAD＋未提交改动，含未跟踪且
+  # 检验台认树不认提交号：副本＝站工作树快照（HEAD＋未提交改动，含未跟踪且
   # 未被忽略的件），树指纹＝快照树。指纹用「复制站内索引 → GIT_INDEX_FILE 上 git add -A
-  # → write-tree」取，索引副本带着 skip-worktree 位，故稀疏站里未物化的件不会被当成
-  # 删除写进快照（裸 read-tree HEAD 起手的临时索引没有该位，add -A 会丢掉这些件）。
   if [ "$_vf_dirty" -gt 0 ]; then
     _vf_snap_index="$_vf_state_dir/${nn}.verify-full.index.$$"
     rm -f "$_vf_snap_index"
@@ -1418,7 +1313,6 @@ PY
   exit 1
 }
 
-# ---- verify-dispatch：重渲染比对，三类拒绝 ----
 
 conveyor_verify_dispatch() {
   _rendered=$(mktemp "${TMPDIR:-/tmp}/ticket-run-vd-${nn}-${stage}.XXXXXX") || die2 '合同暂存文件创建失败'
@@ -1473,7 +1367,6 @@ if [ "$stage" != commit ]; then
   exit 0
 fi
 
-# ---- commit：读取 dispatch.commit 六字段并在任何写入前完成全部预检 ----
 
 dispatch_get() {
   python3 "$_engine" json get "$ticket_file" "dispatch.commit.$1" || die1 "dispatch.commit 缺字段: $1"
@@ -1620,7 +1513,7 @@ if [ -n "$record_authorization" ]; then
       "$rest2"|*:'') die1 "索引翻转缺 updated_at: ${line}" ;;
     esac
     [ "$flip_id" = "$ticket_id" ] || die1 "索引翻转 id 与票不符: ${flip_id} ≠ ${ticket_id}"
-    # 票 328：词表与 ticket-ops flip-index 同口径（九值含 planned）；回退迁入方向门
+    # 词表与 ticket-ops flip-index 同口径（九值含 planned）；回退迁入方向门
     # （目标 planned 仅接受 ready→planned）由 ticket-ops 锁内预检统一承载，本件不复制。
     is_status "$flip_status" || die1 "索引翻转 status 非法: ${flip_status}"
     printf '%s' "$flip_updated" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$' || die1 "索引翻转 updated_at 非法: ${flip_updated}"
@@ -1630,14 +1523,14 @@ fi
 
 check_gates="${script_dir}/check-gates.sh"
 [ -r "$check_gates" ] || die2 "门禁原子层缺失: ${check_gates}"
-# 记录提交实现（票 288）：与 lane-commit 两段式第二段同一入口；缺失即预检停止（先于产品
+# 记录提交实现：与 lane-commit 两段式第二段同一入口；缺失即预检停止（先于产品
 # 提交，零提交零记录写入）。
 record_commit_cmd="${script_dir}/record-commit.sh"
 [ -r "$record_commit_cmd" ] || die2 "记录提交实现缺失（同目录定位）: ${record_commit_cmd}"
 gate_file=$(mktemp "${TMPDIR:-/tmp}/ticket-run-gates.XXXXXX") || die2 '门禁临时文件创建失败'
 cleanup() {
   rm -f "$gate_file"
-  # 票 271：记录收口段自取的写锁按所有权释放（未取锁时幂等空操作）
+  # 记录收口段自取的写锁按所有权释放（未取锁时幂等空操作）
   record_lock_release_owned
 }
 trap cleanup EXIT HUP INT TERM
@@ -1660,12 +1553,8 @@ printf 'ticket-run: 产品提交: %s\n' "$product_commit"
 
 # ---- 纯记录提交：索引与投影只经 ticket-ops 生成后收编 ----
 
-  # 记录收口段（票 283：不以「有无授权翻转」为前提——无翻转同样写 checkpoint.commit 并
+  # 记录收口段（不以「有无授权翻转」为前提——无翻转同样写 checkpoint.commit 并
   # 创建记录提交，契约：stdout 恒有产品提交／checkpoint.commit／记录提交三行）。
-  # 记录收口段单一锁窗口（票 271／272／288）：本进程自取记录层写锁（锁目录由站的 Git
-  # 公共目录推导，与主检同一把），覆盖「flip-index → checkpoint.commit → 记录提交」；
-  # flip-index 与记录提交入口均以继承标记接管同一把锁（不自行取锁，避免两段锁范围不
-  # 连续），段末按所有权释放。
   record_lock_ensure "$worktree"
   for line in $record_flips; do
     # 无授权翻转时该循环零迭代（不跳过后续 checkpoint.commit／记录提交）
@@ -1681,16 +1570,15 @@ printf 'ticket-run: 产品提交: %s\n' "$product_commit"
   checkpoint_ticket="${worktree}/$(record_path "ticket:${ticket_id}")"
   [ -f "$checkpoint_ticket" ] || die1 "站内票文件不存在，无法写入 checkpoint.commit: ${checkpoint_ticket}"
   committed_at=$(date -u +%Y-%m-%d)
-  # 同一锁窗口内写入 checkpoint.commit（票 271／272：与 flip-index 同段，写点前由
+  # 同一锁窗口内写入 checkpoint.commit（／272：与 flip-index 同段，写点前由
   # record-store 核对令牌归属；字段级改写经唯一 JSON 引擎序列化，形态与拆出前逐字节一致）
   checkpoint_doc_set="checkpoint.commit={\"committed_at\": \"${committed_at}\", \"commit\": \"${product_commit}\"}"
   record_set_json "$worktree" "ticket:${ticket_id}" --doc-set "$checkpoint_doc_set" || \
     die1 "checkpoint.commit 写入失败——产品提交 ${product_commit} 已创建、记录提交未创建"
   printf 'ticket-run: checkpoint.commit: %s\n' "${product_commit}"
   _commit_ticket_rel=$(record_path "ticket:${ticket_id}")
-  # 票 277 记录面三件（票本体／索引／README 票表生成块）＋投影，统一经记录提交入口
-  # record-commit.sh（票 288：与 lane-commit 第二段同一实现；私有索引/前缀门/CAS 全仓
-  # 唯一），继承本进程已持有的记录层写锁。README 票表生成块由生成器从索引重算，本件不手写。
+  # 记录面三件（票本体／索引／README 票表生成块）＋投影，统一经记录提交入口
+  # record-commit.sh（与 lane-commit 第二段同一实现；私有索引/前缀门/CAS 全仓
   record_commit_out=$(RECORD_LOCK_INHERITED=1 RECORD_LOCK_DIR="${RECORD_LOCK_DIR}" \
     RECORD_LOCK_TOKEN="${RECORD_LOCK_TOKEN}" \
     sh "$record_commit_cmd" --name ticket-run "$worktree" \

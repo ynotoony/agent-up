@@ -1,6 +1,6 @@
 # Input: run record JSON 与 seal/stats 子命令参数（seal 校验并刷新机械字段；stats 聚合 usage 用量数据）。
 # Output: 封存后的 run record（seal）或只读用量统计报表（stats）与退出码。
-# Pos: agent-up/scripts/jv_run.py——json-validator.py run 族模块（票 290 拆分；run record 封存与统计）。
+# Pos: agent-up/scripts/jv_run.py——json-validator.py run 族模块。
 """json-validator.py run 族：run record 封存与统计（票 290 拆分；非独立入口）.
 
 seal 校验并刷新机械字段；stats 只读聚合 usage 用量报表。

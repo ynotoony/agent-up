@@ -2,33 +2,12 @@
 # Output: 目标项目治理产物的机器索引（facts/project/artifacts.yaml）：十三字段登记与 seed 骨架初始清单。
 # Pos: 产物机器索引（seed 骨架之一）；一旦我被更新，务必更新所属目录 README 登记。
 
-# 字段（十三个；缺值写 N/A + reason，不留空）：
-#   id              产物稳定标识
-#   path            仓库内路径
-#   kind            产物类型（governance / index / record / spec / request / task / map / adapter / script 等；新增值先在此注释区登记）
+# 字段十三个（缺值写 N/A + reason）：id/path/kind/authority/owner/lifecycle/trigger/read_when/sync_on/depends_on/generated_from/platform/update_policy。
+
 # enum kind: governance index record spec request task map adapter script payload research template
-#   authority       在权威层级中的层级（层级定义见 rules/project.md 权威层级）
-#   owner           唯一写入者
-#   lifecycle       Seed / Conditional / Record / Derived / Adapter
 # enum lifecycle: Seed Conditional Record Derived Adapter
-#   trigger         创建触发条件（对齐 rules/project.md 触发矩阵；Seed 写 always）
-#   read_when       读取时机（对齐读取阶梯与任务类型）
-#   sync_on         触发级联同步的变化类型（契约 / 拓扑 / 行为 / 派生；纯追加记录写 无）
-#   depends_on      依赖的其他产物 id（YAML 列表）
-#   generated_from  生成来源（模板或事实源；Derived 必填）
-#   platform        平台绑定信息；平台无关写 neutral（当前已知集合：neutral / zcode / claude-code / codex / pi / dsh；新增宿主值先在此注释区登记）
-#   update_policy   更新策略（追加 / 状态机更新 / 可重建 / 禁止覆盖）
-#
-# 生成件登记（单本账，权威＝rules/project.md 生成件登记单本账口径）：生成件六要素并入本
-#   条目登记，不另立第二本生成登记账——来源记 generated_from；日期与版本
-#   随 update_policy（或 sync_on）括注登记；目标即 path；用户确认随 trigger 括注登记；
-#   恢复/删除说明记 update_policy（重建口径：可重建/禁止覆盖＋reconcile 漂移即停）。
-#   缺值写 N/A + reason，不留空。
-#
-# 维护规则（权威见 rules/project.md 产物生命周期）：
-#   生成、删除或移动任何治理产物时同步登记或注销条目；重复执行（初始化重跑、模板升级、
-#   补缺）先对照条目登记内容 reconcile——人工改动标记为漂移，漂移即停报告等裁决，写入前
-#   备份可逆；登记与实际文件漂移时将相关产物标 stale 并报告，不静默修正任一侧。
+
+# platform：平台绑定信息（平台无关写 neutral；当前已知集合：neutral / zcode / claude-code / codex / pi / dsh；新增宿主值先在此注释区登记）。
 
 artifacts:
   - id: agents-md
@@ -201,76 +180,4 @@ artifacts:
     platform: neutral
     update_policy: 状态机更新；产物登记同步；漂移标 stale 并报告
 
-  # 条件产物登记样例（命中触发矩阵才创建；按实际产物仿照登记，不预建）：
-  # （需求请求 REQ 样例条目已退役，2026-10-14——需求登记册不再生成，新需求走卡片：
-  #   卡片登记见任务票目录 issues-README；存量项目旧 REQ 登记冻结只读，登记条目保留原样）
-  #
-  # - id: project-map
-  #   path: facts/project/project-map.json（落位为 R24 同域类比：映射表未单列本行，与 facts/project/architecture/ 同域；定值以变更票裁决为准）
-  #   kind: map
-  #   authority: 权威层级第 6 级（派生文件）
-  #   owner: Implementation 执行体
-  #   lifecycle: Derived
-  #   trigger: 跨模块导航需要；仓库规模大；用户要求；旧地图过期
-  #   read_when: 跨模块导航或定位文件时
-  #   sync_on: 拓扑（成员文件增删移动触发重建）
-  #   depends_on: [artifacts-yaml]
-  #   generated_from: 仓库文件清单（N/A + reason 不适用时逐字段说明）
-  #   platform: neutral
-  #   update_policy: 可重建；重建须标注来源/时间/覆盖范围/失效条件
-  #
-  # - id: issue-index
-  #   path: facts/requirements/tickets/index.json
-  #   kind: index
-  #   authority: 权威层级第 2 级（事实记录：票状态机唯一真相源；单文件一条目一行）
-  #   owner: 道脚本或对应阶段执行体单写（按写入机制；禁止两个 session 并写）
-  #   lifecycle: Conditional
-  #   trigger: 与 facts/requirements/tickets/ 同行集（需要 ≥2 张票；存在 Blocked by 依赖；跨会话交接）
-  #   read_when: 领取任务票、核对票状态或状态翻转时（状态冲突以本索引为准）
-  #   sync_on: 无（条目按状态机单写整行更新；派生面重建由 progress-current 生成器承载）
-  #   depends_on: [issues-readme, project]
-  #   generated_from: 各阶段执行体/收尾脚本按票状态索引 schema 单写维护（非 Derived）
-  #   platform: neutral
-  #   update_policy: 状态机更新；一条目一行整行替换
-  #
-  # - id: request-index（退役条件模板 2026-10-14：需求登记册不再生成，存量项目旧登记冻结只读；仅存量项目补缺登记时参考）
-  #   path: facts/requirements/requests/index.json
-  #   kind: index
-  #   authority: 权威层级第 2 级（事实记录：REQ 状态登记；Request 状态机取值权威＝facts/requirements/requests/README.md（请求状态流转归属规则）与 rules/project.md 状态机节）
-  #   owner: Triage 执行体（状态流转单写）；协调记录 owner（快照建立）
-  #   lifecycle: Conditional
-  #   trigger: facts/requirements/requests/ 目录创建且首个 REQ 落盘（REQ 状态分账；存量 REQ 由此只读提取建立快照）
-  #   read_when: 处理 REQ 队列、推进请求状态或核对 REQ 状态漂移时
-  #   sync_on: 无（状态机更新，条目级更新不触发级联）
-  #   depends_on: [requests-readme]
-  #   generated_from: 存量 REQ frontmatter 只读提取快照（非 Derived）
-  #   platform: neutral
-  #   update_policy: 状态机更新；单写一条目一行；REQ 状态冲突以本索引为准
-  #
-  # - id: changes-jsonl
-  #   path: facts/project/changes.jsonl
-  #   kind: record
-  #   authority: 权威层级第 2 级（事实记录：变更历史追加账本，一行一事实）
-  #   owner: 协调记录 owner 与各阶段执行体（按追加条目）
-  #   lifecycle: Record
-  #   trigger: 记录层拍板后首条事实（懒创建）
-  #   read_when: 需要变更背景、审计或追溯决策时
-  #   sync_on: 无（一行一事实纯追加，不触发级联）
-  #   depends_on: [project]
-  #   generated_from: 各阶段落账事实（非 Derived）
-  #   platform: neutral
-  #   update_policy: 追加；只增不改，不改写既有行
-  #
-  # - id: progress-current
-  #   path: facts/requirements/tickets/progress-current.md
-  #   kind: record
-  #   authority: 权威层级第 2 级（事实记录：现役状态投影；非真相源，与 issue-index 冲突时以索引为准）
-  #   owner: 生成器独占写（agent 不手写）
-  #   lifecycle: Derived
-  #   trigger: issue-index 状态条目变更后生成器重跑
-  #   read_when: 接手或恢复会话时（读取阶梯 L1 现役状态）
-  #   sync_on: 派生（issue-index 变更即触发整文件重建）
-  #   depends_on: [issue-index]
-  #   generated_from: facts/requirements/tickets/index.json ＋ 生成器（Derived 必填）
-  #   platform: neutral
-  #   update_policy: 生成器独占写；可随时整文件重建；投影与索引不一致时以索引为准
+  # 条件产物登记样例（命中触发矩阵才创建）：按实际产物仿照 facts/project/artifacts.yaml 既有条目登记，不预建。

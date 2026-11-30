@@ -1,24 +1,14 @@
 #!/bin/sh
-# Input: 仓库根目录（缺省取当前目录所在 Git 仓库顶层）与行式门禁清单文件
-#        （whitelist: 逗号分隔仓库根相对路径；verify: 逐行验证命令，可多行；
-#         allow-output: 逗号分隔的允许输出目录，缺省为空；
-#         record-only: 纯记录例外理由，必须同时带唯一的 verify: N/A）。
-# Output: 实际改动对白名单的逐项 PASS/FAIL 行、verify 命令逐条退出码记录、
-#         越界写入的异常路径与前后状态差异，以及结尾汇总行；
-#         exit 0 全部通过、1 有未过项、2 用法或环境错误。
-# Pos: 分级交付道快道门禁核对器（REQ-20260904-011；票 26；行为基线 = rules/project.md
-#      模板 §12.5 道脚本承载注记；票 245 增验证执行边界——每条 verify 前后各取一次
-#      完整工作区快照（跟踪文件内容与可执行位、未跟踪与忽略文件、目录、符号链接目标、
-#      索引与 HEAD），allow-output 目录内的未跟踪产物是唯一放行面，其余变化一律 FAIL
-#      且不自动删除、不回滚）。POSIX sh、零外部依赖（POSIX 工具与 Git 只读子命令，
-#      内容哈希经 git hash-object，快照临时件落 $TMPDIR）。
+# Input: 仓库根目录与行式门禁清单（whitelist/verify/allow-output/record-only）。
+# Output: 白名单逐项 PASS/FAIL 行、verify 命令退出码记录、越界写入异常路径与结尾汇总；exit 0 全过、1 有未过项、2 用法或环境错误。
+# Pos: 分级交付道快道门禁核对器（行为基线＝rules/project.md §12.5 道脚本承载注记；verify 前后完整工作区快照，allow-output 是唯一放行面）。
 
 # 用法、门禁清单行格式、执行边界与输出格式见同目录 README.md。
 
 set -eu
 set -f  # 关闭文件名展开：脚本不依赖 glob
 
-# Source common helper functions（票 227 F5：die 兜底副本清零，统一 source common-helpers.sh）
+# Source common helper functions（die 兜底副本清零，统一 source common-helpers.sh）
 _helper_script=$(dirname "$0")/common-helpers.sh
 if [ -f "$_helper_script" ]; then
   # shellcheck source=agent-up/scripts/common-helpers.sh  # 路径动态计算，显式声明基线位置
@@ -59,7 +49,7 @@ case $# in
     case $1 in
       -h|--help) usage; exit 0 ;;
     esac
-    # 仓库根推导统一经 resolve_repo_root（票 227 F4：--git 口径＝当前目录所在仓库顶层）
+    # 仓库根推导统一经 resolve_repo_root（--git 口径＝当前目录所在仓库顶层）
     repo_root=$(resolve_repo_root --git) || die2 '当前目录不在 Git 仓库内，且未提供 repo-root'
     gates_file=$1
     ;;
@@ -205,7 +195,6 @@ cg_path_allowed() {
   return 1
 }
 
-# 过滤器：丢弃 allow-output 目录内的条目（快照两侧同样过滤，故其变化不可见）
 # shellcheck disable=SC2329  # cg_filter 由主件条件调用（单文件视野误报）
 cg_filter() {
   awk -v af="${work_dir}/allow.txt" '
@@ -236,7 +225,6 @@ cg_write_allow() {
   done
 }
 
-# allow-output 只放行未跟踪产物：目录内含已跟踪文件即配置错误（fail-closed）
 cg_validate_allow() {
   [ -s "${work_dir}/allow.txt" ] || return 0
   git -C "${repo_root}" ls-files -z | tr '\0' '\n' > "${work_dir}/tracked.txt" || die2 'git ls-files 执行失败'
@@ -248,9 +236,7 @@ cg_validate_allow() {
   done < "${work_dir}/allow.txt"
 }
 
-# ---- 工作区快照子系统（票 294 分出为模块，票 323 单调用者回并回本件）----
 # 快照格式与哈希口径的唯一承载点；依赖本件已解析的 allow-output 过滤面（cg_filter）与
-# 快照上下文（repo_root／work_dir），报错经共享库 die2 收口。
 
 # 生成完整工作区快照到 $1：路径<TAB>类型<TAB>状态（内容哈希/索引三元组/HEAD 值）
 cg_snapshot() {
@@ -334,8 +320,6 @@ cg_snapshot() {
 
 # 比对两次快照：$1=前 $2=后；结果写入 work_dir 的分类清单
 # 分类按「条目差异」而非路径存在性：同一路径可同时有索引行与工作区行，
-# 删除文件时工作区行消失但索引行仍在——路径级集合差会被抵消，故先取
-# 仅前侧/仅后侧的条目路径，再以两集合归属判定新增/删除/变更。
 cg_diff() {
   _b=$1
   _a=$2

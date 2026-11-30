@@ -1,27 +1,14 @@
 #!/bin/sh
-# Input: 仓库根目录（缺省取当前目录所在 Git 仓库顶层，check-gates.sh :20 先例）＋语言规则表
-#        module-map.rules（与脚本同目录；语言提取知识唯一承载点，票 44 表驱动化）。
-# Output: <root>/facts/project/architecture/module-map.json——Derived 四标注头部（generated_from/
-#         generated_at/coverage/invalidation，R-DP-004）＋workspace_fingerprint（fp-v1，
-#         R-DP-015 算法；指纹输入排除本图自身，避免自引用漂移）＋nodes（已扫描源码文件，
-#         仓库根相对路径）＋edges（from=仓库根相对路径，to=导入语句文本中的模块引用原串，
-#         label=导入语句类别）；stdout 输出一行成功摘要；stderr 报告失败原因。
-# Pos: 模块地图生成器（票 30 调研拍板方案 A：静态导入行提取；票 42 落位；票 43 扩展；
-#      票 44 引擎表驱动化——引擎为通用"加载规则表→按扩展名发现源码→逐行匹配捕获→按策略
-#      产边→存在性过滤→组装 JSON"管线，不含任何语言专名；语言覆盖＝规则表登记行，加语言＝
-#      加规则行＋fixture、零引擎改动）。本图是项目地图条件产物的承载视图（rules/project.md
-#      §5.2 触发矩阵行），只当检索索引不当 Scope 权威，不作为白名单或 watch 依据；Derived
-#      自动生成，agent 不手写。POSIX sh、无 jq 与解释器类外部依赖；两项平台标配补充：stat
-#      （BSD/GNU 双方言自动探测）与系统 SHA-256 工具（sha256sum/shasum/cksum/openssl 按序
-#      探测），缺失即 fail-closed。语言覆盖与未覆盖项如实声明（R-CC-004）：见规则表各行
-#      coverage/limits 字段与同目录 README.md 专节。
+# Input: 仓库根目录与同目录语言规则表 module-map.rules（语言提取知识唯一承载点）。
+# Output: <root>/facts/project/architecture/module-map.json——Derived 四标注头部＋workspace_fingerprint（fp-v1）＋nodes/edges；stdout 一行成功摘要。
+# Pos: 模块地图生成器（表驱动通用管线、零语言专名；加语言＝加规则行＋fixture）；只当检索索引不当 Scope 权威；Derived 不手写。
 
 # 用法、语言规则表说明与退出码见同目录 README.md 专节。
 
 set -eu
 set -f  # 关闭文件名展开：脚本不依赖 glob
 
-# Source common helper functions（票 227 F5：die 兜底副本清零，统一 source common-helpers.sh）
+# Source common helper functions（die 兜底副本清零，统一 source common-helpers.sh）
 _helper_script=$(dirname "$0")/common-helpers.sh
 if [ -f "$_helper_script" ]; then
   # shellcheck source=agent-up/scripts/common-helpers.sh  # 路径动态计算，显式声明基线位置
@@ -31,7 +18,6 @@ else
   exit 2
 fi
 
-# ---- 路径常量区（票 111 波②收拢；票 113 波④按 rules-facts-layout-spec §2 R19/R24/R25 翻值）----
 MAP_DIR_REL='facts/project/architecture'
 RUNS_DIR_REL='facts/requirements/runs'
 TOOL_REL='rules/implementation/scripts/generate-module-map.sh'
@@ -53,7 +39,7 @@ USAGE
 
 case $# in
   0)
-    # 仓库根推导统一经 resolve_repo_root（票 227 F4：--git 口径＝当前目录所在仓库顶层）
+    # 仓库根推导统一经 resolve_repo_root（--git 口径＝当前目录所在仓库顶层）
     repo_root=$(resolve_repo_root --git) || die2 '当前目录不在 Git 仓库内，且未提供 repo-root'
     ;;
   1)
@@ -127,17 +113,11 @@ else
   die2 'stat 工具不可用或输出不合预期（BSD/GNU 双方言探测均失败）——无法取文件字节与 mtime'
 fi
 
-# ---- 语言规则表加载（票 44 表驱动化：语言知识唯一承载点，引擎零语言专名；票 145
+# ---- 语言规则表加载（表驱动化：语言知识唯一承载点，引擎零语言专名；
 #      非执行式解析：不再 source 规则表——规则表只作为受控文本数据解析，未知指令、
-#      恶意 shell 片段与结构破坏统一 fail-closed exit 2，先例 check-package.sh 预校验）----
-# 行格式：mm_rule <lang> <exts> <pre_ops> <rules> <coverage> <limits>，逐行 TAB 连接落
-# tmp_rules；编码语义见规则表头部注释与同目录 README.md 专节。
 
-# 非执行式规则表解析（票 145；票 286 D1 词法核心下沉同目录 rules-lexer.sh）：awk 逐
+# 非执行式规则表解析：awk 逐
 # 逻辑行处理「指令 参数...」——续行拼接、单引号词法取段、引号外 shell shell 保留元字符与引号内
-# 命令替换/参数展开拒绝、行内制表符拒绝的唯一实现见 rules-lexer.sh；本件只保留 mm_rule
-# 指令分发表。解析先落临时文件、末尾原子并入 tmp_rules（all-or-nothing：解析失败零行
-# 落账）；空段核验＝引号内整段空白字段（合法空字段形态）经引号包裹计数保留。
 mm_script_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 mm_rules_path="$mm_script_dir/module-map.rules"
 [ -f "$mm_rules_path" ] || die2 "语言规则表缺失: $mm_rules_path"
@@ -284,16 +264,13 @@ src_list=$(cd "$repo_root" && LC_ALL=C find . \
   -type f "$@" \
   | sed 's|^\./||' | LC_ALL=C sort)
 
-# 无源码项目（纯文档/治理仓）不阻断：空清单下 nodes/edges 落空数组，仍生成合法地图（票 244 AC5）
+# 无源码项目（纯文档/治理仓）不阻断：空清单下 nodes/edges 落空数组，仍生成合法地图
 
 if printf '%s\n' "$src_list" | grep -Eq '[[:cntrl:]]'; then
   die1 '源码文件清单含制表符或其他控制字符（无法安全承载于提取层）——fail-closed'
 fi
 
-# ---- 静态导入行提取（通用规则解释器：逐文件 awk，语句文本层，不做语义过滤——票 30 调研结论①）----
 # 语言绑定与提取规则全部来自 ENVIRON["MM_ROWS"]（每行 = TAB 连接的六字段规则行）；文件→
-# 语言按扩展名字面后缀匹配（规则行序即优先序）；strategy=direct-file 规则产出的候选边在
-# 提取后统一经文件存在性过滤（见下节，fail-closed）。
 
 NL='
 '
@@ -499,7 +476,6 @@ if [ -n "$filter_labels" ] && [ -s "$tmp_edges" ]; then
   mv -f "$tmp_modf" "$tmp_edges"
 fi
 
-# ---- fp-v1 工作区指纹（票 294：独立为同目录 module-map-fingerprint.sh）----
 # 指纹模块赋值全局 fingerprint（此处显式初始化仅为静态分析可见性，值由模块覆写）
 fingerprint=''
 : "$stat_flag" "$stat_fmt"  # stat 方言由指纹模块消费（跨件共享）

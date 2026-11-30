@@ -1,10 +1,8 @@
 #!/bin/sh
-# Input: 调用方（generate-module-map.sh）已就绪的 repo_root／out_rel／RUNS_DIR_REL／
-#        sha_cmd／stat_flag／stat_fmt／tab／NL／tmp_fp 与 die1 报文函数。
-# Output: mm_compute_fingerprint：R-DP-015 fp-v1 工作区指纹算法（清单排除本图自身、字节+
-#        mtime 行序稳定、SHA-256 取前 16 位），结果写全局 fingerprint。
-# Pos: 模块地图 fp-v1 指纹算法模块（票 294：算法独立变更轴）；生成器主件只做发现、
-#      解释器与 JSON 组装。
+# Input: 调用方（generate-module-map.sh）已就绪的上下文变量与 die1 报文函数。
+# Output: mm_compute_fingerprint——R-DP-015 fp-v1 工作区指纹算法（排除本图自身、字节+mtime 行序稳定、SHA-256 前 16 位），结果写全局 fingerprint。
+# Pos: 模块地图 fp-v1 指纹算法模块（算法独立变更轴）；生成器主件只做发现、解释器与 JSON 组装。
+
 # shellcheck disable=SC2154,SC2034  # 跨件共享状态（调用方上下文与 fingerprint），单文件视野误报
 
 mm_compute_fingerprint() {

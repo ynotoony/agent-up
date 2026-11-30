@@ -1,47 +1,15 @@
 #!/bin/sh
-# Input: 仓库根目录（缺省经 resolve_repo_root 落位分派推导）与模式选项：
-#        ① changes 行族：--ledger-line <json>（必选，完整 JSONL 账本行）；
-#        ② 微账本行族（票 229）：--micro ＋ --date <YYYY-MM-DD>、--whitelist <逗号分隔>、
-#           --verify <重跑验证条数>、--commit <产品提交 ID>、可选 --actual <净工时文本>
-#           （逐字段传入，行由本件按固定键序生成）；
-#        --check（只校验零写入，写前预检模式）对两模式同样适用；--break-stale-lock
-#        （或 RECORD_LOCK_BREAK_STALE=1）仅在写模式遇陈旧锁时显式夺锁。
-# Output: facts/project/changes.jsonl 追加一行（键序 date,kind,scope,decision,evidence_ref
-#         五键必备＋按 kind 条件键：lesson 必带第六键 promoted_to、replan 必带
-#         replan_original/replan_replacement/replan_undone；lesson 可选三分数键——带分数
-#         则恰九键，键序固定）。本文件为该账本唯一写入方（写入方收敛票 228 F7：ticket-ops
-#         open/take/flip/ledger 的账本落行与写前预检改经本件承载，本仓其余脚本零
-#         changes.jsonl 写入面）；--check 模式只做形状校验零写入（ticket-ops 校验先于
-#         票务面写入的 fail-closed 时序经此保持）。票 229 起 facts/project/micro.jsonl
-#         微账本亦归本件写入面（--micro 模式：行型合同同 schema 的 micro_seven_key /
-#         micro_six_key_legacy 行族，键序 date,lane,whitelist,gates,verify,commit,actual；
-#         懒创建仅限账本文件本体与 facts/project/ 父目录；原有六键行只追加不改写，道脚本
-#         lane-commit.sh 零微账本写入面）。票 246 起写模式独立调用时自取记录层写锁
-#         （共享库 record_lock_*），被 ticket-ops 嵌套调用时按继承标记跳过取锁与释放；
-#         --check 模式不取锁。票 272 起两账本落行经记录写入 module record-store.sh 的
-#         record_append（路径表解析、懒创建、锁断言、追加字节前缀断言与失败报因零副本；
-#         追加仍保持既有 inode 与权限，仅尾部增长）。
-# Pos: 记录层账本单写方脚本（changes.jsonl 与 micro.jsonl 两账本）。行型文档参照＝agent-up
-#      公开包 references/schemas/ledger-row.schema.json 的 changes_* 与 micro_* 行族（文档参照
-#      件：键集与算法为脚本内联实现，无运行时读者；安装闭包仅作落位与升级对账（ip_data，
-#      gate=ticket-ops））；行族形状校验链（键集/键序/条件键/值域，逐条
-#      报文与退出码保持 ticket-ops 套件既有断言字面）＋唯一 JSON 引擎 json-validator.py
-#      json fields 解析门（changes 行族 JSON 可解析性由唯一引擎承载——票 227 口径；缺
-#      python3 或引擎即 fail-closed 指名，零写入）。懒创建仅限账本文件本体（父目录随
-#      mkdir -p）；校验先于写入，零外部依赖（JSON 解析门另用 python3 标准库与引擎件）。
-#      微账本行族由 shell 层校验字段并生成固定键序行（不新增解释器依赖，保持 lane-commit
-#      微任务道原有运行面）。写互斥经共享库记录层写锁原语承载（票 246：本件不复制锁代码，
-#      独立调用自取锁、嵌套调用识别继承、写前令牌归属校验）；实际落行与追加前缀断言经
-#      记录写入 module record-store.sh 的 record_append（票 272：记录路径字面量只在 module
-#      路径表，本件零 mktemp＋mv/前缀判定的手写副本）。
+# Input: 仓库根目录与模式选项——changes 行族 --ledger-line、micro 行族 --micro/--date/--whitelist/--verify/--commit/--actual，--check 只校验零写入。
+# Output: facts/project/changes.jsonl 或 facts/project/micro.jsonl 追加一行（固定键序与行族形状校验）；两账本唯一写入方；--check 形状校验零写入。
+# Pos: 记录层账本单写方（行型参照 ledger-row.schema.json）；写互斥经共享锁原语，落行经 record-store record_append；校验先于写入、零外部依赖。
 
 # 用法、行型合同与退出码见同目录 README.md。
-# ledger-rowtype-version: 3（五键/lesson 六键九键/replan 八键；机制版本注记，票 133 行型）
+# ledger-rowtype-version:3
 
 set -eu
 set -f  # 关闭文件名展开：脚本不依赖 glob
 
-# Source common helper functions（票 227 F5 口径：统一 source common-helpers.sh）
+# Source common helper functions（统一 source common-helpers.sh）
 _helper_script=$(dirname "$0")/common-helpers.sh
 if [ -f "$_helper_script" ]; then
   # shellcheck source=agent-up/scripts/common-helpers.sh  # 路径动态计算，显式声明基线位置
@@ -51,7 +19,7 @@ else
   exit 2
 fi
 
-# 记录写入 module（票 272）：两账本路径经其路径表解析，追加与前缀断言经 record_append；
+# 记录写入 module：两账本路径经其路径表解析，追加与前缀断言经 record_append；
 # 缺失即 fail-closed（零写入）。
 _record_store=$(dirname "$0")/record-store.sh
 if [ -f "$_record_store" ]; then
@@ -139,7 +107,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# 仓库根推导统一经 resolve_repo_root（票 227 F4 口径：显式参数 > 落位分派两布局）
+# 仓库根推导统一经 resolve_repo_root（显式参数 > 落位分派两布局）
 if [ -n "${repo_root}" ]; then
   _rr=$(resolve_repo_root "${repo_root}") || _rr=''
 else
@@ -151,7 +119,6 @@ repo_root=$_rr
 
 _self_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
-# ---- 记录层写锁（票 246：独立调用自取锁；嵌套调用识别继承标记，跳过取锁与释放） ----
 lock_for_write() {
   if [ "${check_mode}" -eq 1 ]; then
     return 0
@@ -164,13 +131,10 @@ lock_for_write() {
   record_lock_acquire
 }
 
-# ---- 两行族校验（票 294 分出为模块，票 323 单调用者回并回本件）----
 # 两账本行族校验：写点仍经 record-store 的 record_append；本件负责参数、锁与落地编排。
 
 ledger_row_micro() {
-# ---- 微账本行模式（票 229：facts/project/micro.jsonl 归本件写入面）----
 # 逐字段校验后按固定键序生成行；--check 只校验零写入。与 changes 行族互斥：两模式
-# 字段不得混用（防调用方误把微账本字段当 changes 行放过）。
 if [ "${micro_mode}" -eq 1 ]; then
   case ${ledger_line} in
     '') : ;;
@@ -240,11 +204,6 @@ case ${ledger_line} in
 esac
 # 行族形状校验（行型文档参照 references/schemas/ledger-row.schema.json 键集对齐；仅向前生效）：
 # 五键必备＋按 kind 条件键＋promoted_to 枚举。非 lesson/replan 维持恰五键收口（既有合法面
-# 不放宽不收窄）；lesson 六键（既有）或九键（可选追加三分数键 score_contract/score_predicate/
-# score_rework：0-100 整数或 -1=N/A，键序固定，票 133）——第六键 promoted_to 枚举＝
-# 新票/rules/sop/validator/test/none（填 none 亦算显式拍板，防教训悬空；越枚举不静默收编）；
-# replan 恰八键——三条件键须为布尔字面量 true/false。条件键一律紧跟 evidence_ref 之后按
-# 固定次序排布（键序稳定，键序破坏形态同拒）。
 if printf '%s' "${ledger_line}" | LC_ALL=C grep -Eq '^\{"date": ?"[0-9]{4}-[0-9]{2}-[0-9]{2}", ?"kind": ?"lesson", ?"scope": ?"[^"\\]*", ?"decision": ?"[^"\\]*", ?"evidence_ref": ?"[^"\\]*", ?"promoted_to": ?"(新票|rules|sop|validator|test|none)"\}$'; then
   :
 elif printf '%s' "${ledger_line}" | LC_ALL=C grep -Eq '^\{"date": ?"[0-9]{4}-[0-9]{2}-[0-9]{2}", ?"kind": ?"lesson", ?"scope": ?"[^"\\]*", ?"decision": ?"[^"\\]*", ?"evidence_ref": ?"[^"\\]*", ?"promoted_to": ?"(新票|rules|sop|validator|test|none)", ?"score_contract": ?([0-9]|[1-9][0-9]|100|-1), ?"score_predicate": ?([0-9]|[1-9][0-9]|100|-1), ?"score_rework": ?([0-9]|[1-9][0-9]|100|-1)\}$'; then
@@ -272,8 +231,6 @@ else
   fi
   # 未知键指名（行型文档参照 references/schemas/ledger-row.schema.json 键集对齐，不静默收编）：
   # 键名提取＝先剥字符串值再按键引号边界切分（合法行字符串值域不含双引号；畸形行尽力
-  # 而为，提取不出未知键即落下方通用报因，fail-closed 结论不变）。行型选择由前序正则
-  # 承载，此处只对键名归集：基础五键＋lesson 六/九键与 replan 八键条件键全集。
   ledger_unknown_keys=''
   case ${ledger_line} in
     '{'*'}')
@@ -293,9 +250,8 @@ else
   die1 '账本行不合键序或形状（键序 date,kind,scope,decision,evidence_ref；五键必备＋按 kind 条件键：lesson 必带第六键 promoted_to（枚举 新票/rules/sop/validator/test/none）、replan 必带 replan_original/replan_replacement/replan_undone（布尔）——票 81；紧凑或带空格 JSONL 均可；字符串值不得内嵌引号或反斜杠）'
 fi
 
-# JSON 解析门（唯一 JSON 引擎承载——票 227 口径；行族链在前的合法面恒过本门，行族链
-# 外的残缺 JSON 形态由此 fail-closed 收口）：票 269 起只认安装闭包同目录引擎，不读包
-# 工作树副本；缺 python3 或引擎即 fail-closed 指名缺失绝对路径与升级/修补入口，零写入。
+# JSON 解析门（唯一 JSON 引擎承载——；行族链在前的合法面恒过本门，行族链
+# 外的残缺 JSON 形态由此 fail-closed 收口）：只认安装闭包同目录引擎，不读包
 _engine="${_self_dir}/json-validator.py"
 [ -f "${_engine}" ] || \
   die1 "json-validator.py 不存在（安装闭包缺失）: ${_engine}——运行时依赖只认安装闭包（脚本同目录与 ../references/），不回退包工作树副本；缺失即安装不到位——请按 Agent Up 包 references/upgrade.md 升级或运行 scripts/install.sh 修补安装后重跑（本次零写入）"

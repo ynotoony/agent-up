@@ -1,37 +1,14 @@
 #!/bin/sh
-# Input: 子命令与选项（new/seal/stats）与机械字段事实源三类：facts/requirements/tickets/index.json（票状态
-#        真相源，status.task 现值）、Git 只读命令（rev-parse HEAD 全哈希、status 改动
-#        清单）、工作区文件面（fp-v1 指纹，R-DP-015 算法，文档参照＝agent-up/
-#        references/schemas/run-record.schema.json workspace_fingerprint 字段）。stats
-#        的输入＝facts/requirements/runs/*.json 全量只读扫描（票 71）。
-# Output: new＝facts/requirements/runs/<YYYYMMDD>-t<NN><phase 后缀>.json 十三字段骨架——机械字段
-#         （run_id/mode/phase/task/status/updated_at/vcs_ref/指纹/modified_files）自动填，
-#         内容字段（scope/last_verified/next_step）留【待填：…】由执行体填，blocker 缺省
-#         空串、network 缺省 unknown；seal＝校验（python3 json.load 可解析、十四必填字段
-#         齐含子键——票 70 usage 入必备、全文零【待填】残留、run_id/mode/status.session/
-#         status.task/workspace_fingerprint/updated_at 逐项对照 schema pattern/enum、
-#         usage 必备且五子字段齐——票 70：缺 usage 或缺任一子字段 fail-closed 报明缺项，
-#         两段式落齐须在 seal 前完成）全过后按当前仓库状态重算重写四个机械字段
-#         （updated_at/vcs_ref/指纹/modified_files；重算指纹与旧值不同属正常刷新不算
-#         fail）；stats＝只读聚合 facts/requirements/runs/*.json 的 usage 用量报表（票 71）：
-#         总卡数、带 usage 卡数与覆盖率、tokens_total/requests/duration_seconds 三项
-#         合计、缺 usage 卡 run_id 清单与口径说明行；零写入，坏 JSON 卡或 usage 形状
-#         坏值 fail-closed 报文件名（exit 1）。
-# Pos: run record 生成器（票 55，用户 2026-09-21 改判：直接自动生成骨架与机械字段，而非
-#      事后检查）；十三字段文档参照＝agent-up/references/schemas/run-record.schema.json
-#      （键集与 pattern/enum 校验为脚本内联实现，无运行时读者；schema 变化须同步本脚本）；
-#      公开包采纳归后续导出票。POSIX sh、fail-closed：校验先于写入，任一不过 exit 1
-#      零残留；SHA-256 按 sha256sum/shasum/cksum -a sha256/openssl 序探测、stat BSD/GNU
-#      双方言探测（先例 agent-up/scripts/generate-module-map.sh）。依赖口径：python3 仅
-#      用于 seal 的解析校验与机械字段重写（本仓恒有 python3；new 子命令零解释器依赖）；
-#      其余仅 POSIX 标准工具与 Git 只读子命令。
+# Input: 子命令（new/seal/stats）与机械字段事实源（index.json、Git 只读命令、fp-v1 工作区指纹；stats 读 facts/requirements/runs/*.json）。
+# Output: new＝十三字段骨架自动填机械字段；seal＝校验全过后重写机械字段；stats＝usage 用量聚合报表；坏值 fail-closed exit 1。
+# Pos: run record 生成器；十三字段文档参照 run-record.schema.json；fail-closed 校验先于写入，SHA-256 与 stat 双平台探测。
 
 # 用法、检查项清单与退出码见同目录 README.md 专节。
 
 set -eu
 set -f  # 关闭文件名展开：脚本不依赖 glob
 
-# Source common helper functions（票 227 F5：die 兜底副本清零，统一 source common-helpers.sh）
+# Source common helper functions（die 兜底副本清零，统一 source common-helpers.sh）
 _self_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || {
   printf 'run-record: FAIL: 脚本目录不可解析\n' >&2
   exit 2
@@ -50,7 +27,6 @@ fi
 NL='
 '
 
-# ---- 路径常量区（票 111 波②建立、票 113 波④翻值：治理路径字面量收敛于此；值＝rules/facts 新形态 R15/R25/R19；SCRIPTS_README_REL 包内自引用保持现值）----
 RUNS_DIR_REL='facts/requirements/runs'
 ISSUES_DIR_REL='facts/requirements/tickets'
 SCRIPTS_README_REL='scripts/README.md'
@@ -140,7 +116,7 @@ case $1 in
     ;;
 esac
 
-# 仓库根推导统一经 resolve_repo_root（票 227 F4：显式参数 > 落位分派两布局）
+# 仓库根推导统一经 resolve_repo_root（显式参数 > 落位分派两布局）
 if [ -n "$repo_root" ]; then
   _rr=$(resolve_repo_root "$repo_root") || _rr=''
 else
@@ -152,8 +128,7 @@ repo_root=$_rr
 git -C "$repo_root" rev-parse --git-dir >/dev/null 2>&1 || \
   die2 "仓库根不是 Git 仓库: $repo_root"
 
-# ---- stats 子命令（票 71）：只读聚合 usage 用量报表，零写入，坏卡 fail-closed ----
-# 票 160：使用独立 Python 模块 json-validator.py（run stats 模式）
+# 使用独立 Python 模块 json-validator.py（run stats 模式）
 
 if [ "$cmd" = stats ]; then
   rr_cmd_stats
@@ -189,13 +164,10 @@ else
   die2 'stat 工具不可用或输出不合预期（BSD/GNU 双方言探测均失败）——无法取文件字节与 mtime'
 fi
 
-# ---- 共享计算：fp-v1 指纹与 modified_files 清单（new/seal 同口径）----
 
 compute_fingerprint() {
   # fp-v1（R-DP-015；算法文档参照＝run-record.schema.json workspace_fingerprint 字段；实际算法为本函数内联实现）：
   # 全文件排除 .git/node_modules/dist/build/coverage/__pycache__/.venv 与 facts/requirements/runs
-  # （运行记录自身不参与指纹，避免自引用漂移），相对路径字典序，每行
-  # 路径<TAB>字节数<TAB>mtime 纪元秒，SHA-256 十六进制前 16 位记 fp-v1:<hex16>。
   tmp_fp=$(mktemp "${t_dir%/}/runrecord.XXXXXX")
   : > "$tmp_fp"
   fp_list=$(cd "$repo_root" && LC_ALL=C find . \

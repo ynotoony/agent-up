@@ -1,15 +1,10 @@
 #!/bin/sh
-# Input: check-stale-claims.sh 同进程 source 载入（不单独执行）；上下文变量与共享辅助由
-#        引擎在分派前准备（repo_root、script_dir、mode、stale_count/warn_count、_engine、
-#        DP_* 配置字段、emit_stale/emit_warn、first_grep_line/trim_git_url/TAB 等）。
-# Output: 单一断言组核对——经 emit_stale/emit_warn 输出 STALE/WARN 行并计数（S4 另有
-#         STALE-prone 行与 NOTE 行）；只判定，不打印汇总与判定行，不设置退出码。
-# Pos: 易腐断言扫描器断言组分片 S1（Git 状态句）；注册表行＝stale-claims-checks.rules，
-#      interface 函数名＝check_s1（S4 另含引擎在分派前调用的解析前置钩子）。新增一条断言组
-#      ＝加一件分片＋注册表一行，引擎零改动。
+# Input: check-stale-claims.sh 同进程 source 载入的上下文与共享辅助（不单独执行）。
+# Output: 单一断言组核对——经 emit_stale/emit_warn 输出 STALE/WARN 行并计数，不设置退出码。
+# Pos: 易腐断言扫描器断言组分片 S1（Git 状态句）；注册表行＝stale-claims-checks.rules，interface＝check_s1。
+
 # shellcheck disable=SC2034,SC2154  # 依赖引擎上下文变量（同进程单 shell），单文件视野误报
 
-# ---- S1 Git 状态句 ---------------------------------------------------------
 
 check_s1() {
   _pf="$repo_root/$progress_rel"
@@ -37,7 +32,7 @@ check_s1() {
   fi
 
   # 1b 基线块宣称的本地导出分支存在（分支名自 delivery.rules dp_payload_local_ref 读取，
-  # 票 72 配置点亮；未声明 payload 节＝分支名不可知，退化 WARN 跳过不硬猜）
+  # 配置点亮；未声明 payload 节＝分支名不可知，退化 WARN 跳过不硬猜）
   if [ -n "$DP_LOCAL_REF" ]; then
     if ! git -C "$repo_root" show-ref --verify --quiet "refs/heads/$DP_LOCAL_REF"; then
       emit_stale "$_loc" "基线块宣称本地导出分支 $DP_LOCAL_REF 存在，但该分支引用不存在"
@@ -47,7 +42,7 @@ check_s1() {
   fi
 
   # 1c 基线块宣称的唯一 remote 与地址（remote 名自 delivery.rules dp_payload_remote 读取，
-  # 票 72 配置点亮；未声明 payload 节＝remote 名不可知，退化 WARN 跳过不硬猜）
+  # 配置点亮；未声明 payload 节＝remote 名不可知，退化 WARN 跳过不硬猜）
   _remotes=$(git -C "$repo_root" remote || true)
   _claim_url=$(printf '%s' "$_anchor" | sed -n 's/.*\(https:\/\/github\.com\/[A-Za-z0-9._/-]*\).*/\1/p' | sed 's/\.git$//')
   if [ -z "$DP_REMOTE" ]; then
@@ -73,7 +68,6 @@ check_s1() {
     emit_warn S1 "$_loc" '本地 main 分支不存在，未推送断言未核验'
   fi
 
-  # 1e（已移除，票 37）：基线块"存在未提交工作区改动"为票 13 时点历史快照，
+  # 1e：基线块"存在未提交工作区改动"为 时点历史快照，
   # progress.md 现为冻结历史档案（零写入），清洁工作区属稳态——逐字核对恒触发误报
-  # （S1-1e 已知缺口，1080560 补记在案），不再作为活断言核对。
 }

@@ -1,13 +1,7 @@
 #!/bin/sh
-# Input: 待写路径（仓库根相对或绝对）、仓库根（--root，缺省按本脚本落位推导）与同目录
-#        拦截清单 governance-paths.rules（唯一源，本脚本零路径专名）。
-# Output: 逐路径判定行：命中拦截面（治理层包生成路径）exit 3 并打印清单与两条合法路径；
-#        放行面 exit 0；--list 打印清单 exit 0；--ack <commit> 核对知情覆盖双证
-#        （提交说明 Governance-Override: 尾注＋changes.jsonl 决策账本行）——双证齐 exit 0，
-#        缺任一 exit 1；用法、清单结构、含 .. 段的路径或 Git 环境错误 exit 2（fail-closed）。
-# Pos: 治理层写前机械守卫（包侧载荷件，随 fast-lane／ticket-ops 门控落位）。判定只读，
-#      零外部依赖（POSIX sh 与 POSIX 工具、Git 只读子命令）；消费者语境与源仓语境两套
-#      话术，消费者话术不引用包内路径。清单增删只改 governance-paths.rules，本脚本零改动。
+# Input: 待写路径、仓库根（--root）与同目录拦截清单 governance-paths.rules（唯一源）。
+# Output: 逐路径判定——命中拦截面 exit 3 打印清单与合法路径；放行 exit 0；--ack 核对知情覆盖双证；用法、结构或 Git 环境错误 exit 2。
+# Pos: 治理层写前机械守卫（包侧载荷件）；判定只读零外部依赖；清单增删只改 governance-paths.rules。
 
 set -eu
 set -f
@@ -39,7 +33,6 @@ usage() {
 USAGE
 }
 
-# ---- 仓库根缺省推导（包内／落位两形态；不臆造）----
 
 default_root() {
   if [ -d "$_self_dir/../roles" ]; then
@@ -155,8 +148,6 @@ governance_hit() {
 
 # normalize_path <arg>：仓库根前缀剥除后逐段折叠——`.` 段与空段丢弃、尾随 / 丢弃；
 # 含 `..` 段（无论出现在何处）一律 exit 2 fail-closed：不解析符号链接、不臆造不存在的
-# 路径目标，任何形式的回溯都无法在不触碰文件系统的前提下安全规范化；拒绝而非折叠，
-# 让调用方给出规范路径，判定面不因构造型写法扩大或漏拦。绝对路径不在根内时原样返回。
 normalize_path() {
   _np=$1
   _lead=''
@@ -201,7 +192,6 @@ block_message() {
   printf '%s: 合法路径 ② 知情覆盖：提交说明含 Governance-Override: 尾注，且 facts/project/changes.jsonl 有同一提交的决策账本行；双证缺一拒绝，齐备后跑 governance-guard.sh --ack <commit>\n' "$prog"
 }
 
-# ---- 知情覆盖双证核对 ----
 
 ack_commit() {
   _want=$1

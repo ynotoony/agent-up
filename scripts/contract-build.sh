@@ -1,28 +1,7 @@
 #!/bin/sh
-# Input: <stage> <NN> [repo-root]（读票面 dispatch 节渲染）／--derive <stage> <NN> [repo-root]
-#        （票 329：按票面 intent/boundaries 两节机械派生同一份合同，不再手写第二份）——
-#        stage ∈ implementation|review|commit（派发阶段），
-#        NN＝票号段（^[0-9]{2,}$，定位 facts/requirements/tickets/<NN>-<slug>.json，
-#        按票本体 id 口径筛选后恰一命中方渲染；派生件如 <id>.review-evidence.json 带
-#        点号、不参与计数，同 NN 多件真实本体仍 fail-closed 指名）；repo-root 可选
-#        （缺省按落位推导——resolve_repo_root，夹具/复制落位语境显式传参）。读取面两数据件：票本体 dispatch.<stage>.<KEY> 逐字段
-#        实值（唯一 JSON 引擎 json get 承载）＋references/schemas/
-#        dispatch-contract.schema.json contract_fields.<stage> 必备字段清单（渲染序）。
-# Output: stdout 渲染派发合同——逐字段 {{KEY}} 占位符行＋实值行块（形态与
-#         references/prompts/ 三模板的 {{KEY}} 占位符一致、与合同实例一致）；全程纯
-#         函数（stdout 唯一交付面，零仓内落盘零状态；自校验暂存件落 $TMPDIR 用毕即
-#         清，非持久产物）。
-# Pos: 派发合同渲染器（脚本单一职责链新建；编排入口消费本件产物）：字段清单唯一来源
-#      ＝dispatch-contract.schema.json contract_fields（与 check-dispatch-contract.sh
-#      同源同法纯 awk 提取）；值唯一来源＝票 JSON dispatch 节（存储合同单源＝
-#      ticket-record.schema.json dispatch 属性）。输出前自调同目录
-#      check-dispatch-contract.sh --check 自校验——校验不过 exit 1 零 stdout 输出
-#      （fail-closed：半份合同不出门）。POSIX sh＋python3（唯一 JSON 引擎）；source
-#      common-helpers.sh（die1/die2/resolve_repo_root）。安装闭包：
-#      check-dispatch-contract.sh＋dispatch-contract.schema.json＋references/prompts/
-#      三模板（校验器 require_inputs 面）随 ticket-ops 门控同落位
-#      （install-policy.rules 登记）。无节票本件 fail-closed 报缺——票 243 起开票不再
-#      要求 dispatch 节（不预填未来证据），本节由派发方在派发时点填齐后本件才可渲染。
+# Input: <stage> <NN> [repo-root] 或 --derive <stage> <NN> [repo-root]；读票本体 dispatch 节与 dispatch-contract.schema.json 的 contract_fields 清单。
+# Output: stdout 渲染派发合同（{{KEY}} 占位符与实值行块，与 references/prompts/ 模板同形）；自校验不过 exit 1 零输出。
+# Pos: 派发合同渲染器（字段清单取 schema、值取票 JSON dispatch 节）；纯函数零仓内落盘；POSIX sh＋python3 唯一 JSON 引擎。
 
 set -eu
 set -f  # 关闭文件名展开：票文件定位用受控一次性 set +f 段
@@ -97,7 +76,7 @@ _self_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 _closure_root=$(CDPATH='' cd -- "${_self_dir}/.." && pwd -P) || _closure_root="${_self_dir}/.."
 _closure_hint="运行时依赖只认安装闭包（脚本同目录与 ../references/），不回退包工作树副本；缺失即安装不到位——请按 Agent Up 包 references/upgrade.md 升级或运行 scripts/install.sh 修补安装后重跑"
 
-# 唯一 JSON 引擎与键集权威定位（票 269：只认安装闭包——脚本同目录引擎与邻接
+# 唯一 JSON 引擎与键集权威定位（只认安装闭包——脚本同目录引擎与邻接
 # references/ 数据件，缺失 fail-closed）
 _engine="${_self_dir}/json-validator.py"
 [ -f "$_engine" ] || \
@@ -111,9 +90,6 @@ _dc_checker="$_self_dir/check-dispatch-contract.sh"
 
 # 票文件定位: facts/requirements/tickets/<NN>-<slug>.json 按票本体 id 口径恰一命中。
 # 票本体文件名不含点号（slug 仅 [a-z0-9-]，与 ticket-record.schema.json 的 id 口径
-# 同源）；派生件（独立审查收据 <id>.review-evidence.json、工作流 sidecar 等）带点号，
-# 不参与计数——否则有收据的票在 <NN>-*.json 中必命中两件而被误判撞号。同 NN 多件
-# 真实本体仍 fail-closed 并逐件指名（NN 唯一性由 open 门保证，不猜测渲染对象）。
 issues_dir="${repo_root}/facts/requirements/tickets"
 [ -d "$issues_dir" ] || die1 "票目录不存在: ${issues_dir}"
 set +f
@@ -151,7 +127,7 @@ dc_required=$(LC_ALL=C awk -v sect="\"${stage}\":" '
 [ -n "$dc_required" ] || \
   die1 "dispatch-contract.schema.json 无 ${stage} 阶段必备字段定义（键集权威文件损坏或漂移）"
 
-# 派生模式（票 329）：字段清单不变（仍取 contract_fields），值改由票面 intent/boundaries
+# 派生模式：字段清单不变（仍取 contract_fields），值改由票面 intent/boundaries
 # 两节机械派生——派发合同不再手写第二份。派生不出即 exit 1 零 stdout（fail-closed）。
 if [ -n "$derive_mode" ]; then
   [ -f "${_self_dir}/dispatch-contract-modes.sh" ] || \
@@ -228,7 +204,7 @@ for key in $dc_required; do
   val=$(python3 "$_engine" json get "$ticket_file" "dispatch.${stage}.${key}") || \
     die1 "票 ${ticket_id} dispatch.${stage} 缺必备字段或不可读: ${key}（派发阶段须在票面 dispatch 节填齐本阶段合同数据——票 243 起开票不再预填，本节在派发时点落位）"
   if [ -z "$(printf '%s' "$val" | tr -d ' \t\r\n')" ]; then
-    # 票 243：收口时点事实（净工时／实施摘要／审查通过指针）开票与派发时均不预填，
+    # 收口时点事实（净工时／实施摘要／审查通过指针）开票与派发时均不预填，
     # 留空即在合同上标注「收口时按实际写入」，不阻断派发；其余键空白即派发门 fail-closed。
     case $key in
       ACTUAL_TIME|IMPLEMENTATION_SUMMARY|REVIEW_PASS_CHECKPOINT)

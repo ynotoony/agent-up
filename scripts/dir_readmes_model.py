@@ -1,6 +1,6 @@
 # Input: 被主壳与 check/sync/migrate/brief 四模块 import（目录 README 四段式契约数据）。
 # Output: 共享 markdown 模型 API（范围规则解析与候选集、表格/围栏/行尾原语、生成块发现与应产出块生成、问题输出）。
-# Pos: agent-up/scripts/dir_readmes_model.py——generate-dir-readmes.sh 共享 markdown 模型（票 290 拆分；不直接执行）。
+# Pos: agent-up/scripts/dir_readmes_model.py——generate-dir-readmes.sh 共享 markdown 模型。
 """generate-dir-readmes.sh 共享 markdown 模型（票 290 拆分；同目录模块，不直接执行）.
 
 承载目录 README 四段式契约的公共 markdown 模型：范围规则解析与候选集、表格/围栏/行尾

@@ -1,24 +1,7 @@
 #!/bin/sh
-# Input: 记录提交任务：仓库根目录（缺省无——独立入口须显式给出）、提交说明与若干仓库根
-#        相对记录路径（须在 facts/ 下）；可选 --name <输出前缀>（缺省 record-commit）。
-#        记录层写锁经 common-helpers record_lock_*（与 ticket-ops/ledger-append/checkpoint-write
-#        同一把锁）；RECORD_LOCK_INHERITED=1 时按父进程锁目录与令牌继承持有状态。
-# Output: 单点记录提交入口（票 288 自 lane-commit.sh 迁出的记录提交实现，全仓唯一一份提交
-#         plumbing）：持锁 → 只暂存记录路径到私有索引（GIT_INDEX_FILE，不写共享索引）→
-#        拒绝部分暂存（暂存内容≠工作区）→ 只追加账本的 HEAD 旧内容须为待提交版本（私有
-#        索引 blob）的字节前缀（与 check-append-only.sh 同源）→ 对私有索引写出的树断言
-#        文件集恰为记录路径（混提拒绝）→ write-tree/commit-tree/update-ref CAS 创建提交。
-#        两段提交的第二段与 ticket-run commit 记录收口共用本入口；输出行与失败语义与
-#        迁出前逐字一致（成功三行：记录提交门/记录提交/记录文件；失败 exit 1 零提交并
-#        报首个违规行号，失败不自动回滚暂存内容）。任一断言不成立 fail-closed 零提交。
-#        调用方经 --name 指定输出与报错前缀：lane-commit 传 lane-commit 保持原输出行，
-#        ticket-run 传 ticket-run 保持其失败报文口径；独立调用缺省 record-commit。
-# Pos: 记录提交实现单点（票 288：自 lane-commit.sh 的 --record-commit 段迁出；ticket-run.sh
-#      commit 记录收口改调本件，两套提交 plumbing 收敛为一套）。本件只做记录提交，不含
-#      道合同解析/门禁/产品提交；写入面＝显式记录路径（须在 facts/ 下）＋私有索引 CAS
-#      提交；不运行 Git 提交钩子（commit-tree），不写 HEAD reflog（update-ref 不含
-#      --create-reflog）。POSIX sh、零外部依赖、fail-closed。仓侧 rules/implementation/scripts/
-#      同名件为 generate-mirrors.sh 生成物，禁止手改。
+# Input: 记录提交任务——仓库根目录、提交说明与 facts/ 下记录路径；可选 --name 输出前缀；可继承记录层写锁。
+# Output: 单点记录提交入口——持锁→私有索引只暂存记录路径→前缀门→树断言→commit-tree/update-ref CAS；成功三行输出，失败 exit 1 零提交。
+# Pos: 记录提交实现单点（lane-commit 与 ticket-run 共用一套 plumbing）；只做记录提交，不运行 Git 钩子、不写 HEAD reflog；仓侧同名件为生成物禁手改。
 
 # 用法与失败语义见同目录 README.md「record-commit.sh」节。
 
@@ -38,7 +21,7 @@ NL='
 '
 
 # 输出与报错前缀：缺省 record-commit；lane-commit/ticket-run 委托时传自身名字以保持既有
-# 输出行与失败报文（票 288：迁出前后语义逐字不变）。
+# 输出行与失败报文（迁出前后语义逐字不变）。
 rc_name='record-commit'
 
 rc_fail() {
@@ -81,7 +64,6 @@ usage() {
 USAGE
 }
 
-# ---- 共享小原语（换行集合；与 lane-commit.sh 同口径，票 282 去重形态）----
 # 换行集合表示＝「元素+换行」顺序拼接（元素内不含换行；查重按整元素匹配，不按子串）。
 rc_nlset_put() {
   _rnp_set=$1
@@ -98,9 +80,7 @@ rc_nlset_contains() {
   return 1
 }
 
-# ---- 写入面路径边界（票 144 口径；记录提交入口复用）----
 # 用途: 校验仓库根相对路径属写入面：文本层拒 .. 与绝对路径、realpath containment 限仓内、
-#       形态层拒 symlink 且仅普通文件。违规向 stderr 报因并返回 1。
 rc_in_repo() {
   _rir_root=$1
   _rir_path=$2
@@ -200,7 +180,7 @@ for rc_p in "$@"; do
   rc_nlset_put "${rc_paths}" "${rc_p}"; rc_paths=${rc_nlset_result}
 done
 
-# 持锁（票 246 原语）：独立调用自取锁并负责释放；RECORD_LOCK_INHERITED=1 时按父进程
+# 持锁：独立调用自取锁并负责释放；RECORD_LOCK_INHERITED=1 时按父进程
 # 传入的锁目录与令牌继承持有状态，跳过取锁与释放（锁生命周期归父进程）
 if record_lock_inherit; then
   :
@@ -213,7 +193,7 @@ fi
 rc_t_dir=${TMPDIR:-/tmp}
 rc_staged=$(git -C "${rc_repo_root}" diff --cached --name-only)
 
-# 部分暂存拒绝（票 247 AC2）：记录路径已在暂存区且暂存内容与工作区不一致即快照过期，
+# 部分暂存拒绝：记录路径已在暂存区且暂存内容与工作区不一致即快照过期，
 # 拒绝而非静默重暂存；报首个差异行（待提交暂存版 → 工作区）。
 while IFS= read -r rc_p; do
   [ -n "${rc_p}" ] || continue
@@ -247,9 +227,8 @@ done <<EOF_PATHS
 ${rc_paths}
 EOF_PATHS
 
-# 私有索引（票 247 D1）：从 HEAD 初始化到 GIT_INDEX_FILE 临时件，后续 git add 与全部
+# 私有索引：从 HEAD 初始化到 GIT_INDEX_FILE 临时件，后续 git add 与全部
 # 断言都只作用于该索引——共享索引在提交窗口内被另一会话改写（中间插入/产品文件暂存）
-# 也不会被卷入提交，断言对象即被提交对象。
 rc_index=$(mktemp "${rc_t_dir%/}/record-index.XXXXXX") || \
   rc_fail '记录提交拒绝：无法创建私有索引（零提交）'
 rm -f "${rc_index}"
@@ -273,7 +252,7 @@ done <<EOF_PATHS
 ${rc_paths}
 EOF_PATHS
 
-# 前缀断言（票 247 AC1）：HEAD 旧内容须为待提交版本（暂存 blob）的字节前缀；非前缀即
+# 前缀断言：HEAD 旧内容须为待提交版本（暂存 blob）的字节前缀；非前缀即
 # 中间插入/改写/截断，报首个违规行号（待提交版行号），零提交、历史行零改写。
 while IFS= read -r rc_p; do
   [ -n "${rc_p}" ] || continue
@@ -309,7 +288,7 @@ ${rc_paths}
 EOF_PATHS
 
 # 记录路径无实际改动即无提交可创建（零提交，不做空提交）；未改动路径显式告知排除，
-# 与 README「提交文件集恰为实际有改动的记录路径」措辞一致（票 247 D4）。
+# 与 README「提交文件集恰为实际有改动的记录路径」措辞一致。
 rc_changed=0
 rc_unchanged=''
 while IFS= read -r rc_p; do
@@ -328,7 +307,7 @@ if [ -n "${rc_unchanged}" ]; then
     "${rc_name}" "$(printf '%s' "${rc_unchanged}" | paste -sd, -)"
 fi
 
-# 测试专用同步点（票 247 D3）：私有索引快照已完成、提交尚未创建时写标记文件；并发
+# 测试专用同步点：私有索引快照已完成、提交尚未创建时写标记文件；并发
 # 用例以标记文件为可观测事件（而非固定 sleep）决定 B 的写入时点，HOLD 仅放大持锁窗口。
 if [ -n "${RECORD_COMMIT_TEST_MARKER:-}" ]; then
   printf '%s\n' "$$" > "${RECORD_COMMIT_TEST_MARKER}" || \
@@ -339,9 +318,8 @@ case ${RECORD_COMMIT_TEST_HOLD_MS:-} in
   *) sleep "$((RECORD_COMMIT_TEST_HOLD_MS / 1000)).$(printf '%03d' "$((RECORD_COMMIT_TEST_HOLD_MS % 1000))")" ;;
 esac
 
-# 提交前归属校验 + 合并态拒绝 + 私有索引写树（票 247 D1/D2）：文件集核对发生在提交
+# 提交前归属校验 + 合并态拒绝 + 私有索引写树：文件集核对发生在提交
 # 创建之前，断言对象＝将被提交的树；核对通过后 commit-tree 只产生对象、update-ref CAS
-# 才移动分支，故任何失败路径都零可达提交。
 record_lock_assert
 if git -C "${rc_repo_root}" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
   rc_fail '合并进行中（MERGE_HEAD 在场）：记录提交不创建合并提交——零提交'
@@ -390,7 +368,7 @@ else
 fi
 rc_commit_id=${rc_commit}
 
-# 提交后兜底（票 247 D2）：提交已可达，文件集核对不得再以 exit 1 收场（否则就是
+# 提交后兜底：提交已可达，文件集核对不得再以 exit 1 收场（否则就是
 # 「报错但提交已创建」）；tree 与提交前核对一致，此分支正常不可达，只作内部错误诊断。
 if [ -n "${rc_parent}" ]; then
   rc_commit_files=$(git -C "${rc_repo_root}" diff-tree --no-commit-id --name-only -r "${rc_commit}")
@@ -401,7 +379,7 @@ fi
   warn "记录提交文件集与提交前核对不一致（提交已创建，须人工审计）: ${rc_commit_files}"
 
 # 成功后把记录路径的共享索引同步到新提交：仅当共享索引仍是旧 HEAD 快照时改写，
-# 提交窗口内他人暂存的内容保留现场（不覆盖、不回滚；票 247 forbidden）。
+# 提交窗口内他人暂存的内容保留现场。
 while IFS= read -r rc_p; do
   [ -n "${rc_p}" ] || continue
   rc_old_id=''

@@ -1,46 +1,14 @@
 #!/bin/sh
-# Input: 合同入口（单位置参数）＝派发合同文件路径（JSON 含 "TICKET_ID" 键，或委派合同
-#        模板的 {{TICKET_ID}} 节）：脚本自抽 TICKET_ID（<NN>-<slug> 形态）派生分支名
-#        ticket/<TICKET_ID> 与站路径（仓库根兄弟目录 <仓库名>-wt/wt<NN>，NN 取自
-#        TICKET_ID 首段、仓库名取仓根 basename；站容器缺失自动创建）；旧接口（双位置
-#        参数）＝<path> <branch>（与 git worktree add 同序同义；branch 须
-#        ticket/<NN>-<slug> 形态），为无合同调用方保留。可选 --force（透传 git，同时
-#        放宽同名登记清理）；仓根 delivery.rules（main-only 节 dp_mainonly 排除清单，
-#        缺省禁跑见 Output）。可选 --manifest <票本体>（按票备料：站内文件集＝备料单）
-#        与 --print-manifest <票本体>（只打印备料单，零写入）；票本体＝
-#        facts/requirements/tickets/<NN>-<slug>.json。
-# Output: 一票一 worktree 的栅栏化创建单命令——按 delivery.rules main-only 节逐条排除
-#         main-only 路径（目录或文件；sparse-checkout 非锥形模式，创建后该路径在工作树
-#         物理不在场：目录内文件不可写、直接运行不存在），输出排除清单行与完成行。
-#         delivery.rules 缺失或 main-only 锚点缺失＝拒跑 exit 2（未声明排除形态＝栅栏
-#         未知，fail-closed：worktree-add 只在有栅栏配置的仓提供）；解析破坏 exit 2。
-#         --manifest 模式：备料单＝票面 scope 条目＋这些文件的直接依赖＋验证命令的测试
-#         与夹具＋运行依赖闭包（facts/、rules 三件、roles、references、dir-readme.rules、
-#         discipline.md、AGENTS.md／README.md／CLAUDE.md／delivery.rules、.githooks/、.zcode/——站内独立
-#         跑全量套件与收口的必需件，票 356；推导函数 wm_derive，单一来源见其注释），
-#         站内 sparse 改为正向 allow-list
-#         （逐件 '/<路径>'），read-tree 后双向对账——清单有站无、站有清单无各指名差异项
-#         并 exit 1；对账通过才把清单落 <worktree-git-dir>/info/material-manifest。
-#         --print-manifest 模式只打印清单（每行一件，已排序去重）零写入；
-#         --verify-manifest <票本体> <站路径> 对既有站重跑同一双向对账，零写入。
-# Pos: 公开包 worktree 创建单命令（交付面规则：main-only 脚本禁止在链接 worktree 运行，
-#      与 export-payload.sh 真跑门禁、install.sh worktree 自拒互为三闸——创建面排除＋
-#      运行面自拒＋规则面成文 R-DP-036；票 349 起两件脚本的自拒按脚本自身位置判定，
-#      本仓 main-only 清单为零条目）；main-only 解析引擎＝同目录 dp-load-rules.sh
-#      （fail-closed 六规则同族；引擎零项目约定硬编码；版本注记见下行 dp-parser）；
-#      POSIX sh；不执行 git push / 不删除既有 worktree（同名目录已存在即停，--force 只
-#      放宽 git 层）；.sparse-checkout 排除清单持久在该 worktree 的
-#      $GIT_DIR/info/sparse-checkout（随 worktree 删除一并消失）。
+# Input: 合同入口（派发合同 JSON 或模板 {{TICKET_ID}} 节）或旧双位置参数 <path> <branch>；可选 --force/--manifest/--print-manifest/--verify-manifest；读 delivery.rules main-only 节。
+# Output: 一票一 worktree 栅栏化创建——按 main-only 逐条 sparse 排除并输出完成行；未声明 main-only 拒跑 exit 2；--manifest 备料单双向对账。
+# Pos: 公开包 worktree 创建单命令（main-only 三闸之一）；解析引擎＝dp-load-rules.sh；不 push、不删除既有 worktree。
+
 # dp-parser: 2
-#      （本件要求解析器最低版注记；解析唯一实现＝同目录 dp-load-rules.sh，版本唯一
-#      来源＝其 DP_PARSER_VERSION。落地拷贝遇未知锚点/指令、解析器缺件或版本漂移即
-#      报错指名——同步方式见 references/old-project.md §3 dp-load-rules.sh 引擎件行，
-#      文法与版本详见 references/delivery-rules.md。四件同族脚本注记须一致。）
 
 set -eu
 set -f  # 关闭文件名展开：脚本不依赖 glob
 
-# Source common helper functions（票 227 F5：die 兜底副本清零，统一 source common-helpers.sh）
+# Source common helper functions（die 兜底副本清零，统一 source common-helpers.sh）
 _helper_script=$(dirname "$0")/common-helpers.sh
 if [ -f "$_helper_script" ]; then
   # shellcheck source=agent-up/scripts/common-helpers.sh  # 路径动态计算，显式声明基线位置
@@ -179,23 +147,11 @@ if [ "$_gd" != "$_gcd" ]; then
   die1 "主检出自拒：当前在链接 worktree（git-dir ${_gd} ≠ common-dir ${_gcd}）。worktree 创建属协调层职责，请在主检出运行本脚本。"
 fi
 
-# 仓库根推导统一经 resolve_repo_root（票 227 F4：--git 口径＝当前目录所在仓库顶层——
+# 仓库根推导统一经 resolve_repo_root（--git 口径＝当前目录所在仓库顶层——
 # 本命令操作用户所在仓库，语义保持 cwd 基准）
 repo_root=$(resolve_repo_root --git) || die2 '目标不是 Git 工作区（须在主检出运行）'
 
-# ---- 备料单推导（--manifest／--print-manifest；票 349）----
 # 单一推导来源＝票本体两字段（scope、verification）＋被验证命令自身落位的目录，不读
-# 第二登记、不做跨目录传递闭包：
-#   ① scope 条目（剥尾部括注与尾斜杠）：目录＝该目录下受 Git 跟踪的全部文件；文件＝该件
-#      本身（可含尚未存在的待新增件——对账只对 HEAD 已跟踪件要求在场）。
-#   ② 直接依赖：scope 含 agent-up/scripts/ 件时按同目录安装闭包登记
-#      install-policy.rules 的 ip_file／ip_data 行逐件入单（该表登记件即「同目录定位、
-#      安装闭包」语义；表不在场时退化为该目录整支并打 NOTE，闸不静默放松）；scope 含
-#      dev/ 件时 dev/ 整支入单（开发工具与其共享库同支运行）。不滚这些件的再下游。
-#   ③ 验证面：verification[].check 命中 test-runner.sh 时入 dev/tests 与 tests/fixtures
-#      整支（套件与其夹具）；命中 check-package.sh 时入 dev 整支、包本体 agent-up 整支
-#      与镜像目录（包检的输入面）；其余命令取其中 <脚本>.sh/.py 所在目录整支。
-# 入单路径排序去重后逐行输出，全部仓库根相对。
 wm_tmp=''
 wm_sort=''
 # shellcheck disable=SC2329  # cleanup 经 trap 引用真实生效（shellcheck 单文件视野误报，install.sh 同款先例）
@@ -290,21 +246,8 @@ wm_derive() {
     git -C "$repo_root" ls-files -- dev >> "$wm_tmp"
   fi
 
-  # 运行依赖闭包（票 356）：让站内能独立跑全量套件、独立完成记录提交与收口。
+  # 运行依赖闭包：让站内能独立跑全量套件、独立完成记录提交与收口。
   # 每条都是「跑 test-runner.sh --suite all / check-package.sh / record-commit.sh /
-  # ticket-ops close 预检」的必需件；闭包外的件仍只按票面 scope 与 verification 推，
-  # 多料判定不放宽。逐条取 HEAD 跟踪面（ls-files），未跟踪或不在场的件自然零行。
-  # 逐条必需理由：
-  #   AGENTS.md／CLAUDE.md／README.md＝路由入口与仓级说明（checks 的治理面扫描输入）；
-  #   delivery.rules＝dp_load_rules 的配置源（worktree-add／ticket-ops 等消费）；
-  #   facts/＝记录面：票卡夹具、账本、产物索引、审计策略（record-commit 与各套件的票面输入）；
-  #   rules/core.md／assessment.md／project.md／README.md＝核心规则与流程三件（权威引用面）；
-  #   rules/implementation/roles/＝岗位合同与 role-permissions.json（authority-matrix／
-  #     role-permissions 套件与 ticket-ops close 预检）；
-  #   rules/implementation/references/＝派发模板、schema、提示词（合同渲染与 record 校验）；
-  #   rules/implementation/dir-readme.rules／.githooks/／.zcode/＝目录登记、钩子与编排件；
-  #   rules/implementation/discipline.md＝upgrade-check 的现代布局信号（check-package 检查 38
-  #     缺此件即 exit 2「治理布局不明确」，站内 check-package 直接红）。
   for _wm_req in \
     AGENTS.md README.md CLAUDE.md delivery.rules \
     facts rules/core.md rules/assessment.md rules/project.md rules/README.md \
@@ -322,8 +265,6 @@ wm_derive() {
 wm_reconcile() {
   # $1=站绝对路径 $2=排序后清单文件：双向对账（清单有站无／站有清单无），零返回=过。
   # 「清单有站无」只对 HEAD 已跟踪件要求在场——scope 里尚未创建的待新增件不属漏料。
-  # 「站有清单无」只看受 Git 跟踪且非 skip-worktree 的物化件：开工后新建的未跟踪件
-  # 归票面范围与收尾对账管，不在建站那一刻判。
   _wm_wt=$1
   _wm_list=$2
   _wm_missing=''
@@ -387,7 +328,6 @@ fi
 
 # ---- 配置加载（未声明 main-only 节＝栅栏未知，拒跑 exit 2 fail-closed）----
 # 共享解析器加载（dp_load_rules 唯一实现＝同目录 dp-load-rules.sh；缺件或版本漂移
-# fail-closed exit 2 指名，不内嵌副本）
 _dp_parser_file=$(dirname "$0")/dp-load-rules.sh
 if [ -f "$_dp_parser_file" ]; then
   # shellcheck source=agent-up/scripts/dp-load-rules.sh  # 路径动态计算，显式声明基线位置
@@ -415,8 +355,7 @@ fi
 if [ -n "$contract_mode" ]; then
   [ -f "$contract_file" ] || die2 "合同文件不存在: ${contract_file}"
   # 抽 TICKET_ID：JSON（"TICKET_ID" 键）或委派合同模板（{{TICKET_ID}} 节取次行）；解析由
-  # 唯一 JSON 引擎承载（票 227 F3：原内嵌 python heredoc 收敛改调 contract ticket-id；
-  # 引擎按需惰性定位——旧接口路径不依赖 python），不可解析即拒跑不产生部分结论。
+  # 唯一 JSON 引擎承载（原内嵌 python heredoc 收敛改调 contract ticket-id；
   _engine_file=$(dirname "$0")/json-validator.py
   [ -f "$_engine_file" ] || \
     die2 "唯一 JSON 引擎缺失: ${_engine_file}（json-validator.py 与本件同目录分发）"
@@ -499,12 +438,9 @@ if ! git -C "$wt_abs" sparse-checkout init --no-cone; then
 fi
 # 排除清单落文件再一次 set（模式含 '!' 前缀，逐行喂入；不带尾斜杠——同一条路径形态
 # 同时覆盖文件与目录）。--no-checkout 空树上 reapply 不物化（夹具实证），落盘后以
-# read-tree -mu HEAD 按 sparse 模式物化。
 _sv=$(mktemp "${TMPDIR:-/tmp}/wtfence.XXXXXX")
 # 无备料单＝旧形态：'/*' 放行全部再逐条排除 main-only。有备料单＝正向 allow-list：
 # 只逐件放行清单路径（'/<路径>'，sparse 语义下即恰好这些文件物化），清单外一件不落。
-# DP_MAINONLY 为换行分隔的纯路径清单（解析引擎已剥指令名），逐行转 '!<路径>' 排除模式。
-# 循环体不用 && 短路：空行使短路式返回 1，set -e 杀掉管道子壳，后续步骤被跳过（夹具实证）。
 if [ -n "$wm_list" ]; then
   {
     while IFS= read -r _v; do
@@ -534,7 +470,6 @@ if [ -n "$_first" ] && [ -e "$wt_abs/$_first" ]; then
 fi
 # 备料单双向对账（清单有站无＝漏料、站有清单无＝多料，逐项指名并拒；建站那一刻判定）。
 # 通过后把清单落该 worktree 私有 git-dir：ticket-run 的站完整性核验与 add-file 记账共用
-# 同一份，不另生成第二份清单。
 if [ -n "$wm_list" ]; then
   if ! wm_reconcile "$wt_abs" "$wm_list"; then
     die1 "备料单双向对账未过（差异项见上；漏料经 ticket-run add-file 补入，勿手工拖件；多余件请核对票面 scope）: ${wt_abs}（请删除该 worktree 后重试）"

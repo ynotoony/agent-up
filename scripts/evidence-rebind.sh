@@ -1,19 +1,7 @@
 #!/bin/sh
-# Input: 显式授权依据（--authorize <授权依据>，必填）、票分支绑定 worktree、票 id、rebase 后
-#        新 base/head 两个 40 位提交号；环境 RECORD_LOCK_INHERITED=1＋锁目录＋令牌时继承父进程
-#        记录层写锁（merge-ticket 合并锁），否则自取并在退出时按所有权释放。
-# Output: 审查证据重绑单点实现（票 288 自 merge-ticket.sh 的 rebase 后重绑段抽出）：按证据
-#        文件自身 base_sha/head_sha/diff_sha 重算并写回（diff 以 git diff --binary |
-#        git hash-object 重算），同步 cp md 的 base/head/diff 描述，以证据 reviewer_identity
-#        作为 author/committer 在合并前提交「审查证据复绑至 rebase 后 HEAD」，并向
-#        facts/project/changes.jsonl 追加一条复绑记录（账本留痕，经唯一写入方 ledger-append.sh）。
-#        未显式授权即 fail-closed（exit 1、零改写零提交）；授权依据缺省不猜、不静默改写证据。
-# Pos: 审查证据重绑写入方单点（票 288：merge-ticket 只做合并/冲突/清场与证据门，证据重绑
-#      归本件）。写入面＝站内 review-evidence.json／同票 cp md／changes.jsonl 追加行；写前
-#      全部预检（授权、形态、证据在场、reviewer 身份、新 diff 可算），写点在记录层写锁内，
-#      失败即报错不合并、保留现场（worktree 与分支不清理）。POSIX sh、零外部依赖
-#      （python3 经唯一 JSON 引擎同目录定位）、fail-closed。仓侧同名件为 generate-mirrors.sh
-#      生成物，禁止手改。
+# Input: --authorize <授权依据>（必填）、票分支 worktree、票 id、rebase 后新 base/head；可继承父进程记录层写锁。
+# Output: 审查证据重绑单点实现——按证据自身 base/head/diff 重算写回、同步 cp md、以 reviewer 身份提交复绑提交并追加账本记录；未授权 fail-closed 零改写。
+# Pos: 审查证据重绑写入方单点（merge-ticket 只做合并与证据门）；仓侧同名件为生成物禁手改。
 
 # 用法与退出码见同目录 README.md「evidence-rebind.sh」节。
 
@@ -202,7 +190,7 @@ if [ -f "${cp_file}" ]; then
   fi
 fi
 
-# 账本留痕（票 288）：复绑事实落 changes.jsonl 一行；写入方＝同目录 ledger-append.sh（唯一
+# 账本留痕：复绑事实落 changes.jsonl 一行；写入方＝同目录 ledger-append.sh（唯一
 # 写入方），继承本进程已持有的记录层写锁。授权依据与新旧 sha 全入 decision，可追溯。
 _ledger_row=$(printf '{"date":"%s","kind":"rebind","scope":"ticket/%s","decision":"审查证据复绑授权：%s；base %s→%s，head %s→%s，diff %s→%s","evidence_ref":"%s"}' \
   "$(date -u +%F)" "${ticket_id}" "${authorization}" "${old_base}" "${new_base}" "${old_head}" "${new_head}" "${old_diff}" "${new_diff}" "${ev_rel}")

@@ -1,6 +1,6 @@
 # Input: 票本体 JSON 与复杂度判据（可数判据全部来自票本体；profile .md 参数为接口保留值，不读该件）。
 # Output: 复杂度定级与车道建议报文（JSON stdout）与退出码。
-# Pos: agent-up/scripts/jv_grade.py——json-validator.py grade 族模块（票 290 拆分；车道建议＝准入下限机械面）。
+# Pos: agent-up/scripts/jv_grade.py——json-validator.py grade 族模块。
 """json-validator.py grade 族：票复杂度定级建议＋车道建议（票 290 拆分；非独立入口）.
 
 车道建议＝准入下限的机械面：验收谓词点得出检查名才建议快道，点不出即建议全三阶段。

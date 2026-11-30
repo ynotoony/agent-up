@@ -1,48 +1,17 @@
 #!/bin/sh
-# Input: check-stale-claims.sh 同进程 source 载入（不单独执行）；上下文变量与共享辅助由
-#        引擎在分派前准备（repo_root、script_dir、mode、stale_count/warn_count、_engine、
-#        DP_* 配置字段、emit_stale/emit_warn、first_grep_line/trim_git_url/TAB 等）。
-# Output: 单一断言组核对——经 emit_stale/emit_warn 输出 STALE/WARN 行并计数（S4 另有
-#         STALE-prone 行与 NOTE 行）；只判定，不打印汇总与判定行，不设置退出码。
-# Pos: 易腐断言扫描器断言组分片 S4（计数漂移哨兵）；注册表行＝stale-claims-checks.rules，
-#      interface 函数名＝check_s4（S4 另含引擎在分派前调用的解析前置钩子）。新增一条断言组
-#      ＝加一件分片＋注册表一行，引擎零改动。
+# Input: check-stale-claims.sh 同进程 source 载入的上下文与共享辅助（不单独执行）。
+# Output: 单一断言组核对——经 emit_stale/emit_warn 输出 STALE/WARN/NOTE 行并计数（另含 STALE-prone 行），不设置退出码。
+# Pos: 易腐断言扫描器断言组分片 S4（计数漂移哨兵）；注册表行＝stale-claims-checks.rules，interface＝check_s4。
+
 # shellcheck disable=SC2034,SC2154  # 依赖引擎上下文变量（同进程单 shell），单文件视野误报
 
-# ---- S4 计数漂移哨兵（票 65）------------------------------------------------
-#
-# S4-① 生成块新鲜度：facts/requirements/tickets/README.md 票表为索引派生生成块，调同目录
-#      generate-progress.sh --check-readme 只读核对现行块是否等于索引派生结果（派生口径唯一
-#      实现＝生成器，本件零副本、不按实现猜）；漂移或块缺失但目录清单表在场（未迁移）即
-#      STALE 指名生成器报因。README 或索引缺失、生成器不可用 → WARN 跳过不硬猜（对齐 S1
-#      非 Git 退化语义）。原「锚点行数 ↔ 索引条目数」数量相等断言随票表生成化退役。
-#
-# S4-② 计数模式扫描（推数字免费化，票 61 先例）：扫描面＝facts/ 树 *.md ＋
-#      facts/project/artifacts.yaml，命中下述任一模式即 STALE-prone 指名 file:line，
-#      计入过期断言计数（gate exit 1 / session 只警告）。模式为 ERE、全程 LC_ALL=C
-#      字节语义；量词用交替字面量而非括号表达式（C locale 下多字节括号表达式按单
-#      字节匹配，不可靠）：
-#        模式甲：[0-9]+～[0-9]+ 共
-#        模式乙：共 [0-9]+ (张|条|项|件|个)
-#      排除面（数据注记，每条一句理由——历史真陈述/机器生成面非现行声明，不属
-#      「会腐烂的现行计数」；2026-09-21 协调层裁决 O3 收窄）：
-#        facts/requirements/tickets/*.md       票面历史文件——历史票文不改写原则
-#        facts/requirements/runs/              run record 投影——运行记录面
-#        facts/requirements/tickets/progress-current.md      现役状态投影——Derived 生成器独占写
-#        facts/project/archive/progress.md      冻结历史档案——指针注记后零写入（票 87 迁址）
-#        facts/project/archive/changes.md       只追加账本冻结件——历史条目不可改写（票 87 迁址）
-#        facts/project/architecture/generated/  机器生成投影面——与 runs/ 同性质（票 59 口径）
-#      已知限制：文件清单经 find 逐名循环，路径含空白或冒号的病态形态不受理。
-#      裁量留痕（票 65）：现行文本预扫 15 命中＞3 停止线 → 阻塞报告 → 协调层裁决
-#      O3：排除面如上收窄 ＋ artifacts.yaml 两聚合注记免费化改写（除计数片段外
-#      整行逐字保留，改写后 check-artifacts 复跑 exit 0）。
+# S4 计数漂移：两断言——README 票表生成块新鲜度（generate-progress --check-readme）与「共 N 量词」
+# 计数模式扫描（命中 STALE-prone 指名 file:line）；排除面与豁免表见本件数据节。
 s4_pat='[0-9]+～[0-9]+ 共|共 [0-9]+ (张|条|项|件|个)'
 
 s4_load_exempts() {
   # 豁免表唯一承载点：每条一行「s4_exempt <仓库根相对路径> <行号> <理由（非空）>」，
   # 理由必填、显式登记，无静默豁免；命中行增删致行号漂移时须复核更新或删除登记
-  # （对齐 package-manifest.rules vague-exemptions 维护口径）。空表交付（票 65
-  # 裁决）＝现行面全数字免费，本表为未来正当例外预留。
   cat <<'S4_EXEMPT_DATA'
 S4_EXEMPT_DATA
 }
@@ -101,10 +70,8 @@ S4_EXEMPT_INNER
 }
 
 check_s4_block() {
-  # S4-① 生成块新鲜度（票 277）：README 票表改为索引派生生成块——原「锚点行数 ↔ 索引条目数」
+  # S4-① 生成块新鲜度：README 票表改为索引派生生成块——原「锚点行数 ↔ 索引条目数」
   # 数量相等断言退役，改为调用 generate-progress.sh --check-readme 只读核对（token/派生
-  # 口径唯一实现＝生成器，本件零副本；不按实现猜）。README/索引缺失或生成器不可用 →
-  # WARN 跳过不硬猜（对齐 S1/S3 退化语义）。
   _rf="$repo_root/$issues_readme_rel"
   _idx="$repo_root/$issues_index_rel"
   if [ ! -f "$_rf" ] || [ ! -f "$_idx" ]; then

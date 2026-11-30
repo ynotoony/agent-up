@@ -1,6 +1,6 @@
 # Input: 目标目录路径与仓根语境（目录清单、artifacts 解析与 --check 判定数据；零第二套 YAML 解析）。
 # Output: 单目录 agent 素材包只读输出（目录清单、判断证据、现状与生成约定）。
-# Pos: agent-up/scripts/dir_readmes_brief.py——generate-dir-readmes.sh --brief 实现（票 290 拆分；同目录模块）。
+# Pos: agent-up/scripts/dir_readmes_brief.py——generate-dir-readmes.sh --brief 实现。
 """generate-dir-readmes.sh --brief 实现（票 290 拆分；同目录模块）.
 
 单目录 agent 素材包只读输出：目录清单、判断证据（复用同目录 artifacts-index.sh 的唯一
@@ -61,9 +61,8 @@ BRIEF_INDEX_FIELDS = ("id", "path", "kind", "authority", "read_when")
 
 
 def load_artifacts_index(path):
-    # 解析唯一实现＝同目录 artifacts-index.sh --brief（票 286 D2：与 check-artifacts.sh 严格
+    # 解析唯一实现＝同目录 artifacts-index.sh --brief（与 check-artifacts.sh 严格
     # 对账解析同一行文法扫描与条目边界规则）。本函数只承载读面/编码面降级分类与条目 dict
-    # 投影——「缺失／不可读／非 UTF-8」三类错误仍由本层分类，文案与降级语义不变。
     try:
         with open(path, "r", encoding="utf-8") as fh:
             fh.read()

@@ -1,27 +1,11 @@
 #!/bin/sh
-# Input: 仓库根目录（缺省自本脚本位置推导——落位 rules/implementation/scripts/ 上三级；
-#        第一参数可指定）、可选包基线目录（第二参数；提供时对账区出对账状态）。
-# Output: 体系健康摘要一屏——四分区固定格式：
-#         === 打分 ===   lesson 九键行按 scope 的最近分数序列（打分趋势）
-#         === 候选 ===   吸收触发候选（调用同目录 absorption-trigger.sh，口径单一承载）
-#         === 报警 ===   check-stale-claims gate 模式 STALE 计数（含 S8）
-#         === 对账 ===   upgrade-check 汇总行（提供包基线时；缺省显示 未提供包基线）
-#         === 总结 ===   四区状态一行汇总；空源显示（无）不虚构数据。
-# Pos: 体系仪表盘（R-DP-041 吸收面与 R-DP-028 状态陈述的人类视图，票 139；五方向③）：
-#      只读零写入零裁决——所有提示归对应机制（吸收触发器/易腐断言扫描器），本件只聚合
-#      呈现；POSIX sh、零外部依赖。状态词表口径（票 328）：本件不按状态取值聚合（四分区
-#      均为账本/扫描器/对账器口径），故 planned 计划态无须单列——索引 planned 条目随投影
-#      与 S3/S4 一致性核对由对应机制呈现，本件行为不变（不改行为，仅登记口径）。错误传播契约（票 150）：下游源空输出与报错分开——
-#      扫描器报错（非零退出码）向上传播（报警区标"扫描器报错"、exit 1），不把失败伪装
-#      成健康；stderr 原样透传不吞；STALE 检测语义（scanner exit 0 且 ^STALE 行计数）
-#      与 check-stale-claims 裁决语义不变。
-# 用法: sh health-summary.sh [repo-root] [pkg-dir]
-# 退出码: 0 正常（含报警——本件是视图不是门禁，报警照常展示）；1 用法或环境错误
-#         （含被调扫描器报错向上传播——扫描器失败不伪装成健康，票 150）。
+# Input: 仓库根目录与可选包基线目录（提供时出对账状态）。
+# Output: 一屏体系健康摘要——打分/候选/报警/对账四分区固定格式与总结行；空源显示（无）不虚构数据。
+# Pos: 体系仪表盘（吸收面与状态陈述的人类视图）：只读零写入零裁决，只聚合对应机制；下游扫描器报错向上传播不伪装健康。
 
 prog=health-summary
 
-# Source common helper functions（票 227 F4：仓库根推导统一经 resolve_repo_root --marker）
+# Source common helper functions（仓库根推导统一经 resolve_repo_root --marker）
 _helper_script=$(dirname "$0")/common-helpers.sh
 if [ -f "$_helper_script" ]; then
   # shellcheck source=agent-up/scripts/common-helpers.sh  # 路径动态计算，显式声明基线位置
@@ -30,7 +14,7 @@ else
   printf '%s: 错误：共享库缺失: %s\n' "$prog" "$_helper_script" >&2
   exit 1
 fi
-# ---- 共享内联 JSON 行解析库（票 286 D3：与 absorption-trigger 同源；jval/jnum 唯一实现
+# ---- 共享内联 JSON 行解析库（与 absorption-trigger 同源；jval/jnum 唯一实现
 #      ＝同目录 json-line.sh，本件只保留打分趋势聚合主程序）----
 _json_line_script=$(dirname "$0")/json-line.sh
 if [ -f "$_json_line_script" ]; then
@@ -59,7 +43,7 @@ esac
 
 repo_root=${1:-}
 if [ -z "$repo_root" ]; then
-  # 缺省根推导：自脚本位置逐级向上找 facts/project/changes.jsonl 标记（票 227 F4：
+  # 缺省根推导：自脚本位置逐级向上找 facts/project/changes.jsonl 标记（
   # 统一经 resolve_repo_root --marker；兼容两落位形态）
   repo_root=$(resolve_repo_root --marker) || repo_root=''
 fi
@@ -117,8 +101,6 @@ printf '\n=== 报警 ===\n'
 if [ -f "$_script_dir/check-stale-claims.sh" ]; then
   # 退出码语义（check-stale-claims 头注）：gate rc1 且 stdout 有 ^STALE 行＝裁决出过期
   # 断言，属报警正常展示面（视图不是门禁，不传播）；rc2 或 rc1 而无 STALE 行＝环境/
-  # 解析错误，向上传播（票 150：失败不伪装成健康）。stderr 不捕获＝原样透传（票 150
-  # 禁吞），出现在报错行上方。
   _sc_out=$(sh "$_script_dir/check-stale-claims.sh" "$repo_root" gate)
   _sc_rc=$?
   _stale=$(printf '%s\n' "$_sc_out" | LC_ALL=C grep -c '^STALE' | tr -d ' ')
@@ -141,7 +123,7 @@ if [ -n "$pkg_dir" ] && [ -d "$pkg_dir" ]; then
     _uc_out=$(sh "$_script_dir/upgrade-check.sh" "$pkg_dir" "$repo_root")
     _uc_rc=$?
     # 退出码语义（upgrade-check 头注）：rc1＝自动检查面有差距，属对账结果正常展示面
-    # （汇总行照出，不传播）；rc2＝用法/环境/布局错误，向上传播（票 150）。
+    # （汇总行照出，不传播）；rc2＝用法/环境/布局错误，向上传播。
     if [ "$_uc_rc" -eq 2 ]; then
       printf '  对账器报错（upgrade-check exit 2，stderr 见上）——失败不视为无差距\n'
       _hs_err=1

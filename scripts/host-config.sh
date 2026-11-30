@@ -1,12 +1,7 @@
 #!/bin/sh
-# Input: 目标宿主配置文件路径（--config）、宿主知识（--set <键>=<值>，可重复）与可选
-#        host-profile 路径（--profile）；写入须显式 --write --confirm 双开关，缺省 dry-run。
-# Output: dry-run 的「将修改（项目外）」分组（目标路径、逐行片段、备份路径与 host-profile
-#         登记建议）零写入；--write 落标记块并报告备份路径——块已同幂等跳过、块有差异即停
-#         不覆盖；退出码 0 成功或幂等、1 冲突或父目录缺失、2 用法错误。
-# Pos: 宿主无关的宿主用户级配置对账器（Agent Up 公开包脚本）；引擎零宿主专名与键名，
-#      宿主能力与键名只从 references/adapters/<host>.md §2.6/§2.7 取并经 --set 传入；
-#      一旦我被更新，务必更新同目录 README.md 登记与 tests/suite-check-artifacts.sh。
+# Input: --config 宿主配置路径、--set <键>=<值> 与可选 --profile；写入须 --write --confirm 双开关，缺省 dry-run。
+# Output: dry-run 的「将修改（项目外）」分组零写入；--write 落标记块并报备份路径（幂等跳过、差异即停）；退出码 0/1/2。
+# Pos: 宿主无关的宿主用户级配置对账器；引擎零宿主专名与键名（宿主能力与键名经 --set 传入）。
 
 set -eu
 

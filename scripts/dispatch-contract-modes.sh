@@ -1,10 +1,8 @@
 #!/bin/sh
-# Input: 调用方（check-dispatch-contract.sh）已定义的 SCRIPT_DIR／SCHEMA_PATH／PROMPT_DIR
-#        与 usage；各模式函数按调用参数读取合同文件与 schema/模板数据件。
-# Output: 四模式实现函数：--check-template 模板漂移、--check 执行体自查、--check-dispatch
-#        派发前置、--check-step-budget 步数预算；退出码语义由调用方分派面统一承载。
-# Pos: 派发合同校验器四模式实现模块（票 294：从 check-dispatch-contract.sh 拆件）；CLI
-#      只留用法/参数校验/模式分派，模式实现与共享提取器集中在本件。
+# Input: 调用方（check-dispatch-contract.sh）的 SCRIPT_DIR／SCHEMA_PATH／PROMPT_DIR／usage 与各模式参数。
+# Output: 四模式实现函数（--check-template/--check/--check-dispatch/--check-step-budget）；退出码由调用方分派面统一承载。
+# Pos: 派发合同校验器四模式实现模块（CLI 只留用法、参数校验与分派）；模式实现与共享提取器集中在本件。
+
 # shellcheck disable=SC2154  # 跨件共享状态（调用方路径常量与辅助函数），单文件视野误报
 
 # 检查合同文件必备字段（提取文件占位符，对照 schema 该类型必备清单，缺失即逐名报出）
@@ -60,8 +58,6 @@ contract_value() {
 
 # 派发前置校验：合同 REPOSITORY_PATH 须为主仓 linked worktree，且 TICKET_ID 在主仓
 # 票索引中 status=in_progress。主检出路径、未领取票、非 in_progress 票一律拒绝。
-# repo-root 由 worktree 的 git-common-dir 反推（linked worktree 的公共目录＝主仓
-# .git），不信任调用方传入的仓根。退出码：0 通过／1 前置不满足／2 环境或输入错误。
 check_dispatch_preconditions() {
   _contract_file="$1"
 
@@ -190,10 +186,8 @@ PY
   return 0
 }
 
-# 步数预算与到线收尾校验（票 253）：合同须含「步数上限：<数字>」声明，以及到线即
+# 步数预算与到线收尾校验：合同须含「步数上限：<数字>」声明，以及到线即
 # 收尾与另起交接摘要表述。四类缺失各自指名并 exit 1（fail-closed，不给警告放行）：
-# ①缺步数上限；②缺到线收尾表述；③上限为空；④上限非数字。四类齐全 exit 0。
-# 合同文件不可读 exit 2。取值只认「步数上限」后首个分隔符到标点/括号前的一段。
 check_step_budget() {
   _budget_file="$1"
 
@@ -282,15 +276,8 @@ check_template_drift() {
   return 0
 }
 
-# 从票面意图与边界派生派发合同字段实值（票 329 AC5）。
+# 从票面意图与边界派生派发合同字段实值。
 # 语义：派发合同不再手写第二份——合同字段实值由票本体 intent / boundaries 两节机械派生：
-# goal→GOAL、why+design→TASK_DESCRIPTION、must_change→SCOPE_TREE、wont_do+out_of_scope→
-# OUT_OF_SCOPE、forbidden→FORBIDDEN_CHANGES、constraints→CONSTRAINTS、blocked_by→
-# DEPENDENCIES_BLOCKERS、risks+decisions→RISKS、budget→BUDGET_CHECKPOINTS；边界派生不出
-# 验收命令，VERIFICATION_COMMANDS 的实值是「收口按 evidence.covers 对账」的说明而非手写
-# 命令清单（两段式：开工不写验收）。REPOSITORY_PATH 与收口事实键不派生（现场取值）。
-# 输出＝逐字段 TAB 分隔（KEY<TAB>value，一行一键），由调用方按合同形态拼接。
-# 退出码：0 派生成功；1 fail-closed（缺 intent/boundaries）；2 环境错误（票本体不可读、键集权威缺失）。
 derive_stage_values() {
   _dv_stage=$1
   _dv_ticket=$2

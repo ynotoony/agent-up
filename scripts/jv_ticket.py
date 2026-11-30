@@ -1,6 +1,6 @@
-# Input: 票本体 JSON 与两档开票门参数（--plan-ticket planned 轻门／--new-ticket ready 重门，票 328）。
+# Input: 票本体 JSON 与两档开票门参数。
 # Output: 开票门校验报文（JSON stdout）与退出码（门禁结果承载于退出码与字段值）。
-# Pos: agent-up/scripts/jv_ticket.py——json-validator.py ticket 族模块（票本体 schema 解释器，票 290 拆分）。
+# Pos: agent-up/scripts/jv_ticket.py——json-validator.py ticket 族模块。
 """json-validator.py ticket 族：票本体 schema 解释器（票 290 拆分；非独立入口）.
 
 含两档开票门（票 328），语义归 ticket-ops open／authorize：
@@ -20,27 +20,22 @@ import sys
 
 # 本模块由 json-validator.py（薄 CLI）在同进程内 import；共享严格 JSON 加载
 # （StrictJSONError／_strict_load／_load_json_file）留在入口模块，本模块经
-# from __main__ import 复用同一实现，不复制第二份解析器。
 
 from __main__ import _load_json_file
 
 
 # 计划态档（planned）五面必填面：键＝票面字段，值＝可选替身（'或' 语义，在场其一即可）。
 # 语义＝盘卡工作流的核心共性必有面：目标／缘由／范围提示／完成口径／依据。单源＝
-# ticket-record.schema.json 的 x-tier-contract.planned.required（同一五面），本表为
-# 机械执行用的固定映射（顺序与 x-tier-contract 一致，由 ticket-ops 套件守卫核对）。
 PLANNED_TIER_REQUIRED = (
     ('goal', ()),
     ('priority_reason', ()),
     ('scope', ()),
-    ('acceptance', ('verification', 'intent')),  # 票 329：两段式后意图节即完成口径
+    ('acceptance', ('verification', 'intent')),  # 两段式后意图节即完成口径
     ('context', ('origin',)),
 )
 
-# planned 档（票 328 第三轮修正 F1）：不设「禁带重门字段」障碍——计划卡多带字段无害（零门禁语义不变），
+# planned 档：不设「禁带重门字段」障碍——计划卡多带字段无害（零门禁语义不变），
 # 且升格路径正需要它们就地补齐：「最小五面卡 → 就地补重档字段 → authorize（即 ready）」是合法链路，
-# 计划卡在未授权前携带部分重档字段不构成「半授权」：授权只看索引 status，不看卡面字段多少。
-# 唯一硬约束仍是五面在场非空（_planned_tier_errs）。
 
 def _planned_tier_errs(body):
     """planned 档五面在场断言（票 328）：只断言在场且非空，不校验条目格式。
@@ -104,7 +99,6 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
 
     # schema 为受信规则数据件，按 json.load 既有语义读取（其文档面允许重复键：
     # expect_exit 在 verification oneOf 两分支各出现一次，严格键检会误判 schema 非法）；
-    # 票本体是输入面，改走 _strict_load（拒绝 NaN/Infinity/-Infinity 与重复键）。
     schema = _load_json_file(schema_path, _load_fail)
     if schema is None:
         return 1
@@ -131,13 +125,8 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
             print(f'  - {e}', file=sys.stderr)
         return 1
 
-    # planned 档（票 328，第三轮修正 F1）：轻门只断言五面在场非空——不跑 schema 必填、
+    # planned 档：轻门只断言五面在场非空——不跑 schema 必填、
     # 不判 oneOf、不查 profile/七维 reason/user_stories/dispatch、不验 verification 形态
-    # （零门禁＝先把事排成卡，授权时再收紧）。本分支是 validate_ticket 的第一个判定点：
-    # required/allOf/重门一律不到场，「planned 档缺重门字段照样过」由套件正例钉死。
-    # 不设「禁带重门字段」：多带无害（计划卡允许携带少量/全部重档字段，零门禁语义不变），
-    # 且升格链路正是「最小五面卡 → 就地补齐重档字段（ticket-ops patch 子命令）→ authorize」
-    # ——若禁带，补齐后便无法停留在 planned，authorize 也永远拿不到完整本体（S2 实证 (a)）。
     if plan_ticket or five_face_only:
         tier_errs = _planned_tier_errs(body)
         if tier_errs:
@@ -210,10 +199,6 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
 
     # profile_reason shape (storage contract: exactly the seven dimension keys
     # D/B/I/U/S/M/O, each a non-blank string; per-state reason semantics live in
-    # references/protocol/complexity-profile.md).  Shape is enforced whenever the
-    # field is present (read and open paths alike); presence for new task tickets
-    # is enforced further down, gated on new_ticket (legacy tickets have no such
-    # field and stay readable — open-time gate vs read-time shape, layered).
     if 'profile_reason' in body and 'profile_reason' in props:
         pr = body['profile_reason']
         pr_rules = props['profile_reason']
@@ -232,9 +217,6 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
 
     # user_stories gate (2026-11-04): 新 task 票开票时点必须带至少一条格式合规
     # 的用户故事。presence 只在开票路径（--new-ticket）要求；读取面不要求本字段——
-    # 存量票（从未携带）零回扫照常可读（开票校验与读取校验分层，同 profile_reason）。
-    # 注意：本字段刻意不进 schema 的 allOf then.required（该清单由本校验器读取面
-    # 一并执行，加入会使存量 task 票读取即拒）；开票必备语义由本 new_ticket 门承载。
     if new_ticket and body.get('kind') == 'task' and 'user_stories' not in body:
         errs.append(
             '新 task 票必须提供 user_stories（用户故事数组，至少一条，条目格式 '
@@ -258,12 +240,7 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
                         f'user_stories[{i}] 不合格式（须为 US<n>: 作为<角色>，我要<功能>，以便<收益>）: {item!r}'
                     )
 
-    # ---- 票 329 两段式证据：开票只写意图与边界（AC1）----
     # 语义：新 task 票（非纯记录）开工时点必须给出「要做什么、为什么、怎么做、已定什么」
-    # 与「必改/可砍/不做/禁区」，不再要求写死验收命令——验收改为收口按真实 diff 对账
-    # （ticket-ops close|flip|flip-index 至 done 调 verify-contract.sh --coverage）。
-    # 形状单源＝schema intent/boundaries 属性；本门只做在场与非空判定（与 schema required 同步）。
-    # 存量票零回扫：只在 --new-ticket（authorize 升格到 ready）时点生效。
     if new_ticket and body.get('kind') == 'task' and 'record_only' not in body:
         intent_rules = props.get('intent', {})
         intent = body.get('intent')
@@ -294,7 +271,6 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
             bd_props = boundaries_rules.get('properties', {})
             # 收口越界门以 must_change|may_change 为唯一允许面：两键只要求在场且为数组，
             # 至少一面非空即可（另一面可为空数组）；两面全空等于「允许改任何东西」，
-            # 与 fail-closed 相反。wont_do/forbidden 仍各须非空数组。
             single_face = ('must_change', 'may_change')
             for key in single_face:
                 if key not in boundaries:
@@ -330,14 +306,11 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
                     if not isinstance(item, str) or not re.fullmatch(item_pat, item):
                         errs.append(f"blocked_by[{i}] 不合 pattern: {item!r}")
 
-    # 票 329 两段式（AC1/AC6）：开票不再要求结构化 verification——开工只写意图与边界，
+    # 两段式（AC1/AC6）：开票不再要求结构化 verification——开工只写意图与边界，
     # 验收在收口按真实 diff 对账（evidence.covers）。旧的「改几个文件就要几条验收」等数门
-    # 已删：verification 在场时只做形状校验（见下方 verification 逐条判读），不再与 scope 等数，
-    # 也不再为旧等数规则保留旁路——没有第二条路径可以让它复活。
 
     # Seven-dimension profile reason is mandatory for new task tickets at open
     # time (fail-closed); existing tickets never carried this field and are not
-    # rescanned — the read path only checks its shape when present (see above).
     if new_ticket and body.get('kind') == 'task' and 'profile_reason' not in body:
         errs.append(
             '新 task 票必须提供 profile_reason（七维逐维 reason 对象：键＝D/B/I/U/S/M/O，'
@@ -407,7 +380,6 @@ def validate_ticket(schema_path, ticket_path, new_ticket=False, plan_ticket=Fals
 
     # Pure record work must opt into the exception explicitly.  This keeps
     # historical tickets readable while preventing new empty-verification
-    # records from silently passing a delivery gate.
     if 'record_only' in body:
         record_only = body['record_only']
         if not isinstance(record_only, dict):

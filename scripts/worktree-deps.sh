@@ -1,22 +1,7 @@
 #!/bin/sh
-# Input: 目标 worktree 根（可选位置参数，缺省＝当前目录）；可选 --clone-accel 与
-#        --clone-from <目录>（克隆加速，缺省关闭）；目标根 package.json 及其
-#        workspaces 清单（数组或 {"packages": [...]} 形态）。
-# Output: 依赖准备单命令的逐项判定行与完成行——符号链接 node_modules 直接拒绝
-#        （exit 1 指名绝对路径）；安装前逐项断言根与各 workspace 的 package.json
-#        在位，缺失即 fail-closed 零安装（exit 1 指名缺失路径）；断言全过后在目标根
-#        执行 npm install，安装后断言 node_modules 为真实目录（非符号链接）；
-#        workspace 模式命中项只取目录（普通文件静默跳过，与 npm 行为一致），支持简单
-#        brace（packages/{app,lib}）；
-#        目标根无 package.json 的仓库显式 skip 且 exit 0（非 npm 仓库不制造假失败）。
-#        克隆加速默认关闭：仅 --clone-accel 且 --clone-from 显式给出时，安装前以
-#        cp -cR（clonefile）播种 node_modules，文件系统不支持时回退普通复制并提示。
-# Pos: 一票一 worktree 工作流的依赖隔离单命令（创建面 worktree-add.sh 完成行提示
-#      接入本命令）。每个 worktree 拥有独立真实 node_modules——符号链接共享会把
-#      「只读复用」与「安装先删后建」混在一起，任一 worktree 安装即清空他人依赖。
-#      POSIX sh；不删除既有 worktree；不修改 package.json/lockfile；联网仅发生在
-#      npm install（测试以临时夹具与假 npm 模拟，不触发真实网络）。
-#      一旦我被更新，务必更新我的开头注释，以及所属文件夹的 README.md。
+# Input: 目标 worktree 根、可选 --clone-accel/--clone-from；目标根 package.json 及 workspaces 清单。
+# Output: 依赖准备单命令——符号链接 node_modules 拒绝、package.json 断言、npm install 后断言真实目录；无 package.json 显式 skip exit 0。
+# Pos: 一票一 worktree 工作流的依赖隔离单命令（独立真实 node_modules）；不删除 worktree、不改 manifest；联网仅 npm install。
 
 set -eu
 set -f  # 关闭文件名展开：默认不依赖 glob（workspace 模式局部恢复）
@@ -150,7 +135,6 @@ fi
 
 # ---- 逐项断言（全部先于安装；任一缺失即零安装）----
 
-# 单个模式（brace 已展开）匹配：只收目录，普通文件静默跳过（与 npm workspaces 一致）
 _ws_append_matches() {
   case $1 in
     *'*'*|*'?'*|*'['*)

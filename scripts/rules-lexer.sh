@@ -1,18 +1,7 @@
 #!/bin/sh
-# Input: 调用方脚本环境（set -eu）与以下 awk 变量（经 -v 传入）：lex_progin（错误抬头）、
-#        lex_style（pkg＝stdout 形态「<progin>第 N 逻辑行: ...」，stderr＝stderr 形态
-#        「<progin>: 数据表第 N 逻辑行: ...」）、lex_allow_bt（1＝引号内反引号作字面量放行）、
-#        lex_tabmsg／lex_noargmsg／lex_dollarsuffix（各引擎差异报错文案）、lex_lead（行首
-#        空白剥离正则）、q（单引号字符，规避 awk 程序内的引号转义）。
-# Output: RULES_LEXER_AWK＝非执行式规则表词法器 awk 函数源（lex_bad／lex_line）：逐物理行
-#         处理续行拼接、CR 剥离、注释与空行跳过、单引号词法取段（引号内零解释原样承载）、
-#         引号外空白分词；引号外 shell 语法元字符与行内制表符、引号内命令替换/参数展开
-#         形态一律拒；token 化结果落全局 L_cmd／L_out／L_nf／L_raw，返回值 1＝就绪、
-#         0＝已跳过或已报错（调用方应 next）。指令名/参数数校验属各引擎分发表，不在本件。
-# Pos: 规则表词法器唯一实现点（票 286 D1：check-package.sh／install.sh／
-#      generate-module-map.sh／generate-adapter-diffs.sh 四引擎同源）——四引擎只保留指令
-#      分发表与差异文案参数，词法核心零副本。本件为包侧共享模块（package-only：四引擎
-#      均为包侧工具，不落仓侧镜像、不入安装闭包）；随四消费件同目录定位。
+# Input: 调用方 awk 变量（lex_progin/lex_style/lex_allow_bt/差异文案等）与规则表行流。
+# Output: RULES_LEXER_AWK——非执行式规则表词法器 awk 函数源（续行拼接、注释跳过、单引号取段、元字符拒收）。
+# Pos: 规则表词法器唯一实现点（四引擎同源，词法核心零副本）；package-only，不落仓侧镜像。
 
 # shellcheck disable=SC2034,SC2016  # 变量由调用方 source 后引用（单文件视野误报）；awk 程序刻意单引号形态防 shell 展开
 RULES_LEXER_AWK='

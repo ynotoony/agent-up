@@ -1,25 +1,9 @@
-# Input: 五宿主适配文件（同目录 <platform>.md）§2.4 独立执行体声明句，与
-#        package-manifest.rules adapter-registry 节（注册平台集＝结构校验比对基准）。
-# Output: 独立执行体状态数据表（单节机器数据行；check-package.sh 检查 27 启动时非执行式
-#         解析本表，逐行断言 anchor 原文子串在宿主文件在场，漂移即 FAIL 指名宿主与段）：
-#         pm_adapter_exec <platform> <status> <anchor>——独立执行体状态行（status 为受控
-#         token、语义单源＝本节登记；anchor＝宿主文件 §2.4 声明句原文锚语）。
-# Pos: 公开包 adapters/ 的独立执行体状态唯一人登记面（「这家有没有真 subagent」推不出来，
-#      且直接决定要不要走无 subagent 降级路径）。本表不再承载工具对照、角色映射与方言签名，
-#      也不参与任何渲染或逐字节比对：宿主工具名与方言形态由使用者在自己的宿主实例里按其
-#      官方文档处理，本包不预映射。结构校验 fail-closed：字段数（pm_adapter_exec 恰 3，
-#      字段内禁制表符）；platform 须小写 token 且 ∈ adapter-registry 节注册平台集；
-#      status 须小写 token 且 ∈ 受控集（supported/none/profile-dependent/local-observation）；
-#      anchor 非空；platform 跨行唯一，且注册平台集与本节平台集双向全等（每注册平台恰
-#      一行）。锚语口径＝原文子串在场（grep -F，不规约化、不剥反引号）。本表零票号引用
-#      （检查 18 扫描面含 *.rules）。
+# Input: 五宿主适配文件 <platform>.md 的 §2.4 独立执行体声明句与 adapter-registry 注册平台集。
+# Output: pm_adapter_exec <platform> <status> <anchor> 状态数据行；check-package.sh 检查 27 非执行式解析本表并逐行核对 anchor 在场，漂移即 FAIL。
+# Pos: 公开包 adapters/ 独立执行体状态唯一人登记面（决定无 subagent 降级路径）；结构 fail-closed（字段恰 3、platform/status 受控、跨行唯一）。
 
-# ==== executor-status：独立执行体状态（检查 27；每平台恰一行）====
-# status 受控 token（语义单源＝本节登记）：supported＝宿主官方登记独立执行体支持；
-# none＝默认无独立执行体（降级路径为强制项）；profile-dependent＝按部署 profile 区分
-# （全量支持、裁剪档排除）；local-observation＝本地实跑观察面、官方指针未核验
-# （语义同 R-AT-001 状态词表 local-observation）。anchor＝宿主文件 §2.4 声明句原文锚语
-# （漂移即 FAIL 指名宿主）。
+# status 受控 token（语义单源＝本节登记）：supported＝官方登记支持；none＝默认无独立执行体（降级为强制项）；
+# profile-dependent＝按部署 profile 区分；local-observation＝本地实跑观察面、官方指针未核验；anchor＝宿主 §2.4 声明句原文锚语。
 
 pm_adapter_exec zcode local-observation '本宿主独立 subagent 执行体状态＝local-observation'
 pm_adapter_exec claude-code supported '本宿主支持独立 subagent 执行体'

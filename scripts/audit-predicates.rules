@@ -1,11 +1,6 @@
-# Input: ticket-audit.sh 启动期非执行式解析（同目录 audit-predicates.rules）：每行一个
-#        谓词登记——pr <谓词号> <slug> <分片文件名> <halt|->（halt＝该谓词失败即停止后续
-#        谓词评估，只用于收据可解析门）。
-# Output: 谓词执行顺序与分片定位单源；引擎按本表顺序 source 分片、分派并统一汇总判定。
-# Pos: 证据审计引擎谓词注册表（引擎零谓词硬编码）：新增一条谓词＝加一件
-#      audit-pNN-slug.sh 分片＋本表一行；分片统一 interface＝同进程函数 check_pNN，只经
-#      p_pass/p_fail/p_unknown 报告判定、不打印汇总与退出码。未知指令、字段数、谓词号/
-#      slug/分片形态、编号与分片跨行重复任一不合即引擎 exit 2 fail-closed。
+# Input: 谓词登记事实（每行 pr <谓词号> <slug> <分片文件名> <halt|->；halt＝该谓词失败即停止后续评估）。
+# Output: ticket-audit.sh 启动期非执行式解析——谓词执行顺序与分片定位单源。
+# Pos: 证据审计引擎谓词注册表（引擎零谓词硬编码）；新增谓词＝加分片＋本表一行；结构不合 exit 2 fail-closed。
 
 pr P01 receipt-parseable audit-p01-receipt-parseable.sh halt
 pr P02 evidence-committed audit-p02-evidence-committed.sh -

@@ -1,25 +1,10 @@
 #!/bin/sh
-# Input: check-stale-claims.sh 同进程 source 载入（不单独执行）；上下文变量与共享辅助由
-#        引擎在分派前准备（repo_root、script_dir、mode、stale_count/warn_count、_engine、
-#        DP_* 配置字段、emit_stale/emit_warn、first_grep_line/trim_git_url/TAB 等）。
-# Output: 单一断言组核对——经 emit_stale/emit_warn 输出 STALE/WARN 行并计数（S4 另有
-#         STALE-prone 行与 NOTE 行）；只判定，不打印汇总与判定行，不设置退出码。
-# Pos: 易腐断言扫描器断言组分片 S5（方案结论标注句）；注册表行＝stale-claims-checks.rules，
-#      interface 函数名＝check_s5（S4 另含引擎在分派前调用的解析前置钩子）。新增一条断言组
-#      ＝加一件分片＋注册表一行，引擎零改动。
+# Input: check-stale-claims.sh 同进程 source 载入的上下文与共享辅助（不单独执行）。
+# Output: 单一断言组核对——经 emit_stale/emit_warn 输出 STALE/WARN 行并计数，不设置退出码。
+# Pos: 易腐断言扫描器断言组分片 S5（方案结论标注句）；注册表行＝stale-claims-checks.rules，interface＝check_s5。
+
 # shellcheck disable=SC2034,SC2154  # 依赖引擎上下文变量（同进程单 shell），单文件视野误报
 
-# ---- S5 方案结论标注句（票 85）------------------------------------------------
-#
-# R-DP-033 加固配套格式断言：调研/对比产出的结论行逐条标注证据出处与适用轨。
-# 只查格式不判语义——标注的出处是否真支撑结论归独立评审（合同 Forbidden）。
-#
-# 扫描面 glob 清单（唯一承载点；条文同步登记于 R-DP-033，扩面两处同步改，禁静默
-# 扩面——票 78 词表教训）：每行一条「<目录>/*.md」形态，单层语义（目录直属 .md）；
-# 病态形态（路径含空白/冒号、非 ASCII 引号转义路径）不受理（对齐 S4 已知限制）。
-# 结论行识别规则（登记防误扫）：行首（允许前置空白与一个「- 」列表标记）以「结论：」
-# 起始的行；非此形态零命中即零报。
-# 适用轨受控词表：本仓自用 | agent-up（两值；未来多产品轨预留登记机制，不扩展实现）。
 
 s5_load_globs() {
   printf '%s\n' "$s5_scan_glob"

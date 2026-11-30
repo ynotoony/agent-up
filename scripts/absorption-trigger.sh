@@ -1,18 +1,11 @@
 #!/bin/sh
-# Input: 账本文件（facts/project/changes.jsonl，kind=lesson 且带三分数键 score_contract/
-#        score_predicate/score_rework 的九键行）。
-# Output: 吸收候选提示行——同 scope 最近 3 条连续 score_contract≥80 → PROMOTE 候选
-#         （固化为例句，discipline §6）；同 scope 最近 2 条连续 score_contract≤40 →
-#         FORBID 候选（进 Forbidden）；数据不足输出 NOTE；空账本/无九键行零输出；
-#         提示不裁决（对齐 ticket-grade 建议不裁决先例），裁决归用户，本脚本零写入。
-# Pos: 吸收触发器（R-DP-041 吸收面机械承载，票 135；机制迭代三）：读账本聚合分数、
-#      出候选提示，不改任何文件不自动执行；阈值 80/40 为初值（运营期可调，调整经
-#      用户拍板）；POSIX sh、零外部依赖、全程只读。
-# 用法: sh absorption-trigger.sh [repo-root]
-# trigger-version: 1（窗口 3 连高/2 连低，阈值 80/40；机制版本注记，阈值可调）
-# 退出码: 0 正常（含有提示）；1 用法或环境错误（账本缺失不视为错误＝零输出）。
+# Input: 账本文件（facts/project/changes.jsonl 中 kind=lesson 且带三分数键的九键行）与仓库根参数。
+# Output: 吸收候选提示行——同 scope 最近 3 条连续 score_contract≥80 出 PROMOTE 候选、最近 2 条连续 ≤40 出 FORBID 候选；数据不足出 NOTE；提示不裁决、零写入。
+# Pos: 吸收触发器（R-DP-041 吸收面机械承载）：读账本聚合分数出候选提示，不改任何文件不自动执行；阈值 80/40 为初值；POSIX sh、只读。
 
-# Source common helper functions（票 227 F4：仓库根推导统一经 resolve_repo_root --marker）
+# trigger-version: 1（窗口 3 连高/2 连低，阈值 80/40；机制版本注记，阈值可调）
+
+# Source common helper functions（仓库根推导统一经 resolve_repo_root --marker）
 _helper_script=$(dirname "$0")/common-helpers.sh
 if [ -f "$_helper_script" ]; then
   # shellcheck source=agent-up/scripts/common-helpers.sh  # 路径动态计算，显式声明基线位置
@@ -21,7 +14,7 @@ else
   printf 'absorption-trigger: FAIL: 共享库缺失: %s\n' "$_helper_script" >&2
   exit 1
 fi
-# ---- 共享内联 JSON 行解析库（票 286 D3：与 health-summary 同源；jval/jnum 唯一实现＝
+# ---- 共享内联 JSON 行解析库（与 health-summary 同源；jval/jnum 唯一实现＝
 #      同目录 json-line.sh，本件只保留吸收面聚合主程序）----
 _json_line_script=$(dirname "$0")/json-line.sh
 if [ -f "$_json_line_script" ]; then
@@ -34,7 +27,7 @@ fi
 
 repo_root=${1:-}
 if [ -z "$repo_root" ]; then
-  # 缺省根推导：自脚本位置逐级向上找 facts/project/changes.jsonl 标记（票 227 F4：
+  # 缺省根推导：自脚本位置逐级向上找 facts/project/changes.jsonl 标记（
   # 统一经 resolve_repo_root --marker；兼容两落位形态，找不到＝无从对账，退出）
   repo_root=$(resolve_repo_root --marker) || repo_root=''
   if [ -z "$repo_root" ]; then

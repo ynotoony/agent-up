@@ -1,14 +1,9 @@
 #!/bin/sh
+# Input: generate-progress.sh 主壳已设变量（entries_tsv/readme_file/repo_root 等）与 die1/die2。
+# Output: 票表生成块渲染与核对函数（readme_block_render/readme_block_range/readme_sync/readme_check）及块标记常量；不执行动作。
+# Pos: 索引派生的第二派生对象（README 票表生成块独立成件，进度投影职责留主壳）；缺件由主壳 fail-closed 指名。
+
 # shellcheck disable=SC2154  # 全局变量由 source 方主壳赋值（Input 契约：entries_tsv／readme_file／repo_root／issues_dir_rel／tickets_readme_rel／_engine_file／t_dir）
-# Input: 由 generate-progress.sh 主壳在解析索引条目后 source 本件——消费其已设变量：
-#        entries_tsv（索引派生 TSV）、readme_file、repo_root、issues_dir_rel、tickets_readme_rel、
-#        _engine_file、t_dir、NL／TAB 与 die1/die2（common-helpers.sh）。
-# Output: 票表生成块生成与两类核对的函数体（readme_block_render／readme_block_range／
-#         readme_sync／readme_check）与块标记常量 block_open／block_close；不执行任何动作、
-#         不设 set -eu、不写除调用方指定临时文件与票表生成块以外的路径。
-# Pos: 索引派生的第二派生对象（票 290 拆分：README 票表生成块独立成件，进度投影职责仍留
-#      主壳）；本件为 generate-progress.sh 的同目录模块，CLI 形态与逐行输出不变，缺件由
-#      主壳 fail-closed 指名。POSIX sh。
 
 # 票表块自用的路径常量与派生输入（repo_root 由主壳在 source 前完成推导与赋值）
 issues_dir_rel='facts/requirements/tickets'
@@ -17,16 +12,12 @@ readme_file="$repo_root/$tickets_readme_rel"
 
 # ---- 票表生成块（索引派生；块外逐字节不动）----
 # 单点生成：行集合与顺序取索引；状态列一律取索引；名字/开票日期/功能列复用现行块行原文，
-# 索引新增条目按票本体 title/created_at 派生（功能列取不到即占位）。--sync 与 --check-readme
-# 共用本生成点，保证核对基准就是写模式会写入的同一内容。
 block_open='<!-- tickets-readme: generated from=facts/requirements/tickets/index.json -->'
 block_close='<!-- /tickets-readme -->'
 
 readme_block_render() {
   # $1=输出块文件（含起止标记＋表头＋数据行）。行集合与顺序取索引；状态列取索引；
   # 表头/分隔行与名字/开票日期/功能列复用现行块行（或迁移前目录清单表行）原文；索引新增
-  # 条目按票本体 title/created_at 派生。表内不含「任务票 NN；」锚点的行（如目录 README
-  # 自身登记行）按原文保留在表头之后，不参与索引派生。
   _br_out=$1
   _br_dir=$(mktemp -d "${t_dir%/}/genprogress.XXXXXX") || die2 '临时目录创建失败'
   _br_range=$(readme_block_range) || { rm -rf "$_br_dir"; return $?; }

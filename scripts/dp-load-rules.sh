@@ -1,24 +1,7 @@
 #!/bin/sh
-# delivery.rules 共享解析库（dp_load_rules 唯一实现）
-# Input: dp_load_rules <repo-root> <错误前缀>；读取 <repo-root>/delivery.rules
-#        （四节锚点＋dp_ 指令行式配置；文法与版本权威说明见 references/delivery-rules.md，
-#        分发模板 references/templates/delivery-rules.tmpl）。
-# Output: 解析结论全局 DP_*（全集，消费件按需取用，未消费字段非冗余禁删）：
-#           DP_PARSER_VERSION（解析器版本，唯一版本来源）、DP_PRESENT（0/1 文件在场）、
-#           DP_HAS_PAYLOAD、DP_ROOT、DP_REMOTE、DP_TARGET、DP_LOCAL_REF（payload 节）、
-#           DP_FORBID（boundary 节清单，换行分隔尾带换行）、DP_EXEMPT、DP_STALE_LIT
-#           （calibration 节）、DP_HAS_MAINONLY、DP_MAINONLY（main-only 节清单）、
-#           DP_MAINONLY_DECLARED（main-only 锚点在场＝1，含空清单）。
-#         返回 0 正常（含文件缺失＝全默认未声明）；2 解析破坏（错误行已打印 stderr，
-#         全局变量不承载部分结论）。四消费件（check-artifacts.sh／check-stale-claims.sh／
-#         export-payload.sh／worktree-add.sh）同目录 source 本件后调用，加载处对缺件与
-#         版本漂移 fail-closed exit 2 指名。
-# Pos: 解析 fail-closed 六规则（未知指令／恰数违／枚举违／跨行重复／路径形态违／锚点
-#      重复或条目违属，任一命中返回 2 不产生部分结论）；引擎零项目约定硬编码
-#      （前缀/远端/分支/排除清单全部读配置）；本件为唯一实现——消费件不得再内嵌副本，
-#      版本演进只改本件（dpv 与 DP_PARSER_VERSION 同步）；锚点表 an[1..4] 与分发模板
-#      delivery-rules.tmpl 锚点行逐字一致，写错即解析失败；POSIX sh＋awk，零外部依赖；
-#      source 语境设计：本件零副作用（仅定义一变量一函数），不改调用方 shell 选项。
+# Input: dp_load_rules <repo-root> <错误前缀>；读 <repo-root>/delivery.rules（四节锚点＋dp_ 指令行式配置，文法见 references/delivery-rules.md）。
+# Output: 解析结论全局 DP_*（版本、在场、payload/boundary/calibration/main-only 各节）；返回 0 正常、2 解析破坏不产生部分结论。
+# Pos: delivery.rules 解析唯一实现（fail-closed 六规则；引擎零项目约定硬编码；锚点表与分发模板逐字一致）；消费件不得内嵌副本。
 
 # 解析器版本（唯一版本来源；消费件头部 # dp-parser: N 为各自最低要求版注记）
 # shellcheck disable=SC2034  # 单一版本来源：消费件 source 后断言最低版，本件内不自用
@@ -26,8 +9,6 @@ DP_PARSER_VERSION=2
 
 # ---- 只读输出缝隙（测试用；未设 DP_DUMP_FILE 时零副作用）----
 # 把本次调用后的解析结论（含错误返回态）按 K=V 逐行写入 $DP_DUMP_FILE，供 harness 读取。
-# 用途：回归套件不再用「sed 改名实现体＋包装函数」探针改写代码来采集 DP_*；本函数只读
-# 全局量、不写业务载体，生产路径（未设 DP_DUMP_FILE）行为与输出零变化。
 dp_dump_state() {
   [ -n "${DP_DUMP_FILE:-}" ] || return 0
   {

@@ -13,23 +13,15 @@ dp_payload_local_ref 【按项目填写：本地导出分支名，如 public-exp
 
 # 逐行一条 dp_forbid <仓库根相对路径>（目录带尾斜杠＝整支；命中任一即拒推）：
 # dp_forbid rules/
-# dp_forbid facts/
-# dp_forbid .env
-# dp_forbid AGENTS.md
 
 # ==== calibration：校准豁免与点亮（check-artifacts/check-stale-claims 读）====
 
 # 机器生成投影面豁免（目录带尾斜杠＝整支；产物登记反向对账不报未登记）：
 # dp_artifact_exempt facts/project/architecture/generated/
-# 易腐断言扫描点亮位（二选一或都亮）：dp_stale_lit S1 ／ dp_stale_lit S2
-# dp_stale_lit S1
-# dp_stale_lit S2
 
 # ==== main-only：worktree 排除清单（worktree-add.sh 读）====
 
-# main-only 脚本＝真跑写入面越出本仓的脚本；逐行一条 dp_mainonly <路径>（禁前导斜杠、
-# .. 段与尾斜杠），经 worktree-add.sh 创建的 worktree 物理排除该路径（R-DP-036 三闸之
-# 创建面）。install.sh 与 export-payload.sh 不靠本清单排除：两件按脚本自身位置自拒
-# （站内副本一律拒跑）。无 main-only 脚本则保留空节（锚点在场即已声明），有则取消
-# 下一行注释并填路径。
+# main-only 脚本＝真跑写入面越出本仓的脚本；逐行一条 dp_mainonly <路径>（禁前导斜杠、.. 段与尾斜杠），
+# 经 worktree-add.sh 创建的 worktree 物理排除（R-DP-036）；空节＝锚点在场即已声明，有则取消下一行注释并填路径。
+
 # dp_mainonly <仓库根相对路径>

@@ -1,26 +1,7 @@
 #!/bin/sh
-# Input: 仓库根目录（缺省取当前目录所在 Git 仓库顶层）与 review-checkpoint 子命令参数：
-#        --ticket <仓库根相对票文件>、--verdict-quote <用户裁决原文>、--verdict-at <裁决时间>、
-#        --commit <产品提交 ID>、--commit-subject <提交标题>、--diff-summary <diff 摘要>，
-#        可选 --date <YYYY-MM-DD>（记录块日期标题，缺省当日）。
-# Output: User Review Checkpoint 记录块一处写入——.md 票追加票尾；.json 票体零追加，落独立
-#         facts/requirements/tickets/<id>-review-checkpoint.md（<id>＝票文件去 .json 后缀；
-#         文件不存在则随记录块创建一级标题，已存在则追加记录块）。记录块格式（日期标题＋
-#         裁决原文＋裁决时间＋提交 ID 与标题＋diff 摘要）与本件拆出前 lane-commit.sh 逐字节
-#         一致（票 108 两种票体记录块同格式）。stdout 末行固定为机器契约行
-#         `checkpoint-write: 目标文件: <仓库根相对路径>`，供调用方登记记录提交面。
-# Pos: User Review Checkpoint 唯一写入方（票 229：自 lane-commit.sh 拆出的记录写职责；
-#      道脚本 lane-commit.sh 经同目录优先／PATH 回退定位本件，本件不反向调用任何道脚本）。
-#      写入面＝调用方传入的票文件（.md）或票目录内独立 checkpoint md；不触索引、账本、
-#      README 与投影。记录层写锁（票 271）：写入前经共享库 record_lock_ensure 取锁——独立
-#      调用自取并在退出时按所有权释放，RECORD_LOCK_INHERITED=1 时继承父进程锁且不释放；
-#      每个写入点前经 record_lock_assert 核对令牌归属，被夺即 fail-closed 零写入（被夺前
-#      已完成的写入不回收，如实报告）。票 272 起记录块写入经记录写入 module record-store.sh：
-#      .json 票目标路径经其路径表 checkpoint:<id>，.md 票传显式记录路径；首建经 record_write
-#      （整文件原子替换）、追加经 record_append（追加＋字节前缀断言）——容器与通道校验后
-#      的路径解析、锁断言、realpath containment 与原子替换零副本。POSIX sh、零外部依赖、
-#      fail-closed（参数不合、票文件不存在、末段 symlink 或父目录 realpath 越界即停止，
-#      停止时零写入）。
+# Input: 仓库根目录与 review-checkpoint 子命令参数（--ticket/--verdict-quote/--verdict-at/--commit/--commit-subject/--diff-summary/--date）。
+# Output: User Review Checkpoint 记录块一处写入（.md 票追加票尾；.json 票落独立 <id>-review-checkpoint.md）；末行输出目标路径机器契约行。
+# Pos: User Review Checkpoint 唯一写入方；写入面仅调用方传入的票文件或票目录内 checkpoint md，不触索引与投影；fail-closed 零写入。
 
 # 用法、输入/输出契约与退出码见同目录 README.md checkpoint-write 专节。
 
@@ -37,7 +18,7 @@ else
   exit 2
 fi
 
-# 记录写入 module（票 272）：checkpoint md 路径经其路径表解析，创建/追加快插件分别经
+# 记录写入 module：checkpoint md 路径经其路径表解析，创建/追加快插件分别经
 # record_write／record_append（同一把记录层写锁、前缀断言与原子替换）；缺失即 fail-closed。
 _record_store=$(dirname "$0")/record-store.sh
 if [ -f "$_record_store" ]; then
@@ -174,7 +155,7 @@ printf '%s' "${date_value}" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || \
 
 cw_in_repo_file "${ticket}" 'ticket 票文件'
 
-# 票体形态分派（票 108）：.json 票体零追加，Checkpoint 落独立 checkpoint md；.md 票追加票尾。
+# 票体形态分派：.json 票体零追加，Checkpoint 落独立 checkpoint md；.md 票追加票尾。
 t_stem=${ticket##*/}
 case ${t_stem} in
   *.json) t_stem=${t_stem%.json}; ticket_is_json=1 ;;
@@ -184,9 +165,8 @@ case ${t_stem} in
     ;;
 esac
 
-# 记录层写锁（票 271）：取锁点在所有参数与路径边界校验之后、写入之前——校验失败路径
+# 记录层写锁：取锁点在所有参数与路径边界校验之后、写入之前——校验失败路径
 # 不取锁亦零写入；继承标记（RECORD_LOCK_INHERITED=1＋锁目录＋令牌）由调用方传入时接管
-# 父进程的锁，退出时不释放父锁（record_lock_release_owned 按所有权判定）。
 trap 'record_lock_release_owned' EXIT HUP INT TERM
 record_lock_ensure "${repo_root}"
 

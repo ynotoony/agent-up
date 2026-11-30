@@ -1,6 +1,6 @@
 # Input: 票 JSON 与门类型参数（ticket-ops 三门 close/deps/open-body＋verify-contract 两门 record-only/verification）。
 # Output: 静默判读结果（退出码＋stdout 裁决令牌/字段值；合同报文归调用方 ticket-ops.sh/verify-contract.sh 输出）。
-# Pos: agent-up/scripts/jv_ticket_check.py——json-validator.py ticket-check 族模块（票 290 拆分）。
+# Pos: agent-up/scripts/jv_ticket_check.py——json-validator.py ticket-check 族模块。
 """json-validator.py ticket-check 族：ticket-ops 收口/领取/开票门＋verify-contract 谓词门（票 290 拆分；非独立入口）.
 
 ticket-ops 三门（close/deps/open-body）报文为 ticket-ops.sh 合同输出；
@@ -11,7 +11,6 @@ import sys
 
 # 本模块由 json-validator.py（薄 CLI）在同进程内 import；共享严格 JSON 加载
 # （StrictJSONError／_strict_load／_load_json_file）留在入口模块，本模块经
-# from __main__ import 复用同一实现，不复制第二份解析器。
 
 from __main__ import _load_json_file
 
@@ -28,7 +27,7 @@ def ticket_check_close(ticket_path, tid):
         return 1
 
     if body.get("kind") != "task":
-        return 0  # request 票不校验（票 100 AC2）
+        return 0  # request 票不校验
 
     value = body.get("actual_time")
     if not isinstance(value, str) or not value.strip():
@@ -114,10 +113,7 @@ def ticket_check_open_body(ticket_path, want_id):
 
 
 # ============================================================
-# verify-contract.sh 谓词门（票 318：verify-contract 去 jq 化承载）
-# 报文契约归 verify-contract.sh；本组函数静默判读，结果只经退出码与
-# stdout（reason 原文／verification 形态裁决令牌）承载。
-# ============================================================
+# verify-contract.sh 谓词门（verify-contract 去 jq 化承载）
 
 # verification 对象七字段允许集（与 ticket-record.schema.json verification 条目一致）
 _VERIFY_ALLOWED_KEYS = frozenset(

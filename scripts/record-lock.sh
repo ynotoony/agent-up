@@ -1,25 +1,11 @@
 #!/bin/sh
-# Input: 调用方（common-helpers.sh）已定义的 die1／die2／warn 报文函数；锁目录与令牌经
-#        RECORD_LOCK_* 环境变量、TICKET_OPS_LOCK_TIMEOUT／STALE、RECORD_LOCK_BREAK_STALE
-#        开关传入。
-# Output: 记录层写锁原语：record_lock_init／new_token／test_hold／steal／acquire／assert／
-#        release／inherit／ensure／release_owned（mkdir 原子取锁、有界等待、陈旧锁只诊断、
-#        显式夺锁、令牌归属校验、嵌套继承与所有权感知释放的唯一实现）。
-# Pos: 记录层写锁原语模块（票 294：从 common-helpers.sh 分出并发状态机）；ticket-ops.sh、
-#      ledger-append.sh、lane-commit.sh、checkpoint-write.sh、ticket-run.sh 经
-#      common-helpers.sh 转发共用，零副本。
+# Input: 调用方（common-helpers.sh）的报文函数与 RECORD_LOCK_* 等开关。
+# Output: 记录层写锁原语（init/new_token/test_hold/steal/acquire/assert/release/inherit/ensure/release_owned）的唯一实现。
+# Pos: 记录层写锁原语模块（并发状态机）；ticket-ops/ledger-append/lane-commit/checkpoint-write/ticket-run 经共享库转发共用，零副本。
+
 # shellcheck disable=SC2154,SC2034  # 跨件共享状态（调用方报文函数与锁上下文），单文件视野误报
 
-# ---- 记录层写锁原语（票 246／票 271：全仓唯一实现；ticket-ops.sh、ledger-append.sh、lane-commit.sh、checkpoint-write.sh 与 ticket-run.sh 共用）----
 # mkdir 原子创建语义（POSIX，macOS/BSD 无 flock 亦可用）。锁目录由仓库根的 Git 公共目录
-# 推导（git rev-parse --git-common-dir，cd -P 归一为物理绝对路径），使主检与全部 worktree
-# 争用同一把锁；非 Git 语境回退 $TMPDIR 并按仓库根物理路径派生，保证同机同用户仍互斥。
-# 锁目录落 .git 内（非 Git 回退则落 $TMPDIR），不进入版本控制跟踪面、不污染 git status。
-# 陈旧锁（持有者 pid 不存在，或 pid 字段缺失且锁龄超 TICKET_OPS_LOCK_STALE 秒）只诊断、
-# 不自动夺；只有 RECORD_LOCK_BREAK_STALE=1（或等价 CLI 参数）才显式夺锁。夺锁以锁目录内
-# token 文件（pid:时间戳:随机代号）核对归属：原持有者令牌不符即拒绝写入。
-# 取默认值而非硬赋值：嵌套调用方（如 ticket-ops 调 ledger-append）经环境传入锁目录与令牌，
-# source 本库时不得清空；自取锁路径由 record_lock_init 重置。
 : "${RECORD_LOCK_DIR:=}"
 : "${RECORD_LOCK_TOKEN:=}"
 : "${RECORD_LOCK_HELD:=0}"
@@ -64,7 +50,6 @@ record_lock_test_hold() {
 
 # 显式夺锁：$1=观察到的旧令牌 $2=陈旧判据报文。mv 到唯一旁路名成功的一方获得删除权；
 # 旁路令牌与观察值不符即放回（目标已被重建则丢弃旁路，绝不 mv 嵌套）。
-# 0＝夺锁成功（调用方重试 mkdir）；1＝未夺（他人先到或锁已换新），调用方继续等待。
 record_lock_steal() {
   _rlock_expect=$1
   _rlock_why=$2
@@ -168,12 +153,8 @@ record_lock_inherit() {
   return 0
 }
 
-# 取锁唯一入口（票 271）：继承或自取。RECORD_LOCK_INHERITED=1 时接管父进程的锁
+# 取锁唯一入口：继承或自取。RECORD_LOCK_INHERITED=1 时接管父进程的锁
 # （锁目录与令牌经环境传入），跳过 init/acquire 且不承担释放责任；否则按仓库根
-# 初始化锁目录并自取。返回码只表达「锁已就绪」（0＝就绪；继承标记残缺经 die2、
-# 取锁超时或未初始化经 die1 退出，均 fail-closed）；所有权经 RECORD_LOCK_OWNED 回读：
-# 1＝本进程自取，退出前须经 record_lock_release_owned 释放；0＝继承，锁生命周期归
-# 父进程，本进程不得释放。
 record_lock_ensure() {
   # 同进程重复调用：已自取且令牌仍在手则幂等返回
   if [ "${RECORD_LOCK_OWNED:-0}" -eq 1 ] && [ "${RECORD_LOCK_HELD:-0}" -eq 1 ]; then
@@ -189,7 +170,7 @@ record_lock_ensure() {
   return 0
 }
 
-# 按所有权释放（票 271）：自取（RECORD_LOCK_OWNED=1）才删除锁目录；继承时只清本地持有
+# 按所有权释放：自取（RECORD_LOCK_OWNED=1）才删除锁目录；继承时只清本地持有
 # 标记，绝不动父进程的锁。幂等，可作 EXIT 陷阱体。
 record_lock_release_owned() {
   if [ "${RECORD_LOCK_OWNED:-0}" -eq 1 ]; then

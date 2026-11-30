@@ -1,12 +1,8 @@
 #!/bin/sh
-# Input: 调用方（run-record.sh）已解析的全局：cmd／repo_root／RUNS_DIR_REL／ISSUES_DIR_REL／
-#        SCRIPTS_README_REL／_self_dir／t_dir，以及共享计算函数 compute_fingerprint／
-#        compute_mf_rel／absolutize／check_path_safety／json_array_body／get_index_status／
-#        get_vcs_ref 与 die1／die2。
-# Output: rr_cmd_stats：stats 只读聚合（委派唯一 JSON 引擎）；rr_cmd_new：new 骨架生成；
-#        rr_cmd_seal：seal 校验并刷新机械字段（委派唯一 JSON 引擎）。
-# Pos: run record 三子命令分层模块（票 294）；主件只做用法、子命令/仓库根解析、工具探测
-#      与共享机械字段计算。
+# Input: 调用方（run-record.sh）已解析的全局与共享计算函数、die1/die2。
+# Output: rr_cmd_stats／rr_cmd_new／rr_cmd_seal 三子命令实现（JSON 引擎委派）。
+# Pos: run record 三子命令分层模块；主件只做用法、解析、工具探测与机械字段计算。
+
 # shellcheck disable=SC2154  # 跨件共享状态（调用方上下文），单文件视野误报
 
 rr_cmd_stats() {
@@ -14,7 +10,7 @@ if [ "$cmd" = stats ]; then
   [ -d "$repo_root/$RUNS_DIR_REL" ] || \
     die1 "$RUNS_DIR_REL/ 不存在——无卡可聚合（fail-closed）"
 
-  # 票 269：唯一 JSON 引擎只认安装闭包同目录，不读包工作树副本
+  # 唯一 JSON 引擎只认安装闭包同目录，不读包工作树副本
   validator_script="${_self_dir}/json-validator.py"
   [ -f "$validator_script" ] || \
     die2 "json-validator.py 不存在（安装闭包缺失）: ${validator_script}——运行时光依赖只认安装闭包（脚本同目录与 ../references/），不回退包工作树副本；缺失即安装不到位——请按 Agent Up 包 references/upgrade.md 升级或运行 scripts/install.sh 修补安装后重跑"
@@ -146,7 +142,7 @@ mf_rel=$(compute_mf_rel)
 check_path_safety "$mf_rel" 'modified_files'
 mf_abs=$(printf '%s\n' "$mf_rel" | absolutize)
 
-# 票 160：使用独立 Python 模块 json-validator.py（run seal 模式）
+# 使用独立 Python 模块 json-validator.py（run seal 模式）
 validator_script="${_self_dir}/json-validator.py"
 [ -f "$validator_script" ] || \
   die2 "json-validator.py 不存在（安装闭包缺失）: ${validator_script}——运行时依赖只认安装闭包（脚本同目录与 ../references/），不回退包工作树副本；缺失即安装不到位——请按 Agent Up 包 references/upgrade.md 升级或运行 scripts/install.sh 修补安装后重跑"

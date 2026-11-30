@@ -1,15 +1,8 @@
 #!/bin/sh
-# Input: ticket-audit.sh 同进程 source 载入（不单独执行）；上下文变量与共享辅助由引擎
-#        在分派前准备（REPO/TARGET、EVIDENCE/EVIDENCE_REL、EVIDENCE_TRACKED/
-#        EVIDENCE_COMMIT/EVIDENCE_BLOB/WORKTREE_BLOB、TICKET_ID、R_* 字段、POLICY_*、
-#        ALLOW_AFTER 与 p_pass/p_fail/p_unknown/field_line/_is_sha/jget/jlen/load_ids/_id_in 等）。
-# Output: 单一谓词判定——经 p_pass/p_fail/p_unknown 输出 PASS/FAIL/UNKNOWN 行并计数；
-#         只判定，不打印证据位置/操作面/汇总/判定行，不设置退出码。
-# Pos: 证据审计引擎谓词分片 P08（审查者非实现者）；注册表行＝audit-predicates.rules，interface
-#      函数名＝check_p08。新增一条谓词＝加一件分片＋注册表一行，引擎零改动。
-#      票 352 三事实分工注记（判定口径不变，不得改弱）：本件只判「审查者≠实现者」——
-#      实现者集合＝被审 head 提交作者∪策略 implementation_identities；「被审区间内有提交」
-#      由 P07 佐证，「审查时间晚于被审内容写入时间」由 P09 判。三事实合取构成独立审查证据。
+# Input: ticket-audit.sh 同进程 source 载入的上下文与共享辅助（不单独执行）。
+# Output: 单一谓词判定——审查者非实现者经 p_pass/p_fail/p_unknown 输出并计数，不设置退出码。
+# Pos: 证据审计引擎谓词分片 P08（审查者非实现者）；注册表行＝audit-predicates.rules，interface＝check_p08。
+
 # shellcheck disable=SC2034,SC2154  # 依赖引擎上下文变量（同进程单 shell），单文件视野误报
 
 check_p08() {

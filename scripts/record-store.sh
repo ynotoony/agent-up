@@ -1,31 +1,7 @@
 #!/bin/sh
-# Input: 调用方脚本环境（set -eu、set -f；已 source common-helpers.sh）——仓库根、记录键与
-#        写动词参数：record_write 的整文件新内容文件、record_append 的追加片段文件、
-#        record_set_json 的 --doc-set <dotted.path>=<json-value> 字段规格；锁与测试钩子
-#        RECORD_LOCK_*／TICKET_OPS_LOCK_*（继承或自取、陈旧判定）与
-#        RECORD_STORE_TEST_APPEND_HOLD_MS（追加窗口放大，未设零开销）；JSON 序列化经
-#        同目录唯一 JSON 引擎 json-validator.py（RECORD_STORE_ENGINE 可覆盖定位）。
-# Output: 记录层六类路径的唯一承载表 record_path（index／changes／micro／tickets-readme／
-#        ticket:<id>／checkpoint:<id>）与三个写动词——record_write（整文件原子替换）、
-#        record_append（追加＋前缀断言）、record_set_json（字段级改写，内部调
-#        json-validator.py json set 序列化并回读核对）；内部包办 record_lock_ensure
-#        （调用方已持锁则接管同一把、否则本动词自取并在本次写入后按所有权释放）、
-#        realpath containment（绝对路径／.. 段／symlink 与父目录逃逸 fail-closed）、
-#        同目录 mktemp＋mv 原子替换与追加前缀断言；索引只读扫描唯一实现
-#        record_store_index_scan（state／open／flip 三模式，ticket-ops 与 lane-commit
-#        的条目预检经薄包装调用）。本库不打印业务进度行（caller 自报）。
-# Pos: agent-up 记录层写面 module（票 272）：六类记录路径字面量只在本表出现（派生投影
-#      progress-current 与 flips 协议串属既有面，不在本表）；`tickets-readme` 键保留为已登记
-#      记录路径——当前无写入方（README 票表生成块由 generate-progress.sh 独占派生，不再经
-#      本库写动词），消费方仍可经 record_path 解析该路径，勿误判为漏接。写互斥与锁语义
-#      同源于 common-helpers.sh 的 record_lock_*／record_prefix_ok；ticket-ops.sh（索引写点；
-#      README 票表已改由生成器派生）、ledger-append.sh（changes／micro 两账本行）、
-#      checkpoint-write.sh（User Review Checkpoint 记录块）与 ticket-run.sh
-#      （票本体 checkpoint.commit）只经本库写入，零手写 mktemp＋mv／锁断言副本。
-#      索引只读扫描（票 322）同在此件：ticket-ops index_entry_state／index_check 与
-#      lane-commit index_precheck 为 record_store_index_scan 的薄包装，判定语义与
-#      报错文案单点维护。
-#      一旦我被更新，务必同步 rules/implementation/scripts/ 镜像件与同目录 README.md。
+# Input: 调用方脚本环境与记录键、写动词参数（record_write/record_append/record_set_json 的 --doc-set 规格）；JSON 序列化经唯一引擎。
+# Output: 记录层六类路径表 record_path 与三个写动词（原子替换、追加＋前缀断言、字段级改写）＋锁与 realpath containment；不打印业务进度行。
+# Pos: agent-up 记录层写面 module——路径字面量只在本表出现；ticket-ops/ledger-append/checkpoint-write/ticket-run 只经本库写入。
 
 # ---- 记录路径表（六类；记录路径字面量的唯一承载点）----
 RECORD_STORE_TICKETS_DIR='facts/requirements/tickets'
@@ -56,7 +32,6 @@ fi
 
 # record_store_valid_id <id>：票 id 形态，口径＝ticket-record.schema.json 读侧 id pattern
 # ^(REQ-[0-9]{8}-[0-9]{3}|[0-9]{2,}-[a-z0-9-]+) 形态——存量 request 票 REQ-YYYYMMDD-NNN 与任务票
-# <NN>-<slug> 均合法（不做类别收窄：checkpoint 与票本体路径须接受 schema 允许的存量形态）。
 record_store_valid_id() {
   case ${1:-} in
     '') return 1 ;;
@@ -92,18 +67,11 @@ record_path() {
   esac
 }
 
-# ---- 索引只读扫描（票 322：ticket-ops index_entry_state／index_check 与 lane-commit
+# ---- 索引只读扫描（ticket-ops index_entry_state／index_check 与 lane-commit
 #      index_precheck 三处同构 awk 合一；判定语义一字未改——一行一条、锚点命中计数、
-#      status 同行提取与退出码口径均与原三份实现等价，报错文案由消息前缀与行号形态参数化）----
 
 # record_store_index_scan <消息前缀> <模式> <id> <索引文件>
 # 模式:
-#   state  打印 absent／present <status>；条目行缺同行 status/updated_at 或锚点命中 >1 行
-#          即 exit 2（fail-closed，零写入）。缺字段报文不带行号（原 index_entry_state 口径）。
-#   open   要求 id 锚点零命中（可新增）；零条目行、id 已存在、排版破坏即 exit 1。
-#   flip   要求 id 锚点恰 1 行（可替换）；零条目行、锚点非恰 1 行、排版破坏即 exit 1。
-# open/flip 的缺字段报文带「索引第 %d 行」（原 index_check／index_precheck 口径）。
-# 消息前缀＝调用脚本名（ticket-ops／lane-commit），报文形如「<前缀>: FAIL: …」。
 record_store_index_scan() {
   [ $# -eq 4 ] || \
     die2 'record_store_index_scan 用法: record_store_index_scan <消息前缀> <模式> <id> <索引文件>'
@@ -160,7 +128,6 @@ record_store_index_scan() {
 
 # record_store_resolve <记录键或仓库根相对记录路径>：打印仓库根相对路径。
 # 记录键走 record_path；含 / 的字面路径视为调用方显式传入的记录路径（如 .md 票文件），
-# 由 containment 统一校验；裸词一律按未登记记录键拒绝。
 record_store_resolve() {
   _rsr_key=${1:-}
   case ${_rsr_key} in
@@ -172,10 +139,6 @@ record_store_resolve() {
 
 # record_store_contain <repo-root> <仓库根相对路径> <create-parent 0|1>：打印目标绝对路径。
 # 校验顺序：空/绝对路径 → .. 与 ./ 段 → 父目录 realpath containment（create-parent=1 时
-# 先按最近既存祖先判定归属再 mkdir -p，防经 symlink 在仓外建目录）→ 末段 symlink 拒绝。
-# 本函数只保证「仓根内」；记录层语义范围由路径表（六类记录键）承载，显式传入的仓库根
-# 相对路径（如 legacy .md 票本体）按调用方语义接受但同样受 containment 约束。
-# 任一失败 fail-closed，零写入。
 record_store_contain() {
   _rsc_root=$1
   _rsc_rel=$2
@@ -220,7 +183,6 @@ record_store_contain() {
 
 # record_store_lock_begin <repo-root>：调用方已持锁则接管同一把锁（继承或自取皆可），
 # 否则经 record_lock_ensure 自取并在 record_store_lock_end 按所有权释放；写点前另经
-# record_lock_assert 核对令牌归属（被夺即 fail-closed）。
 record_store_lock_begin() {
   RECORD_STORE_LOCK_ACQUIRED=0
   if [ "${RECORD_LOCK_HELD:-0}" = '1' ]; then
@@ -275,8 +237,6 @@ record_store_engine() {
 
 # record_write <repo-root> <记录键或记录路径> <内容文件>
 # 整文件原子替换：同目录 mktemp＋mv（崩溃只留完整旧版或完整新版，不留半文件）；
-# 内容由调用方生成（记录格式知识留在记录语义侧），本动词只承担路径、锁与原子替换。
-# 目标可不存在（如独立 checkpoint md 首建）：mv 原子落位，不代建父目录。
 record_write() {
   [ $# -eq 3 ] || die2 'record_write 用法: record_write <repo-root> <记录键或记录路径> <内容文件>'
   _rsw_root=$1
@@ -308,8 +268,6 @@ record_write() {
 
 # record_append <repo-root> <记录键或记录路径> <追加片段文件>
 # 追加＋前缀断言：先取旧内容现场，直接追加（保持既有 inode 与权限），随后断言旧内容仍是
-# 新内容的字节前缀；被并发改写或截断即 fail-closed（本次追加已完成，如实报告不回收）。
-# 记录文件懒创建（仅文件本体；父目录在 containment 判定后 mkdir -p）。
 record_append() {
   [ $# -eq 3 ] || die2 'record_append 用法: record_append <repo-root> <记录键或记录路径> <追加片段文件>'
   _rsa_root=$1
@@ -345,8 +303,6 @@ record_append() {
 
 # record_set_json <repo-root> <记录键或记录路径> --doc-set <dotted.path>=<json-value> [...]
 # 字段级改写：按序对每个 --doc-set 调唯一 JSON 引擎 json set 序列化到同目录临时件
-# （ensure_ascii=False＋indent=2＋末尾换行，与票本体既有 checkpoint.commit 写入形态
-# 逐字节一致），每步回读字段核对；全部通过后按原文件权限原子替换。引擎缺失即 fail-closed。
 record_set_json() {
   [ $# -ge 4 ] || \
     die2 'record_set_json 用法: record_set_json <repo-root> <记录键或记录路径> --doc-set <dotted.path>=<json-value> [...]'

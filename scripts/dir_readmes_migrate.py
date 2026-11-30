@@ -1,6 +1,6 @@
 # Input: 旧格式目录 README 文本（形态判定与搬运分析对象；只读预演零写入）。
 # Output: 迁移预演报告（判断文字整行搬运、DROP/NOTE 登记与零写入自证）。
-# Pos: agent-up/scripts/dir_readmes_migrate.py——generate-dir-readmes.sh --migrate-dry-run 实现（票 290 拆分）。
+# Pos: agent-up/scripts/dir_readmes_migrate.py——generate-dir-readmes.sh --migrate-dry-run 实现。
 """generate-dir-readmes.sh --migrate-dry-run 实现（票 290 拆分；同目录模块）.
 
 旧格式迁移只读预演：形态判定、判断文字整行搬运、DROP/NOTE 登记与零写入自证。

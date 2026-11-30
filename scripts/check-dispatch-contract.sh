@@ -1,21 +1,7 @@
 #!/bin/sh
-# Input: --check-template（模板漂移检查模式）／--check <合同文件>（执行体自查模式）／
-#        --check-dispatch <合同文件>（派发前置校验模式）／--check-step-budget <合同文件>
-#        （步数预算与到线收尾校验模式）／--derive <stage> <票本体>（派发合同派生模式，票 329）；
-#        schema 数据件与三份派发合同模板按脚本落位相对定位（包内语境）。
-# Output: exit 0（通过）／exit 1（失败：输出缺失字段名、差集、派发前置不满足或步数
-#         预算四类缺失之一）／exit 2（用法或环境错误：合同/索引不可读、路径非 Git
-#         工作树等）。
-# Pos: 四模式派发合同校验器：模板漂移检查（schema 占位符全集与三份派发合同模板占位符
-#      并集双向零差集）＋执行体自查（合同文件按推断类型的必备字段完整性核对）＋派发
-#      前置校验（合同 REPOSITORY_PATH 须为主仓 linked worktree 且票 status=in_progress；
-#      主检出路径、未领取票、非 in_progress 票一律拒绝，repo-root 由 worktree 的
-#      git-common-dir 反推）＋步数预算校验（缺步数上限／缺到线收尾表述／上限为空／
-#      上限非数字四类各自指名拒绝）＋派生模式（票 329：票面 intent/boundaries 两节机械
-#      派生合同字段实值，字段清单仍取 contract_fields，不自造第二份字段表）。POSIX sh＋awk；--check-dispatch 另需 python3 解析
-#      票索引（JSON 引擎与 contract-build.sh 同口径），其余三模式零外部依赖。包内语境
-#      运行：schema 与模板按 scripts/ 上一级 references/ 相对定位；复制落位（rules/
-#      implementation/scripts/ 语境）须同迁 schema 与模板两件，引擎不自动探测其他落位。
+# Input: --check-template／--check <合同>／--check-dispatch <合同>／--check-step-budget <合同>／--derive <stage> <票本体> 五模式与 schema、模板数据件。
+# Output: exit 0 通过／1 校验失败（缺失字段、差集、派发前置、步数预算）／2 用法或环境错误。
+# Pos: 派发合同校验器（模板漂移、执行体自查、派发前置、步数预算、派生五模式）；schema 与模板按 scripts/ 上一级 references/ 相对定位。
 
 set -eu
 
@@ -83,7 +69,6 @@ extract_schema_placeholders() {
 
 # 从三份派发合同模板提取占位符（原始 {{TOKEN}} 逐处一行）。显式三件列举、不用
 # *.md 通配：同目录 README 亦含 {{占位符}} 字样（文档语境），通配纳入即污染比对
-# 基准；去重排序在调用侧管道完成。
 extract_template_placeholders() {
   grep -hoE '\{\{[A-Z_]+\}\}' "$PROMPT_DIR/implementation-prompt.md" || true
   grep -hoE '\{\{[A-Z_]+\}\}' "$PROMPT_DIR/review-prompt.md" || true
@@ -122,7 +107,6 @@ extract_required_fields() {
   ' "$SCHEMA_PATH"
 }
 
-# ---- 四模式实现（票 294：独立为同目录 dispatch-contract-modes.sh；本件只留参数与分派）----
 # shellcheck disable=SC1090,SC1091  # 模式模块路径由脚本目录推导（动态源，静态视野不可跟随）
 . "$SCRIPT_DIR/dispatch-contract-modes.sh"
 

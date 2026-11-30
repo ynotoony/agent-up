@@ -1,14 +1,7 @@
 #!/bin/sh
-# Input: 仓库根（缺省＝当前目录所在 Git 仓库；可用 --repo-root 覆盖）与参数：--apply（执行删除）、
-#        --force（一并处理有改动/未合并的站）、--repo-root <dir>、-h/--help。
-# Output: 工作树生命周期报告——三类判定（可清＝非主检出＋工作区干净＋分支已并入 main 或票
-#         status=done；跳过＝有未提交改动；保留＝分支未合并且票未 done）逐项列出路径/分支/体积，
-#         并给可清项数与合计回收体积；dry-run 缺省零删除，--apply 才执行 worktree remove --force
-#         与 branch -d（未合并且 --force 时 -D）；失败逐项报错并非零退出；不写账本。
-# Pos: 工作树清理独立命令（票 279；清理不依赖合并路径，手动调用）。判据单源：dry-run 与
-#      --apply 共用同一分类结果；幂等可重复执行。与 merge-ticket.sh 分工：合并负责强制清场
-#      自己的站，本命令负责事后清扫全部残留；不接会话开始与 pre-push（用户 2026-11-06 明确）。
-#      POSIX sh、只读 git 查询（--apply 才写）、零网络依赖。
+# Input: 仓库根与 --apply/--force/--repo-root 参数。
+# Output: 工作树生命周期报告——可清/跳过/保留三类判定与体积统计；dry-run 缺省零删除，--apply 才 worktree remove 与 branch -d。
+# Pos: 工作树清理独立命令（判据单源、幂等）；与 merge-ticket 分工——合并清自己的站，本命令事后清扫；只读 git 查询。
 set -eu
 
 prog=worktree-prune

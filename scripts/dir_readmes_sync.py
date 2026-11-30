@@ -1,6 +1,6 @@
 # Input: 目录 README 现状与生成块数据（--sync 生成块重建／--init 四段骨架写入；无生成块的 README 不新建不修改）。
 # Output: 重建的生成块与四段骨架写入（写面；报告经主壳输出）。
-# Pos: agent-up/scripts/dir_readmes_sync.py——generate-dir-readmes.sh --sync/--init 实现（票 290 拆分）。
+# Pos: agent-up/scripts/dir_readmes_sync.py——generate-dir-readmes.sh --sync/--init 实现。
 """generate-dir-readmes.sh --sync／--init 实现（票 290 拆分；同目录模块）.
 
 生成块重建（只动块内）与四段骨架写入的写面；无生成块的 README 不新建不修改。

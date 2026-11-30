@@ -1,24 +1,9 @@
 #!/bin/sh
-# Input: check-stale-claims.sh 同进程 source 载入（不单独执行）；上下文变量与共享辅助由
-#        引擎在分派前准备（repo_root、script_dir、mode、stale_count/warn_count、_engine、
-#        DP_* 配置字段、emit_stale/emit_warn、first_grep_line/trim_git_url/TAB 等）。
-# Output: 单一断言组核对——经 emit_stale/emit_warn 输出 STALE/WARN 行并计数（S4 另有
-#         STALE-prone 行与 NOTE 行）；只判定，不打印汇总与判定行，不设置退出码。
-# Pos: 易腐断言扫描器断言组分片 S8（复盘沉淀指针）；注册表行＝stale-claims-checks.rules，
-#      interface 函数名＝check_s8（S4 另含引擎在分派前调用的解析前置钩子）。新增一条断言组
-#      ＝加一件分片＋注册表一行，引擎零改动。
+# Input: check-stale-claims.sh 同进程 source 载入的上下文与共享辅助（不单独执行）。
+# Output: 单一断言组核对——lesson 沉淀指针存在性与锚点可 grep 性经 emit_stale/emit_warn 输出并计数，不设置退出码。
+# Pos: 易腐断言扫描器断言组分片 S8（复盘沉淀指针）；注册表行＝stale-claims-checks.rules，interface＝check_s8。
+
 # shellcheck disable=SC2034,SC2154  # 依赖引擎上下文变量（同进程单 shell），单文件视野误报
-# ---- S8 复盘沉淀指针（R-DP-041 检查面配套）---------------------------------
-#
-# lesson 行沉淀指针核对（票 284：教训账本缺失改 WARN 显式退化，不再静默返回 0；指针抽取
-# 单次 awk 预计算、循环内零命令替换；账本路径经 changes_jsonl_rel 常量承载）：
-# changes.jsonl 的 kind=lesson 行，promoted_to ∈ {rules, validator, test} 且 decision/
-# evidence_ref 含可 grep 文件指针（rules/ 或 scripts/ 开头路径，可带 #锚点后缀）时——
-# ①指针文件存在于仓库根；②带 #锚点时锚点文本在文件中可 grep。文件缺失或锚点丢失＝
-# STALE 指名行号与指针（沉淀被删或指针写错）。promoted_to ∈ {新票, none} 跳过（新票由
-# 票务系统管、none 无沉淀义务）；指针不可 grep 形态＝NOTE 退化说明不计失败。零 lesson
-# 行零报。账本文件缺失＝WARN 显式跳过（对齐 S3/S6/S7 缺失退化语义）。变量引用一律用
-# 花括号形态（bash 3.2 set -u 多字节变量名解析事故，票 127 教训）。
 
 check_s8() {
   _ledger="$repo_root/$changes_jsonl_rel"

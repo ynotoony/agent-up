@@ -1,48 +1,7 @@
 #!/bin/sh
-# Input: 主仓根目录、票分支名（ticket/ 前缀）、票 id 三参数；可选 --flip（合并成功后
-#        同锁内调 ticket-ops flip 至 done 并落账本行＝合并与收尾原子化）；可选
-#        --authorize-rebind <授权依据>（main 已前进需 rebase 后重绑审查证据时的显式授权；
-#        未给即 fail-closed，不 rebase 不合并、不静默改写证据）；主仓须干净，各票票务写入
-#        由调用方按票独立落账；合并前另取票分支绑定 worktree 作审查证据审计目标
-#        （ticket-audit.sh <NN> --repo <worktree> --operation merge），并核对完整副本
-#        全量检验记录 <git-common-dir>/ticket-run/<NN>.verify-full.json（票 350：缺失／
-#        passed≠true／tree_sha 与票分支 tip 树不符／ticket_id 不符一律拒绝合并）。
-# Output: 单票合并收口逐步输出——证据门三值结论、实际合并模式（fast-forward
-#         或 no-ff）、合并提交哈希（审计要点四）、强制清场（worktree remove --force＋branch -d；
-#         站内残渣视为可弃，失败即报错非静默）
-#         --flip 时合并成功后在同一把合并锁内调 ticket-ops flip --status done（索引→
-#         README→账本→投影），成功后才清场；翻转失败如实报错并非零退出且不清场（保留
-#         现场供修复/重跑，不静默）；合并锁＝记录层写锁（record_lock_*，与票务写入同一把，
-#         拿不到锁即 fail-closed 停止，不并发写）。
-#         或冲突停等报告（冲突文件清单＋abort 清现场确认）；退出码 0 成功（已清场）/
-#         1 fail-closed（含 --flip 翻转失败）／2 用法环境错误／3 真冲突停等（含 rebase
-#         冲突，已清现场，worktree 保留）。
-# Pos: 合并站独立脚本（票 93；车道＝全道，lane-commit.sh 同款脚本化收尾解耦）：
-#      ff 失败自动降级 --no-ff，仍冲突则 git merge --abort 清现场（审计要点二，禁悬挂
-#      merge-in-progress）；成功路径无条件强制清场（站内残渣视为可弃）；主仓不干净即拒绝；
-#      本脚本由调用方 chain 翻转前查 index 现值（审计要点三，票 93 四要点分工）；
-#      票 237 起合并前置证据门：只认 ticket-audit --operation merge conformant，未提交/
-#      diff 失配/unknown 一律拒绝（缺证据即 decision-required，不采信自报 PASS）；
-#      审计目标＝票分支绑定 worktree（主检出 HEAD 是 main，证据在票分支 HEAD 上）。
-#      ff 断言语义不波及 export-payload.sh（那边保留自有 ff 断言）。POSIX sh、
-#      set -eu fail-closed、零外部依赖（git＋POSIX 工具）；已知限制：worktree 路径含
-#      空白不受理（家族先例 S4 同款口径）。行为语义变化经 Review 门禁。
-#      票 285：合并与收尾原子化——合并前若 main 已前进（非票分支祖先）则在源站自动
-#      rebase 到最新 main 以保证快进（rebase 冲突 abort 后 exit 3）；票 288 起重绑审查
-#      证据须显式授权（--authorize-rebind <授权依据>），未授权即 fail-closed；授权后由
-#      独立入口 evidence-rebind.sh 完成重绑（按证据 head 之后提交数定位 rebase 后新产品
-#      提交，改写 base_sha/head_sha/diff_sha 并同步 cp md，以 reviewer_identity 身份提交
-#      「审查证据复绑至 rebase 后 HEAD」，并向 changes.jsonl 追加复绑记录）——本件只编排，
-#      不再兼任审查证据写入方；重绑失败 fail-closed（不合并、如实报错、保留现场）。
-#      --flip 在同一把合并锁内完成翻转，消除「合并成功→翻转」空窗。
-#      票 237 补正：actual_time 预检读被合并票分支 tip（主检出仅回退）；证据允许集与
-#      done 门同源（含票面声明的规范 Review Checkpoint md，判定在 common-helpers）。
-#      记录面允许集（C0 修复）：P04 允许集除索引/投影/票面 cp md 外，另纳入
-#      facts/project/changes.jsonl、facts/requirements/tickets/README.md 与本票票体
-#      facts/requirements/tickets/<id>.json——前两者是随每次票务操作必然变动的记录面
-#      派生件（账本行追加、README 状态列同步），后者承载 commit 阶段写的
-#      checkpoint.commit；均不是被审阅的实现面；主线在分支期间落记录面提交不应被
-#      P04 判成「审阅边界被污染」。
+# Input: 主仓根目录、票分支名、票 id；可选 --flip（合并后同锁内翻转至 done）与 --authorize-rebind <授权依据>；主仓须干净。
+# Output: 单票合并收口——证据门三值结论、合并模式与哈希、强制清场；--flip 在合并锁内完成翻转；退出码 0/1/2/3（3＝真冲突停等）。
+# Pos: 合并站独立脚本（ff 失败降级 no-ff，冲突 abort 清现场）；合并前置证据门只认 ticket-audit conformant；审查证据重绑须显式授权。
 
 # 用法见同目录 README.md「merge-ticket.sh」节。
 
@@ -118,8 +77,7 @@ wt_of_branch() {
 }
 
 # 协作脚本定位（同目录优先、PATH 回退；落位脚本不要求可执行位，恒经 sh 调用，故手动
-# 迭代 PATH 而不用 command -v）。命中打印路径，缺失 return 1。票 288：ticket-ops／
-# ticket-audit／evidence-rebind 三处定位统一经本函数，零重复副本。
+# 迭代 PATH 而不用 command -v）。命中打印路径，缺失 return 1。：ticket-ops／
 locate_tool() {
   _lt_name=$1
   if [ -f "${script_dir}/${_lt_name}" ] && [ -r "${script_dir}/${_lt_name}" ]; then
@@ -143,9 +101,8 @@ locate_tool() {
 }
 
 [ $# -eq 1 ] && case $1 in -h|--help) usage; exit 0 ;; esac
-# 票 285：--flip 可出现在任意位置（首个非选项参数起为三位置参）；缺省行为不变（只合并）。
-# 票 288：--authorize-rebind <授权依据> 为审查证据重绑的显式授权参数（main 已前进时必需；
-# 未授权即 fail-closed，不静默改写审查证据）。
+# --flip 可出现在任意位置（首个非选项参数起为三位置参）；缺省行为不变（只合并）。
+# --authorize-rebind <授权依据> 为审查证据重绑的显式授权参数（main 已前进时必需；
 do_flip=0
 rebind_authorization=''
 _p1='' _p2='' _p3='' _pn=0
@@ -184,9 +141,6 @@ printf '%s' "${branch}" | grep -Eq '^ticket/[0-9]{2,}-[a-z0-9]+([a-z0-9-]*[a-z0-
 
 # 合并前先完成 task 票 actual_time 收口预检。ticket-ops.sh 仍保留最终 flip 门禁；
 # 这里提前阻断，避免先合并、后翻转失败再留下已清理的现场。
-# 票 237 补正：actual_time 按 lane-commit 口径在工作区填写并随票分支提交，主检出恒缺
-# 该字段——票体优先读被合并票分支 tip，分支 tip 无该票体时才回退主检出文件；分支值
-# 一旦读到即不覆盖，否则合法路径会被「actual_time 缺失」永久堵死。
 
 ticket_rel="facts/requirements/tickets/${ticket_id}.json"
 ticket_file="${repo_root}/${ticket_rel}"
@@ -239,10 +193,7 @@ head0=$(git -C "${repo_root}" rev-parse --verify HEAD 2>/dev/null || true)
 st_dirty=$(git -C "${repo_root}" status --porcelain -uall)
 [ -z "${st_dirty}" ] || die1 "主仓存在未提交改动，拒绝合并并保留 worktree/分支：${st_dirty}（票务记录须先按票独立提交）"
 
-# ---- 合并锁（票 285）：合并/翻转/记录整段串行；拿不到锁即 fail-closed 停止 ----
 # 锁＝记录层写锁（common-helpers record_lock_*，与 ticket-ops/ledger-append 同一把）：
-# 合并期间不会有票务记录写入插队；有界等待（TICKET_OPS_LOCK_TIMEOUT，缺省 20s）后以
-# 「并发冲突」exit 1 停止，零合并。失败路径由 EXIT 陷阱按所有权释放。
 record_lock_init "${repo_root}"
 trap 'record_lock_release' EXIT HUP INT TERM
 record_lock_acquire
@@ -256,10 +207,7 @@ if [ "${do_flip}" -eq 1 ]; then
 fi
 
 
-# ---- 证据门（票 237：只认 ticket-audit --operation merge conformant）----
 # 审计目标＝票分支绑定 worktree：主检出 HEAD 是 main，审查收据与产品提交在票分支
-# HEAD 上；在 worktree 上跑只读审计才能核到「已提交、绑定 diff」的证据。无绑定
-# worktree 即无法核验 → 拒绝（decision-required），不退回 main 估计。
 
 audit_cmd=$(locate_tool ticket-audit.sh) || \
   die1 "证据审计引擎 ticket-audit.sh 不可用（同目录与 PATH 均未找到），拒绝合并（decision-required；未产生任何写入）"
@@ -301,10 +249,7 @@ case ${audit_rc} in
   *) die1 "decision-required: 票 ${ticket_id} 的审查证据未判 conformant（ticket-audit --operation merge exit ${audit_rc}）——证据缺失/未提交/diff 失配/身份或策略不可核验一律拒绝合并；worktree 与分支保留" ;;
 esac
 
-# ---- 全量检验门（票 350 AC4）：只认完整副本 verify-full 记录，认树不认提交号 ----
 # 记录路径＝<git-common-dir>/ticket-run/<NN>.verify-full.json；四类拒绝：缺失、
-# passed != true、tree_sha 与票分支 tip 树指纹不符（指名两侧）、ticket_id 不符。
-# 本门在既有证据门之后、rebase/合并之前；记录绑树故合并后不必重跑。
 _vf_common_rel=$(git -C "${repo_root}" rev-parse --git-common-dir 2>/dev/null) || \
   die2 "全量检验门无法解析 git-common-dir: ${repo_root}"
 case $_vf_common_rel in
@@ -344,12 +289,7 @@ case ${_vf_verdict} in
   *) die1 "${_vf_verdict}" ;;
 esac
 
-# ---- 合并前 rebase 到最新 main（票 285：保证快进；票 288：证据重绑须显式授权）----
 # main 已是票分支祖先＝可直接 ff；否则先把票分支 rebase 到 main，再按「证据 head 之后的
-# 提交数」定位 rebase 后的新产品提交，改写审查证据 base_sha/head_sha/diff_sha 并同步 cp md
-# 描述，以 reviewer_identity 身份在合并前提交——使 --flip 的 P04/P05 在并行收口（main
-# 已前进）场景仍 conformant。rebase 冲突或重绑失败一律 fail-closed：清现场/停止，不合并，
-# 如实报错保留 worktree 与分支。
 _ev_rel="facts/requirements/tickets/${ticket_id}.review-evidence.json"
 _cp_rel="facts/requirements/tickets/${ticket_id}-review-checkpoint.md"
 if git -C "${repo_root}" merge-base --is-ancestor main "${branch}" >/dev/null 2>&1; then
@@ -366,7 +306,7 @@ else
   done
   _ev_reviewer=$(python3 "${json_engine}" json get "${_ev_file}" reviewer_identity 2>/dev/null) || _ev_reviewer=''
   [ -n "${_ev_reviewer}" ] || die1 "审查证据缺 reviewer_identity，无法以审查者身份提交重绑（未 rebase、未合并）: ${_ev_rel}"
-  # 票 288：重绑须显式授权（--authorize-rebind <授权依据>）；未授权即 fail-closed，不 rebase、
+  # 重绑须显式授权（--authorize-rebind <授权依据>）；未授权即 fail-closed，不 rebase、
   # 不合并、不静默改写审查证据——证据写入方独立为 evidence-rebind.sh，本件只编排。
   [ -n "${rebind_authorization}" ] || \
     die1 "decision-required: main 已前进（票分支未含最新 main），需 rebase 后重绑审查证据，但未显式授权（缺 --authorize-rebind <授权依据>）——fail-closed：未 rebase、未合并；worktree 与分支保留"
@@ -393,7 +333,7 @@ else
   _new_diff=$(git -C "${wt}" diff --binary "${_rebase_base}" "${_new_head}" | git -C "${wt}" hash-object --stdin) || _new_diff=''
   printf '%s' "${_new_diff}" | grep -Eq '^[0-9a-f]{40}$' || \
     die1 "rebase 后 diff 指纹重算失败（未合并；worktree 与分支保留）: ${branch}"
-  # 票 288：重绑改写与以 reviewer 身份的提交归 evidence-rebind.sh；继承本进程合并锁
+  # 重绑改写与以 reviewer 身份的提交归 evidence-rebind.sh；继承本进程合并锁
   # （同锁窗口内改证据/落账本/提交），失败 fail-closed 不合并、保留 worktree 与分支。
   _er_rc=0
   RECORD_LOCK_INHERITED=1 RECORD_LOCK_DIR="${RECORD_LOCK_DIR}" RECORD_LOCK_TOKEN="${RECORD_LOCK_TOKEN}" \
@@ -404,9 +344,8 @@ else
   tip=$(git -C "${repo_root}" rev-parse "refs/heads/${branch}")
   printf 'merge-ticket: 证据重绑: base %s → head %s（diff %s；以 %s 身份提交于合并前）\n' \
     "${_rebase_base}" "${_new_head}" "${_new_diff}" "${_ev_reviewer}"
-  # 票 350 复审 P2：rebase 会重写票分支树——检验门记录绑的是 rebase 前树，故 rebase
+  # rebase 会重写票分支树——检验门记录绑的是 rebase 前树，故 rebase
   # （含证据重绑提交）后必须重取 tip 树指纹复核；不符即拒合并并指名重跑 verify-full，
-  # 保留现场（branch 已 rebase、证据已重绑，worktree 与分支保留），不合并。
   _post_tree=$(git -C "${repo_root}" rev-parse "${tip}^{tree}" 2>/dev/null) || \
     die1 "rebase 后无法解析票分支树指纹（未合并；worktree 与分支保留，分支已 rebase）: ${branch}"
   if [ "${_post_tree}" != "${_branch_tree}" ]; then
@@ -446,10 +385,7 @@ printf 'merge-ticket: 合并成功\n'
 printf '模式: %s\n' "${mode}"
 printf '合并提交: %s\n' "${mhash}"
 
-# ---- --flip：同锁内收尾（票 285：合并与翻转原子化，消除空窗） ----
 # 合并成功后立即在同一把锁内调 ticket-ops flip --status done（索引→README→账本→投影）；
-# 翻转失败＝合并已成功但收尾未完成：如实报错并非零退出，不清场（worktree/分支保留，
-# 修复证据或记录面后重跑同一命令即收敛）。
 if [ "${do_flip}" -eq 1 ]; then
   _flip_date=$(date +%F)
   _flip_line=$(printf '{"date":"%s","kind":"change","scope":"%s","decision":"merge-ticket --flip：票 %s 合并收口（done）","evidence_ref":"facts/requirements/tickets/%s.json"}' "${_flip_date}" "${nn}" "${ticket_id}" "${ticket_id}")

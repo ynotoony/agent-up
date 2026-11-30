@@ -1,28 +1,10 @@
 #!/bin/sh
-# Input: 仓库根目录（唯一参数）。守卫对象（票 58）：
-#        facts/project/changes.jsonl 与 facts/project/micro.jsonl——只追加账本（Record 类，一行一事实，
-#        懒创建）：工作树内容相对 HEAD 旧 blob 必须为尾部追加（旧 blob 内容为新内容前缀），
-#        中间插入/改写历史行/截断/删除即违规，FAIL 指名文件与首个违规行号（新文件行号）；
-#        facts/project/archive/progress.md 与 facts/project/archive/changes.md（票 87 迁移后继、
-#        票 113 波④按 R14 平移）
-#        ——冻结历史档案（指针注记后零写入，rules/project.md §5.1 生命周期五类（Record 只追加/禁覆盖））：任何 diff 即
-#        违规；迁移窗口（HEAD 尚无后继路径）以后继工作树内容与 HEAD 旧路径逐字节
-#        一致为承继通过。文件不存在跳过（懒创建语义）；无 Git 基线（无 HEAD）输出
-#        WARN 退出 0（票 49 先例：不硬猜基线）。
-#        稀疏站（票 356 AC6）：「HEAD 存在但工作树缺失」判定前置 skip-worktree 检查——
-#        路径带该位＝稀疏 checkout 未放行、并非删除，打印「稀疏未物化，按未改动处理」
-#        放行；不带该位时行为逐字不变（真删除仍必红）。
-# Output: 逐文件 OK/SKIP/FAIL 行与结尾汇总：exit 0 全部通过（含跳过与 WARN）；exit 1
-#         存在违规；exit 2 用法或环境错误（口径同 ticket-ops.sh：0 完成 / 1 fail-closed /
-#         2 用法环境）。
-# Pos: Record 只追加守卫（票 58；承接票 54 候选 C3「Record 行级保护」口径）：可作 verify
-#      命令加入门禁清单。POSIX sh、零外部依赖（仅 POSIX 标准工具与 Git 只读子命令：
-#      rev-parse/cat-file/show——不含任何 Git 写操作）。核对基线＝工作树 vs HEAD
-#      （git diff 同口径；未跟踪且 HEAD 无同名的新文件按懒创建全追加语义放行）。
+# Input: 仓库根目录；守卫对象＝changes.jsonl／micro.jsonl 只追加账本与 archive 冻结档案（懒创建；无 HEAD 输出 WARN 退出 0；稀疏未物化按未改动放行）。
+# Output: 逐文件 OK/SKIP/FAIL 行与结尾汇总；exit 0 通过、1 违规、2 用法或环境错误。
+# Pos: Record 只追加守卫（可作 verify 命令）；POSIX sh、Git 只读子命令、零外部依赖。
 
 # 用法、守卫口径与维护规则见同目录 README.md 专节。
 
-# ---- 路径常量区（票 111 波②建立、票 113 波④翻值：治理路径字面量集中于此；值＝facts 新形态 R11/R12/R14——冻结件平移 facts/project/archive/ 同名零改写）----
 
 FACTS_CHANGES='facts/project/changes.jsonl'
 FACTS_PROJECT_MICRO='facts/project/micro.jsonl'
@@ -31,7 +13,7 @@ FACTS_ARCHIVE_CHANGES='facts/project/archive/changes.md'
 
 set -eu
 
-# Source common helper functions（票 227 F5：die 兜底副本清零，统一 source common-helpers.sh）
+# Source common helper functions（die 兜底副本清零，统一 source common-helpers.sh）
 _helper_script=$(dirname "$0")/common-helpers.sh
 if [ -f "$_helper_script" ]; then
   # shellcheck source=agent-up/scripts/common-helpers.sh  # 路径动态计算，显式声明基线位置
@@ -41,7 +23,7 @@ else
   exit 2
 fi
 
-# 清单单源自校验（票 247）：本地守卫常量须属共享只追加账本清单（common-helpers.sh），
+# 清单单源自校验：本地守卫常量须属共享只追加账本清单（common-helpers.sh），
 # 清单与守卫对象集合漂移即环境错误，不静默守卫另一集合。
 record_append_only_path "${FACTS_CHANGES}" || \
   die2 "内部不一致：${FACTS_CHANGES} 不在共享只追加账本清单（common-helpers.sh RECORD_APPEND_ONLY_PATHS）"
@@ -53,9 +35,8 @@ fail1() {
   violations=$((violations + 1))
 }
 
-# 稀疏未物化判定（票 356 AC6）：稀疏 checkout 的站里，未放行的已跟踪件物理不在场，
+# 稀疏未物化判定：稀疏 checkout 的站里，未放行的已跟踪件物理不在场，
 # 但仍带 skip-worktree 位——那是「本次未改动」，不是删除。判定只看 Git 索引位，
-# 不看原因：带 S 位的路径由调用方按未改动处理；不带该位时行为逐字不变（真实删除仍必红）。
 is_sparse_unmaterialized() {
   # $1=仓库根相对路径
   git -C "${repo_root}" ls-files -v -- "$1" 2>/dev/null | {
@@ -136,7 +117,7 @@ check_append_file() {
   _old_size=$(wc -c < "${tmp_old}" | tr -d ' ')
   _new_size=$(wc -c < "${tmp_new}" | tr -d ' ')
   _old_lines=$(wc -l < "${tmp_old}" | tr -d ' ')
-  # 前缀判定与前缀行号定位经共享原语（票 247：与记录提交前缀门同一实现，零副本）
+  # 前缀判定与前缀行号定位经共享原语（与记录提交前缀门同一实现，零副本）
   if record_prefix_ok "${tmp_old}" "${tmp_new}"; then
     _new_lines=$(wc -l < "${tmp_new}" | tr -d ' ')
     printf 'check-append-only: OK: %s（尾部追加 %d 行，历史前缀核对通过）\n' "${_f}" "$((_new_lines - _old_lines))"
@@ -157,10 +138,7 @@ check_append_file() {
 
 check_frozen_file() {
   # $1=仓库根相对路径（冻结语义：任何 diff 即违规）
-  # $2=可选迁移后继路径（票 87：冻结件迁址承继核对；票 113/115 裁定 R14 下 archive 两件为并列冻结对非承继，现网两参调用=并列口径；缺省无后继语义）
-  #    ——后继两侧皆缺 → 静默（家族缺席由 $1 的 SKIP 行承载）；
-  #      后继基线＝HEAD:$2；HEAD 无 $2 时退 HEAD:$1（迁移窗口承继基线）；
-  #      $1 在 HEAD 有而工作树缺 → 后继存在且承继核对通过视为已迁移（OK），否则按删除违规。
+  # $2=可选迁移后继路径（冻结件迁址承继核对；下 archive 两件为并列冻结对非承继，现网两参调用=并列口径；缺省无后继语义）
   _f=$1
   _suc=${2:-}
   _old_here=0
@@ -194,7 +172,7 @@ check_frozen_file() {
       printf 'check-append-only: SKIP: %s（不存在）\n' "${_f}"
     fi
   elif [ "${_old_here}" -eq 0 ]; then
-    # 迁移窗口（R14 同名平移，票 115）：新路径 HEAD 无而工作树有 → 核对内容承继自
+    # 迁移窗口：新路径 HEAD 无而工作树有 → 核对内容承继自
     # 旧路径族（docs/archive/ 同名件逐字节一致即承继通过＝已迁移，非新增）。
     _legacy=""
     for _cand in "docs/archive/$(basename "${_f}")" "docs/$(basename "${_f}")"; do
@@ -250,7 +228,7 @@ check_frozen_file() {
   if [ "${_suc_wt}" -eq 1 ] && [ "${_old_here}" -eq 1 ] && cmp -s "${tmp_old}" "${repo_root}/${_suc}"; then
     printf 'check-append-only: OK: %s（迁移承继：与 HEAD %s 逐字节一致，票 87）\n' "${_suc}" "${_f}"
   elif [ "${_suc_wt}" -eq 1 ] && [ "${_old_here}" -eq 0 ]; then
-    # 迁移窗口（R14 同名平移，票 115）：后继新路径 HEAD 无而工作树有 → 同承继核对，
+    # 迁移窗口：后继新路径 HEAD 无而工作树有 → 同承继核对，
     # 旧路径族（docs/archive/、docs/）同名件逐字节一致即承继通过＝已迁移，非新增。
     _suc_legacy=""
     for _cand in "docs/archive/$(basename "${_suc}")" "docs/$(basename "${_suc}")"; do

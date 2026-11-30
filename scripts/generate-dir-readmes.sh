@@ -1,44 +1,7 @@
 #!/bin/sh
-# Input: 目标仓库根目录（缺省当前目录）、可选单目录／新建目录、范围规则文件与模式开关；
-#        规则文件缺省为脚本同目录 dir-readme.rules，可由 --rules 覆盖（消费者仓库自定）。
-# Output: --check 模式逐条校验目标范围内既有目录 README.md 的四段式契约——四段齐全
-#         （职责句／## 权威／## 读取禁忌／## 子目录及其三列表头）、总行数 ≤ 25、无成员表、
-#         无计数与状态句、正文反引号路径存在（含 / 按目标根；形如文件名的裸名按 README
-#         所在目录）、正文裸露的【填写：…】占位（HTML 注释、行内代码段与围栏代码块内不算）、
-#         生成块标记成对（围栏代码块内标记不算块）；全部通过 exit 0 且零
-#         输出，不合规逐条输出 `path:line: 原因` 且 exit 2，异常形态 fail-closed exit 2。
-#         --freshness 为生成块新鲜度只读断言：在内存重算 --sync 应产出的生成块，与现行
-#         块逐行比对（不写任何文件），漂移即 exit 1 并逐条输出 `path:line: 缺失行: <原文>`
-#         ／`path:line: 多余行: <原文>`；无生成块的 README 跳过，块未闭合／重复起始／
-#         dir 值不符 exit 2。它补 --check 单独发现不了的「新增子目录未入表」（只校验标记
-#         成对，不比对表内容）。--check --blocks-only 只校验含生成块的 README（旧格式无
-#         生成块跳过），供收口门禁把结构断言限定在启用生成块的目录。
-#         --sync 只重建生成块内的子目录表（块外逐字节不动，无生成块的 README 不新建
-#         不修改并输出 SKIP）；--init 为新目录写四段骨架（判断位留【填写：…】）。
-#         --migrate-dry-run 为旧格式迁移预演（只读）：跳过 --check 零问题的 README，其余按
-#         表格结构归入三种形态。默认输出摘要（≤15 行：SUMMARY 形态计数、ZERO-WRITE
-#         sha256 证据、NEEDS-CONFIRM 待人工确认清单）；--diff 连用才输出逐文件统一 diff
-#         与 MIGRATE／DROP／NOTE 详情（--diff 单独出现即 exit 2）。判断文字整行原文搬运、
-#         超 25 行不截断只报 NOTE，预演前后逐件核对 sha256；无迁移件零输出 exit 0。
-#         --init 与 --sync --dir 的目录路径规范化后含空白即 exit 2 零写入（范围规则与
-#         生成块标记均以空白分隔，含空白的目录二者都无法唯一表示）。
-#         --brief <rel-dir> 只读输出单个目录的 agent 素材包（零写入）：目录清单（一级
-#         成员的目录／文件、文件行数与字节数）、判断证据（仓库 facts/project/artifacts.yaml
-#         中该目录及目录内条目的 id／path／kind／authority／read_when 原文，按目录／一级
-#         成员／子目录内分组）、既有 README 现状（复用 --check 判定的缺段、占位行与逐条
-#         问题）、生成约定（四段写法、禁止事项与 25 行预算）。四节固定标题便于套件断言；
-#         素材只含目标目录一级成员与作用域为本目录的 artifacts 条目，authority／read_when
-#         原文照录（目录外指针保留）。artifacts.yaml 缺失或不可
-#         解析时降级为「目录清单＋生成约定」，输出一行 DEGRADED 原因并 exit 0，不静默。
-#         --brief 与 --check／--sync／--init／--migrate-dry-run 互斥，不接受 --dir。
-#         退出码：0 成功；1 仅 --freshness 生成块漂移；2 用法／环境／校验异常（fail-closed，
-#         不产生部分结论）；3 stdout 管道被下游提前关闭（BrokenPipe，输出可能被截断）。
-# Pos: 目录 README 结构校验、生成块同步、骨架生成与旧格式迁移预演器（单一 CLI 薄壳；
-#      实现分五模块同目录分发——dir_readmes_model/check/sync/migrate/brief.py，票 290；
-#      Python 3 标准库
-#      实现，壳层只做解释器定位与转调）；契约与四段式骨架见
-#      references/templates/dir-README.md.tmpl，范围见同目录 dir-readme.rules；两件与
-#      本目录 README.md 成员表三处登记须同步。
+# Input: 目标仓库根目录、可选单目录或新建目录、范围规则文件与模式开关（--check/--sync/--init/--migrate-dry-run/--freshness/--brief 等）。
+# Output: 目录 README 四段式结构校验、生成块同步与新鲜度断言、骨架生成、旧格式迁移预演与 --brief 素材包；退出码 0/1/2/3。
+# Pos: 目录 README 校验、同步与迁移单一 CLI（实现分五模块 dir_readmes_*.py）；契约见 templates/dir-README.md.tmpl，范围见 dir-readme.rules。
 
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 2

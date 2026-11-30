@@ -1,15 +1,12 @@
 #!/bin/sh
 # Input: 包基线目录 <pkg-dir> 与目标项目根 <repo-root>（升级意图由调用者确认）。
-# Output: 只读核对布局、已启用脚本、脚手架件、delivery.rules 锚点、规则块 ID 集、受控
-#         词表全集及定制件存在性；末尾一行「升级事实」（上次装机日期、新增/跟新/保留
-#         三数、备份目录、变更清单文件、更新日志待读日期区间）。
-# Pos: Agent Up 已治理仓升级对账器；模糊布局与包基线缺件返回 2。受控词表比对数据件
-#      enum-parity.rules（可选）登记四组词表权威源与载体，抽取失败 fail-closed。
+# Output: 只读核对布局、已启用脚本、脚手架件、delivery.rules 锚点、规则块 ID 集与受控词表全集；末尾一行升级事实。
+# Pos: Agent Up 已治理仓升级对账器；模糊布局与包基线缺件返回 2；受控词表比对数据件 enum-parity.rules。
 
 set -eu
 set -f
 
-# Source common helper functions（票 227 F5：die 兜底副本清零，统一 source common-helpers.sh）
+# Source common helper functions（die 兜底副本清零，统一 source common-helpers.sh）
 _helper_script=$(dirname "$0")/common-helpers.sh
 if [ -f "$_helper_script" ]; then
   # shellcheck source=agent-up/scripts/common-helpers.sh  # 路径动态计算，显式声明基线位置
@@ -61,7 +58,7 @@ repo_root=$2
 [ -d "$pkg_dir" ] || die2 "包基线目录不存在: $pkg_dir"
 [ -d "$repo_root" ] || die2 "目标项目根不存在: $repo_root"
 pkg_dir=$(CDPATH='' cd "$pkg_dir" && pwd)
-# 目标项目根规范化统一经 resolve_repo_root（票 227 F4：override 规范化为物理绝对路径）
+# 目标项目根规范化统一经 resolve_repo_root（override 规范化为物理绝对路径）
 repo_root=$(resolve_repo_root "$repo_root") || die2 "目标项目根不可用: $repo_root"
 
 policy="$pkg_dir/scripts/install-policy.rules"
@@ -131,8 +128,6 @@ LC_ALL=C awk -v data="$tmp_data" -v scaf="$tmp_scaf" '
 
 # Retired-file tombstone table (ticket 346): same external-data discipline as
 # install-policy.rules. The file is optional (fixture packages and older baselines may
-# not carry it; the report section then shows N/A and the checker keeps current
-# behavior), but when present every row is validated and any malformed row fails closed.
 retired_rules="$pkg_dir/scripts/retired-files.rules"
 have_retired=0
 if [ -f "$retired_rules" ]; then
@@ -160,7 +155,6 @@ if [ -f "$retired_rules" ]; then
   ' "$retired_rules" || die2 "retired-files.rules 结构无效: $retired_rules"
   # Current distribution set: install-policy ip_file names plus ip_data target basenames.
   # A retired name still in the distribution set is a live file owned by the normal cmp
-  # loop and must never be tombstoned.
   {
     LC_ALL=C cut -f1 "$tmp_files"
     while IFS="$tab" read -r _ds _ddst _dlife _dgate; do
@@ -220,12 +214,8 @@ uc_manual=0
 uc_new=0
 uc_keep=0
 
-# ---- 装机指纹锁读面（票 347：唯一路径＝<repo-root>/rules/implementation/scripts/.install-state，
+# ---- 装机指纹锁读面（唯一路径＝<repo-root>/rules/implementation/scripts/.install-state，
 #      唯一写入者＝install.sh；读面 fail-soft——坏行逐行丢弃、对应件退现口径；锁整体不可解析
-#      ＝按缺锁处理并提示「锁不可读」；锁的一切问题不改退出码语义，绝不 exit 2）----
-# 解析口径与 install.sh install_parse_lock 同源：TAB 四字段（算法 sha256、仓根相对路径、
-# 64 位小写十六进制摘要、YYYY-MM-DD 日期），# 注释行与空行跳过；legal＝全合法行，
-# badline＝有合法行有坏行（坏行丢弃合法行仍可用），broken＝有内容但零合法行（整体不可解析）。
 uc_lock_usable=0
 uc_lock_n=0
 uc_sha_missing=0
@@ -259,9 +249,6 @@ fi
 
 # uc_lag_is_lag <仓根相对键> <仓内件绝对路径>：cmp 失配件的滞后判定——锁可用且该件有锁
 # 记录且 sha256(在盘内容)==锁记录指纹＝滞后（return 0，不计入退出码）；否则漂移（return 1，
-# 现口径原样）。作用面仅 modern 落位脚本件与数据件（锁唯一写入者 install.sh 固定 modern
-# 落位；legacy 落位（scripts/）件无锁记录恒现口径，调用面即不查）。指纹计算失败（SHA-256
-# 工具链缺失等）＝该记录退现口径＋置退化旗标（汇总后一行提示，不改退出码语义）。
 uc_lag_is_lag() {
   [ "$uc_lock_usable" -eq 1 ] || return 1
   _ulg_fp=$(LC_ALL=C awk -F'\t' -v k="$1" '$2 == k { print $3; exit }' "$tmp_lock")
@@ -274,10 +261,6 @@ printf '%s: 布局: %s（模式由用户意图确认；布局由完整信号组�
 
 # Fast evidence has two independent sources: the delivery.rules file itself (the
 # conditional product is installed = lane active), and an installed fast-lane-exclusive
-# script (a policy row gated only by fast-lane = scripts shipped while the config went
-# missing, a real upgrade gap). Shared files carry multiple gate rows in
-# install-policy.rules — a ticket-ops install of generate-progress.sh must never light
-# the fast lane; with no fast evidence the conditional product stays N/A.
 fast_enabled=0
 ticket_enabled=0
 [ -f "$repo_root/delivery.rules" ] && fast_enabled=1
@@ -388,7 +371,6 @@ fi
 
 # Scaffold pieces (ticket 354): template-derived directory READMEs placed by install.sh only
 # when absent. Existing scaffold files are never rewritten or merged, so their content is not
-# compared — presence is the whole check. A missing scaffold is behind and counted as new.
 printf '%s: 落位脚手架件（存在即跳过，内容不比较）:\n' "$prog"
 if [ -s "$tmp_scaf" ]; then
   while IFS="$tab" read -r _ssrc _sdst _sgate _sdesc; do
@@ -432,10 +414,6 @@ fi
 
 # Controlled-vocabulary parity table (ticket 353): same external-data discipline as
 # install-policy.rules. Optional — fixture packages and older baselines may not carry it;
-# the report section then shows N/A and the checker keeps current behavior. When present
-# every row is validated and any malformed row, unknown group reference, or group missing
-# its authority/carriers fails closed. The engine understands three extraction modes; the
-# vocabulary itself is never copied into this script.
 enum_rules="$pkg_dir/scripts/enum-parity.rules"
 have_enum=0
 if [ -f "$enum_rules" ]; then
@@ -488,9 +466,6 @@ fi
 
 # Tombstone lookup (ticket 346): files still present in the repo but no longer in the
 # package distribution set. A hit prints a retirement hint and the successor pointer;
-# the consumer decides (hint only — never a gate, never a delete). Unregistered orphans
-# keep current behavior (no output, no reclassification), so a missed registry row
-# degrades harmlessly. Hits never affect the exit code or the summary counters.
 if [ "$have_retired" -eq 1 ]; then
   printf '%s: 退役件墓碑（retired-files.rules 查表；提示非动作，去留裁决归消费仓）:\n' "$prog"
   while IFS="$tab" read -r _rname _rwave _rwhere; do
@@ -606,7 +581,6 @@ uc_check_blocks() {
 
 # Controlled-vocabulary extraction (ticket 353): three data-declared modes print one
 # word per line or exit non-zero. Callers must treat non-zero, an empty output file, or
-# an unreadable source as fatal — an empty set is never "consistent".
 uc_enum_extract() {
   _ee_file=$1
   _ee_mode=$2
@@ -685,7 +659,6 @@ uc_enum_extract() {
   esac
 }
 
-# Join one-word-per-line files into an inline 、-separated list for report lines.
 uc_enum_join() {
   LC_ALL=C awk 'NR == 1 { printf "%s", $0; next } { printf "、%s", $0 } END { print "" }' "$1"
 }
@@ -710,8 +683,6 @@ fi
 
 # Controlled-vocabulary parity (ticket 353): authorities extracted from the live sources
 # named in enum-parity.rules; every carrier must contain the full set and no unregistered
-# word. Missing repo carriers are N/A (legacy/conditional surfaces); package carriers and
-# all extraction failures are fatal (exit 2) — an empty extraction is never "consistent".
 if [ "$have_enum" -eq 0 ]; then
   printf '%s: 受控词表: N/A enum-parity.rules（包基线无此数据件：旧版包或未随包分发；词表比对跳过，存量对账继续）\n' "$prog"
 elif [ "$layout" = legacy ]; then
@@ -841,7 +812,7 @@ printf '%s: Derived 面: 人工回访（本器不验证生成新鲜度；按 ref
 uc_manual=$((uc_manual + 1))
 printf '%s: 汇总: 自动同步 %d，落后 %d，漂移 %d，双布局冲突 %d，人工核对 %d\n' \
   "$prog" "$uc_sync" "$uc_behind" "$uc_drift" "$uc_conflict" "$uc_manual"
-# 装机指纹汇总行（票 347：汇总行字节不变，其后接一行指纹汇总；缺锁＝一行提示；滞后
+# 装机指纹汇总行（汇总行字节不变，其后接一行指纹汇总；缺锁＝一行提示；滞后
 # 不计入退出码，退出条件维持 drift/behind/conflict 原样；锁的一切问题不 exit 2）
 uc_lock_n=$(LC_ALL=C awk 'END { print NR }' "$tmp_lock")
 if [ "$uc_lock_usable" -eq 1 ]; then
@@ -854,10 +825,8 @@ else
   printf '%s: 装机指纹: %s\n' "$prog" "$uc_lock_hint"
 fi
 
-# ---- 升级事实面（票 354）：脚本只给可核对事实——上次装机日期、新增/跟新/保留三数、
+# ---- 升级事实面：脚本只给可核对事实——上次装机日期、新增/跟新/保留三数、
 #      备份目录、变更清单文件、更新日志待读日期区间。能力条目由 agent 按
-#      references/upgrade.md 固定格式转述（只引用本行给出的区间条目、区间无条目须明说、
-#      不得从文件名倒推能力），本脚本不替它下结论。----
 uc_install_last=$(LC_ALL=C awk -F'\t' '$4 > m { m = $4 } END { if (m != "") print m }' "$tmp_lock" 2>/dev/null || true)
 if [ -n "$uc_install_last" ]; then
   uc_last_show="$uc_install_last"

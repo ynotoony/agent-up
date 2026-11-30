@@ -1,22 +1,7 @@
 #!/bin/sh
-# Input: 验收合同文件（票本体 verification 节的结构化对象数组）；--coverage 模式另读仓库根相对的改动路径清单。
+# Input: 验收合同文件（票本体 verification 结构化对象数组）；--coverage 模式另读仓库根相对的改动路径清单。
 # Output: 覆盖/越界门审计与逐谓词 PASS/FAIL 报文、裁决退出码（0 全过／1 有失败／2 用法或环境错误）。
-# Pos: agent-up/scripts/verify-contract.sh——验收谓词执行器（票 329 两段式；JSON 解析唯一引擎＝同目录 json-validator.py）。
-# verify-contract.sh - 结构化验收谓词执行器
-# 严格校验对象数组字段后，逐条执行 check 并比对 expect 或 expect_exit。
-# 普通任务禁止空 verification；纯记录任务必须显式 record_only.reason + verification=N/A。
-# 票 329 两段式：新增 --coverage 模式——按真实 diff 对账（covers × boundaries），
-#   <changed-files> 为相对仓库根的路径清单（每行一条，通常为 git diff --name-only 输出）：
-#   ① 覆盖门：每个改动路径须被 evidence.covers[].paths 的某条命中（前缀匹配），否则拒收并指名文件；
-#      evidence.uncovered_justified 可逐条豁免，但必须写明理由，且其覆盖须在场（不是默认放行）；
-#      理由必须可查（票 352）：covers 指向的检查正文须出现被豁免文件的路径字面量，搜不到即判红
-#      并指名——检查脚本里把路径写成变量会导致字面匹配落空，豁免写法须把路径原样写进 covers 文本；
-#   ② 越界门：每个改动路径须落在 boundaries.must_change 或 boundaries.may_change 内（前缀匹配），
-#      否则拒收并指名路径与两个允许集合。
-#   ③ 未跑不算数：每条被用到的 covers 须带 ran_at（真实执行时间）；缺即拒收。
-#   两门均 fail-closed：evidence/boundaries 缺失即拒收（旧形态票走收口门时须先补三节）。
-# JSON 解析唯一引擎＝同目录 json-validator.py（票 318：外部 JSON 解释器依赖移除；
-# 安装闭包同目录定位，python3 或引擎缺失即 fail-closed 非零退出，不静默降级）。
+# Pos: 验收谓词执行器（两段式；JSON 解析唯一引擎＝同目录 json-validator.py）。
 set -eu
 
 # 用法检查
@@ -27,7 +12,7 @@ if [ $# -lt 1 ]; then
 fi
 
 ticket_file="$1"
-# 票 329：--coverage <ticket.json> <changed-files> —— 收口按真实 diff 对账（覆盖 + 越界）。
+# --coverage <ticket.json> <changed-files> —— 收口按真实 diff 对账（覆盖 + 越界）。
 if [ "${1:-}" = "--coverage" ]; then
   if [ $# -ne 3 ]; then
     echo "用法: $0 --coverage <ticket-file.json> <changed-files>" >&2
@@ -164,7 +149,7 @@ if [ ! -f "$ticket_file" ]; then
   exit 1
 fi
 
-# 依赖检查（票 318：外部 JSON 解释器依赖移除，唯一 JSON 引擎 json-validator.py
+# 依赖检查（外部 JSON 解释器依赖移除，唯一 JSON 引擎 json-validator.py
 # 安装闭包定位；与 ticket-ops.sh 同款口径——同目录定位，缺失 fail-closed）
 if ! command -v python3 >/dev/null 2>&1; then
   echo "错误: 需要 python3（JSON 引擎 json-validator.py 运行依赖）" >&2

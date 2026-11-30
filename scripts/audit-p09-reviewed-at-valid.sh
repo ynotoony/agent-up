@@ -1,17 +1,11 @@
 #!/bin/sh
-# Input: ticket-audit.sh 同进程 source 载入（不单独执行）；上下文变量与共享辅助由引擎
-#        在分派前准备（REPO/TARGET、EVIDENCE/EVIDENCE_REL、EVIDENCE_TRACKED/
-#        EVIDENCE_COMMIT/EVIDENCE_BLOB/WORKTREE_BLOB、TICKET_ID、R_* 字段、POLICY_*、
-#        ALLOW_AFTER 与 p_pass/p_fail/p_unknown/field_line/_is_sha/jget/jlen/load_ids/_id_in 等）。
-# Output: 单一谓词判定——经 p_pass/p_fail/p_unknown 输出 PASS/FAIL/UNKNOWN 行并计数；
-#         只判定，不打印证据位置/操作面/汇总/判定行，不设置退出码。
-# Pos: 证据审计引擎谓词分片 P09（审查时间有效）；注册表行＝audit-predicates.rules，interface
-#      函数名＝check_p09。新增一条谓词＝加一件分片＋注册表一行，引擎零改动。
+# Input: ticket-audit.sh 同进程 source 载入的上下文与共享辅助（不单独执行）。
+# Output: 单一谓词判定——审查时间晚于被审内容写入时间经 p_pass/p_fail/p_unknown 输出并计数，不设置退出码。
+# Pos: 证据审计引擎谓词分片 P09（审查时间有效）；注册表行＝audit-predicates.rules，interface＝check_p09。
+
 # shellcheck disable=SC2034,SC2154  # 依赖引擎上下文变量（同进程单 shell），单文件视野误报
 
-# ---- 时刻级比较辅助（票 350 AC7）：epoch 解析与提交时刻读取 ----
 # 分片自带（引擎零改动）：POSIX 无统一 date 解析口径，故双探测——GNU `date -u -d`、
-# BSD `date -u -j -f`。两者都不可用时返回空串，由调用方退回日期串比较并打 NOTE。
 
 _p09_epoch() {
   # $1=UTC ISO 8601 秒粒度（YYYY-MM-DDTHH:MM:SSZ）→ epoch 秒；不可解析输出空串
@@ -37,7 +31,6 @@ _commit_epoch() {
 }
 
 check_p09() {
-# ---- P09 审查时间有效（票 350 AC7：时刻级比较，跨时区不假红）----
 
 case $R_REVIEWED_AT in
   [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) _ra_ok=1 ;;
@@ -59,9 +52,8 @@ else
     _ev_date=$(_commit_date "$EVIDENCE_COMMIT")
     _ev_epoch=$(_commit_epoch "$EVIDENCE_COMMIT")
   fi
-  # 时刻级比较（票 350 AC7）：提交时间按 epoch 比较，author date 的本地时区不再参与
+  # 时刻级比较：提交时间按 epoch 比较，author date 的本地时区不再参与
   # 判定。下界＝head 提交 epoch 所在 UTC 日的 00:00:00（保留「不得早于 head 提交日」
-  # 的宽松口径，任何时区不假红）；上界＝证据提交 epoch（允许同秒）。
   _ra_epoch=$(_p09_epoch "$R_REVIEWED_AT")
   _head_day_epoch=''
   if [ -n "$_head_epoch" ]; then

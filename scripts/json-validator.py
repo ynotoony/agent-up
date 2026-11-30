@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Input: 子命令与参数（ticket/grade/json/run 等族入口＋schema/票/记录文件路径；族实现在同目录 jv_*.py）。
 # Output: 校验/定级/操作结果报文与退出码（0 通过／1 校验失败／2 用法或环境错误）。
-# Pos: agent-up/scripts/json-validator.py——脚本层唯一 JSON 引擎（票 227 F3；jv_* 族模块宿主，票 290 拆分）。
+# Pos: agent-up/scripts/json-validator.py——脚本层唯一 JSON 引擎。
 """JSON engine for agent-up scripts (票 227 F3：脚本层唯一 JSON 引擎).
 
 Entry points:
@@ -49,8 +49,7 @@ from collections import defaultdict
 
 
 # ============================================================
-# Shared strict JSON loading（票 290：共享加载留在薄 CLI，七族模块复用同一实现）
-# ============================================================
+# Shared strict JSON loading（共享加载留在薄 CLI，七族模块复用同一实现）
 
 
 class StrictJSONError(json.JSONDecodeError):
@@ -100,12 +99,7 @@ def _load_json_file(path, on_error, strict=False):
 
 
 # ============================================================
-# schema mode（票 321：draft-07 子集通用校验器；零业务字段名）
-# 支持构造：type／const／enum／pattern／minLength／minItems／required／
-# properties／additionalProperties／items／allOf／oneOf／anyOf／if-then-else。
-# 校验器不认字段语义，
-# 字段路径与原因全部由 schema 驱动生成。
-# ============================================================
+# schema mode（draft-07 子集通用校验器；零业务字段名）
 
 _SCHEMA_TYPE_NAMES = {
     'object': '对象',
@@ -255,10 +249,8 @@ def _schema_validate(value, schema, path, errors):
         for subschema in all_of:
             _schema_validate(value, subschema, path, errors)
 
-    # 票 358：oneOf/anyOf 分支语义。此前校验器只认 allOf，schema 里 acceptance／
-    # verification／checkpoint 的分支定义整块不执行——非法形态静默通过（票 176 两个
-    # 反例夹具曾判 PASS）。分支各自跑进独立 errors 缓冲再按命中数判定：
-    # oneOf＝恰一个通过（多通过同样违规，draft-07 口径），anyOf＝至少一个通过。
+    # oneOf/anyOf 分支语义。此前校验器只认 allOf，schema 里 acceptance／
+    # verification／checkpoint 的分支定义整块不执行——非法形态静默通过（两个
     for _keyword, _exactly_one in (('oneOf', True), ('anyOf', False)):
         _branches = schema.get(_keyword)
         if not isinstance(_branches, list):
@@ -321,8 +313,7 @@ def validate_json_schema(schema_path, target_path):
 
 
 # ============================================================
-# Family modules（票 290 拆分：七族各成同目录模块；缺件 fail-closed exit 2）
-# ============================================================
+# Family modules（七族各成同目录模块；缺件 fail-closed exit 2）
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # 同目录族模块 import 不落 __pycache__（包闭合性检查 20 与只读安装面要求；不影响任何输出）
@@ -359,7 +350,6 @@ except ImportError as _import_error:
 
 # ============================================================
 # CLI interface
-# ============================================================
 
 
 def print_usage():
@@ -452,7 +442,7 @@ def main():
     mode = sys.argv[1]
 
     if mode == 'ticket':
-        # 票 328：开票门分两档——缺省＝读取面校验；--new-ticket＝ready 档重门（open 授权
+        # 开票门分两档——缺省＝读取面校验；--new-ticket＝ready 档重门（open 授权
         # 路径与 authorize 共用）；--plan-ticket＝planned 档轻门（五面在场非空，零门禁）。
         gate = sys.argv[4] if len(sys.argv) == 5 else None
         if len(sys.argv) not in (4, 5) or (gate not in (None, '--new-ticket', '--plan-ticket', '--five-face')):

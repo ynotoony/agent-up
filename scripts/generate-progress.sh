@@ -1,34 +1,12 @@
 #!/bin/sh
-# Input: facts/requirements/tickets/index.json（票状态索引真相源，单文件一条目一行，票 33 终裁 T2）
+# Input: facts/requirements/tickets/index.json（票状态真相源）与 --check／--check-readme 开关、仓库根目录。
+# Output: 两处索引派生投影（progress-current.md 四标注头部＋每票一行；README 票表生成块）；--check 不一致 exit 1 不落盘。
+# Pos: 本仓记录层投影生成器（生成器独占写两处投影，agent 不手写）；JSON 解析经唯一引擎；fail-closed。
+
 # projection-version: 2（投影列形态＋票表生成块；机制版本注记）
-#        与可选参数：--check／--check-readme 开关、仓库根目录（缺省按脚本落位分派推导，
-#        agent-up/scripts/ 两层或 rules/implementation/scripts/ 三层布局可正确推导，
-#        其余落位兜底上两级；check-stale-claims 的严格两布局口径见其专节）。
-# Output: 两处索引派生投影（同一生成器独占写，agent 不手写）；planned 计划态口味（票 328）：
-#         状态列原样取索引值（planned 亦然），故两处投影天然识别 planned——派生口径与其它
-#         状态一致，无手写、无第二本账；待办前沿（frontier）语义＝只认 ready 及以上可领取
-#         票，planned 卡不计入前沿——frontier 的消费面是 ticket-run next/start（planned 卡
-#         推导 decision-required 并指路 authorize），本生成器不另造第二套前沿计算：
-#         ①facts/requirements/tickets/progress-current.md 现役状态投影——Derived 四标注头部
-#         （generated_from、生成时间、覆盖范围、失效条件）＋每票一行
-#         `| id | status | checkpoint_ref | updated_at |` 状态表，按 id 升序；
-#         ②facts/requirements/tickets/README.md 的票表生成块——标记
-#         `<!-- tickets-readme: generated from=... -->` 与 `<!-- /tickets-readme -->` 之间整表
-#         由索引派生（行集合与顺序取索引；状态列取索引；名字/开票日期/功能列复用现行块行原文，
-#         索引新增条目按票本体 title/created_at 派生），块外逐字节不动。
-#         --check 模式为 progress-current 的 dry-run；--check-readme 为票表生成块的只读
-#         新鲜度断言（块缺失但目录清单表在场＝未迁移，exit 1；README 缺失＝跳过 exit 0）。
-#         两类核对不一致即 exit 1，不落盘。
-# Pos: 本仓记录层投影生成器（票 33 草案 §5.1.4 生成规则 / 票 35 落位；票 115 波⑤路径随 rules/facts 布局翻值）；
-#      生成器独占写 facts/requirements/tickets/progress-current.md 与
-#      facts/requirements/tickets/README.md 的票表生成块（派生载体独占写），agent 不手写。
-#      POSIX sh；条目字段解析由唯一 JSON 引擎 json-validator.py 承载（原 json-helpers.sh awk 行解析
-#      retired，本件零内嵌 JSON 解析副本；引擎同目录分发，缺件 fail-closed 指名）；
-#      fail-closed：索引缺失、不可读或条目行不合预期即停止报告，不写投影。投影与索引不一致时以索引为准。
 
 # 用法与退出码见同目录 README.md。
 
-# ---- 路径常量区（票 113 波④：值翻 rules/facts 新形态，映射见 rules-facts-layout-spec §2 R13/R15/R19）----
 issues_index_rel='facts/requirements/tickets/index.json'
 progress_current_rel='facts/requirements/tickets/progress-current.md'
 gen_script_rel='rules/implementation/scripts/generate-progress.sh'
@@ -87,7 +65,7 @@ if [ "$check_mode" -eq 1 ] && [ "$readme_check_mode" -eq 1 ]; then
   die2 '--check 与 --check-readme 互斥（一个模式一类投影）'
 fi
 
-# 缺省根＝落位分派推导（票 206/227：仓库根推导统一经 resolve_repo_root）
+# 缺省根＝落位分派推导（仓库根推导统一经 resolve_repo_root）
 if [ -n "$repo_root" ]; then
   _rr=$(resolve_repo_root "$repo_root") || _rr=''
 else
@@ -119,7 +97,6 @@ TAB=$(printf '\t')
 
 # 每条目行投影一行状态表；字段解析经唯一 JSON 引擎 json fields（TAB 分列，一行一返回）；
 # 必备字段（id/status/updated_at）值均非空（schema minLength），故空值即判缺失；
-# checkpoint_ref 可选（省略投影为空单元格）。同一循环按索引顺序积累票表派生用 (id,status)。
 rows=''
 entries_tsv=''
 while IFS= read -r entry_line; do
@@ -174,7 +151,6 @@ generated_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 } > "$tmp_out"
 
 
-# ---- 票表生成块（索引派生；实现同目录模块 progress-readme.sh，票 290 拆分）----
 _br_lib=$(dirname "$0")/progress-readme.sh
 [ -f "$_br_lib" ] || {
   printf 'generate-progress: FAIL: 同目录模块缺失: %s（progress-readme.sh 与本件同目录分发）\n' "$_br_lib" >&2

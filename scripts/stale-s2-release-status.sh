@@ -1,15 +1,10 @@
 #!/bin/sh
-# Input: check-stale-claims.sh 同进程 source 载入（不单独执行）；上下文变量与共享辅助由
-#        引擎在分派前准备（repo_root、script_dir、mode、stale_count/warn_count、_engine、
-#        DP_* 配置字段、emit_stale/emit_warn、first_grep_line/trim_git_url/TAB 等）。
-# Output: 单一断言组核对——经 emit_stale/emit_warn 输出 STALE/WARN 行并计数（S4 另有
-#         STALE-prone 行与 NOTE 行）；只判定，不打印汇总与判定行，不设置退出码。
-# Pos: 易腐断言扫描器断言组分片 S2（发布状态句）；注册表行＝stale-claims-checks.rules，
-#      interface 函数名＝check_s2（S4 另含引擎在分派前调用的解析前置钩子）。新增一条断言组
-#      ＝加一件分片＋注册表一行，引擎零改动。
+# Input: check-stale-claims.sh 同进程 source 载入的上下文与共享辅助（不单独执行）。
+# Output: 单一断言组核对——经 emit_stale/emit_warn 输出 STALE/WARN 行并计数，不设置退出码。
+# Pos: 易腐断言扫描器断言组分片 S2（发布状态句）；注册表行＝stale-claims-checks.rules，interface＝check_s2。
+
 # shellcheck disable=SC2034,SC2154  # 依赖引擎上下文变量（同进程单 shell），单文件视野误报
 
-# ---- S2 发布状态句 ---------------------------------------------------------
 
 check_s2() {
   _rf="$repo_root/$readme_rel"
@@ -26,7 +21,7 @@ check_s2() {
     return 0
   fi
 
-  # 发布远端名自 delivery.rules dp_payload_remote 读取（票 72 配置点亮；
+  # 发布远端名自 delivery.rules dp_payload_remote 读取（配置点亮；
   # 未声明 payload 节＝remote 名不可知，退化 WARN 跳过不硬猜）
   if [ -z "$DP_REMOTE" ]; then
     emit_warn S2 "$_rloc" 'S2 remote 比对跳过：delivery.rules 未声明 payload 节（发布远端名不可知）'

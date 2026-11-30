@@ -1,19 +1,7 @@
 #!/bin/sh
-# Input: 模式与数据文件：--strict <kind枚举行> <lifecycle枚举行> <artifacts.yaml>（严格
-#        对账解析）或 --brief <artifacts.yaml>（--brief 素材证据宽松解析）；数据文件路径
-#        必须存在。读面/编码面语义归调用方：严格侧 fail-closed 由本件承担，宽松侧
-#        「缺失/不可读/非 UTF-8」降级文案保持 Python 调用方原口径。
-# Output: stdout＝解析产物；stderr＝诊断。--strict：合法条目「id<TAB>path」逐行 stdout，
-#        结构破坏行「ERR: 第 N 行: ...」逐行 stderr 且 exit 1（不产生部分结论）；
-#        --brief：条目「id<TAB>path<TAB>kind<TAB>authority<TAB>read_when」逐行 stdout
-#        （缺字段留空列）；缺 artifacts 段／零条目／任一条目缺 id 或 path 时 stdout 空、
-#        stderr 单行原因 token（MISSING_SECTION／NO_ENTRIES／ENTRY_MISSING_IDPATH）
-#        exit 1。用法错误或数据文件缺失 exit 2。
-# Pos: artifacts.yaml 索引解析唯一实现点（票 286 D2：check-artifacts.sh 严格登记解析与
-#      generate-dir-readmes.sh --brief 素材证据解析同源）——同一行文法扫描与条目边界
-#      规则；两模式只差字段白名单与校验强度（严格＝全 schema＋enum＋路径归一唯一性，
-#      宽松＝id/path 必填的平铺条目）。调用方只保留呈现与降级文案映射；本件随消费件
-#      同目录定位（mirror＋fast-lane/ticket-ops 安装闭包，check-artifacts 侧为包侧工具）。
+# Input: --strict <kind枚举行> <lifecycle枚举行> <artifacts.yaml> 或 --brief <artifacts.yaml> 与数据文件（须存在）。
+# Output: stdout 解析产物（strict＝id<TAB>path 行；brief＝id/path/kind/authority/read_when 行）、stderr 诊断；结构破坏 exit 1，用法或数据文件缺失 exit 2。
+# Pos: artifacts.yaml 索引解析唯一实现点（check-artifacts 严格解析与 generate-dir-readmes --brief 宽松解析同源，零手写第二份）。
 
 set -eu
 set -f  # 关闭文件名展开：本件只按参数取路径

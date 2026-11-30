@@ -1,48 +1,7 @@
 #!/bin/sh
-# Input: 任务票编号前缀 <NN>、仓库根（缺省当前 Git 仓库）、审查收据文件（缺省
-#        facts/requirements/tickets/<NN>-*.review-evidence.json）、审计策略文件（缺省
-#        facts/requirements/audit-policy.json）与操作面 --operation（read/analyze/merge/
-#        push）；--operation push 与 --range <base>..<head> 同给时切批量面（--max-commits
-#        缺省 50、--skip <sha> 可重复），区间取 base..head 逐提交判定：三路归票（票 351）——
-#        路一标题票号（ticket/<id>、「票 <id>」、前缀括号 chore(<id>): 与前缀冒号后裸号
-#        chore(ticket): <id>）；路二审查收据区间（head 树内资格收据——schema_version=1、
-#        receipt_kind=review、票 id 已在索引登记——的 base_sha..head_sha 含该提交）；
-#        路三账本微维护行（head 树内 facts/project/changes.jsonl 的 kind=change 行，日期在
-#        该提交前后一天内，scope 元素为路径前缀或已登记票 id——后者覆盖该票自己的票面/
-#        收据文件与共享记录投影，与 P04 记录层口径同源）；三路皆无才判
-#        nonconformant 并指名缺哪一路。merge 提交仍先查 head 树内 *.review-evidence.json
-#        的 head_sha 是否绑定该提交；单亲提交标题票号命中的按 head 树内 index.json 的票
-#        status 兜底；收据格式合同＝../references/schemas/receipt.schema.json，证据定位经
-#        git ls-tree／rev-parse／hash-object／merge-base／diff 只读事实。
-# Output: 单票面：逐谓词一行（PASS/FAIL/UNKNOWN＋谓词号与名＋文件:行号＋原因）、证据位置
-#         追溯行（路径@提交:blob）、操作面允许/拒绝行与三值判定行（conformant/
-#         nonconformant/unknown）；退出码 0＝conformant 或 unknown 下的读/分析，1＝
-#         nonconformant 或 unknown 下的 merge/push，2＝用法或环境错误。
-#         批量面：逐提交一行 `ticket-audit: 批量 <短 sha> <conformant|nonconformant|
-#         unknown|skip> <依据>`（conformant 依据指名命中哪一路：标题票号／审查收据区间／
-#         账本微维护行；nonconformant 依据含「三路皆缺（标题票号：…；审查收据区间：无；
-#         账本微维护行：无）」）与批量判定汇总行；退出码 0＝全部 conformant（含空区间），
-#         1＝任一非 conformant，2＝用法或环境错误。全程只读零写入。
-# Pos: 记录层证据审计引擎（Review 证据绑定 base/diff 的最小 Git 事实判断）：只回答
-#      「证据是否已提交、是否绑定当前产品提交、审查者身份是否可佐证、策略是否适用」，
-#      不宣称能证明不可验证的独立身份——无法核验即 unknown，不以 unknown 阻断读/分析。
-#      POSIX sh＋python3（唯一 JSON 引擎）＋source common-helpers.sh；安装闭包随
-#      ticket-ops 门控同落位。回归＝tests/ 的 ticket-audit 套件。
-#      谓词注册表化并分片（票 289）：执行顺序与分片定位单源＝同目录 audit-predicates.rules，
-#      每谓词一件 audit-pNN-slug.sh 分片同进程 source；引擎只做配置加载、Git 事实定位、
-#      分派与汇总判定，谓词判定逻辑全在分片内（新增谓词＝加分片＋注册表一行）。
-#      票 237 补正：base==head 或 base..head 为空 diff 时 P05 判非 conformant 并指名
-#      原因——零实现 diff 不得作为绑定实现的审查收据收口。
-#      票 262 补批量/推送面：显式 --range 逐提交判定，无收据 merge 提交指名票 id 与
-#      失败谓词 P01，ff 合并（单亲提交）按 head 树索引 status 兜底；标题票号只给裸号
-#      时按 head 树索引 ^<NN>- 前缀唯一解析为全 slug（零命中/多命中均指名拒绝）；
-#      不替代、不放宽单票 merge 面证据门，未给 --range 时单票行为逐字不变。
-#      票 351 补三路归票：标题票号扩前缀括号与冒号后裸号形态；新增审查收据区间覆盖
-#      （base_sha..head_sha 双界祖先判定，非单界祖先关系——重绑后区间不越界；收据须过
-#      最低资格核验，伪收据不得充当区间依据）与账本微维护行（kind=change、日期±1 天、
-#      scope 路径覆盖全部改动路径；scope 元素为已登记票 id 时按记录层路径归属）。三路是
-#      并列的证据路，仅加归票面，不放宽任何既有拒收面：标题票号命中的仍须 status=done
-#      兜底，merge 仍须收据绑定或区间覆盖。
+# Input: <NN>、仓库根、收据文件、审计策略与 --operation（read/analyze/merge/push）；--range 切批量面（三路归票：标题票号、审查收据区间、账本微维护行）。
+# Output: 逐谓词 PASS/FAIL/UNKNOWN 与三值判定行（conformant/nonconformant/unknown）；批量面逐提交一行与汇总；退出码 0/1/2。
+# Pos: 记录层证据审计引擎——只回答证据是否已提交、绑定当前产品提交、审查者身份可佐证；谓词注册表化分片（audit-predicates.rules）。
 
 # shellcheck disable=SC2034,SC2329  # 分片共享上下文（TICKET_ID/辅助函数由同进程 source 的谓词分片消费），单文件视野误报
 set -eu
@@ -247,9 +206,8 @@ if [ "$_noglob" -eq 1 ]; then set -f; fi
 
 _b_batch_die2() { printf 'ticket-audit: %s\n' "$*" >&2; exit 2; }
 
-# 提交标题 → 票 id（票 351 扩两形态）：优先 ticket/<id>，其次「票 <id>」，再次前缀括号
+# 提交标题 → 票 id：优先 ticket/<id>，其次「票 <id>」，再次前缀括号
 # chore(<id>)（含全角括号），最后前缀冒号后裸号 chore(ticket): <id>；提取不到返回 1。
-# 新形态都锚定在标题前缀上（type[(scope)]: 或 Merge ...），不在正文散文中捡数字。
 _b_batch_ticket_id() {
   _bt_sub=$1
   _bt_id=$(printf '%s\n' "$_bt_sub" | sed -n 's|.*ticket/\([0-9][0-9]*[-A-Za-z0-9._]*\).*|\1|p' | head -n 1)
@@ -291,7 +249,6 @@ _b_batch_load_ids() {
 
 # 标题票号 → 索引全 slug：已含 slug 的 id 原样精确匹配；裸号按 ^<NN>- 前缀唯一匹配。
 # 结果置 _b_resolve_id（空＝未解析）；多命中另置 _b_resolve_cands（逗号分隔候选）。
-# 直接调用而非命令替换：调用方须读到 _b_resolve_n/_b_resolve_cands 的判定细节。
 _b_batch_resolve_id() {
   _br_want=$1
   _b_resolve_id=''
@@ -348,7 +305,7 @@ _b_batch_skipped() {
   return 1
 }
 
-# ---- 三路归票辅助（票 351）：路一标题票号见 _b_batch_ticket_id；以下为路二收据区间与
+# ---- 三路归票辅助：路一标题票号见 _b_batch_ticket_id；以下为路二收据区间与
 #      路三账本微维护行。两路索引都懒加载——标题票号已命中且兜底成立时不产生额外开销。----
 
 # $1=完整票 id：head 树索引 id 全集精确成员判断
@@ -369,8 +326,6 @@ _b_batch_index_has() {
 
 # 收据元数据（懒加载，一次批量解析）：每件收据一行
 # "<路径>|<schema_version>|<receipt_kind>|<base_sha>|<head_sha>|<票 id>"。
-# 收据百件级，逐件起 python 会拖慢推送：全部收据文档拼成一个数组交给唯一 JSON 引擎
-# 一次解析；任一件坏 JSON 时整批解析失败，回退逐件解析（病态仓才走的慢路径）。
 _b_receipt_meta=''
 _b_receipt_meta_loaded=0
 _b_receipts_meta_load() {
@@ -432,9 +387,6 @@ _b_receipts_meta_load() {
 
 # 收据区间覆盖索引（懒加载）：任一收据 base_sha..head_sha 内的提交 → 行
 # "<提交号>\t<收据路径>\t<票 id>"。区间包含＝base_sha 为提交祖先且提交为 head_sha
-# 祖先（双界），不按单界祖先关系——复绑后的区间不得把区间外提交算进来。收据须先过
-# 最低资格核验（schema_version=1、receipt_kind=review、票 id 在 head 树索引登记）——
-# 伪收据不得充当区间归属依据；资格核验只收窄新增的路二，不改变 merge head_sha 绑定面。
 _b_interval_cov=''
 _b_interval_loaded=0
 _b_interval_load() {
@@ -529,10 +481,6 @@ _b_batch_changed_paths() {
 
 # $1=scope 串（逗号分隔元素） $2=改动路径清单（换行分隔）：全部路径均被覆盖返回 0。
 # 元素覆盖面＝仓库根相对路径前缀（尾斜杠可有可无）；元素为已登记票 id（裸号、全 slug、
-# ticket/ 前缀与「票 」前缀写法）时按记录层覆盖——该票自己的 facts/requirements/tickets/
-# <票 id>.json 与 .review-evidence.json，以及全部票共享的记录投影（index.json／README.md／
-# progress-current.md／facts/project/changes.jsonl）。票元素不覆盖别票文件，也不覆盖
-# 任何产品路径（与 P04 记录层口径同源）。
 _b_batch_scope_covers() {
   _bcs_ifs=$IFS
   # 元素预处理一次（去空白、解析票 id）：命中索引的票元素记 "t<TAB><票 id>"，其余按
@@ -595,7 +543,6 @@ _b_batch_scope_covers() {
 
 # 某日历日前后一天内的账本候选行，一次批量解析成 "<日期>\t<kind>\t<scope>"（懒加载，
 # 按提交日期缓存——同一日多个提交复用）。日期预筛在 awk 内完成（账本千行级），候选行
-# 拼成数组交给唯一 JSON 引擎一次解析，不在逐行上起子进程。
 _b_ledger_cache_date=''
 _b_ledger_cache_rows=''
 _b_ledger_rows_around() {
@@ -624,7 +571,6 @@ _b_ledger_rows_around() {
 
 # $1=完整提交号：命中置 _b_res_ledger（"<日期>\t<scope>"）并返回 0——只认 kind=change、
 # 日期在提交作者日期前后一天内、scope 覆盖该提交全部改动路径（空 diff 不归票）。
-# 直接调用而非命令替换：子壳会丢掉 _b_ledger_cache_rows 按日缓存。
 _b_batch_ledger_hit() {
   _b_res_ledger=''
   _b_ledger_load
@@ -1023,8 +969,6 @@ fi
 
 # 先载入校验后分派（两段式）：载入段逐谓词 source 分片并核对统一 interface，缺件/
 # 载入失败/函数缺失即 exit 2 fail-closed——此段在输出任何谓词判定行之前完成，故缺件
-# 场景零部分结论（只输出 stderr 指名，不产生 PASS/FAIL 或判定行）。分片统一 interface＝
-# check_pNN，只经 p_pass/p_fail/p_unknown 报告。
 while IFS="$(printf '\t')" read -r _pr_id _pr_slug _pr_file _pr_halt; do
   [ -n "$_pr_id" ] || continue
   _pr_path="$SCRIPT_DIR/$_pr_file"

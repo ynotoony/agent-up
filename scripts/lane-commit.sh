@@ -1,49 +1,10 @@
 #!/bin/sh
-# Input: 仓库根目录（缺省取当前目录所在 Git 仓库顶层）与行式提交合同文件
-#        （lane / ticket / whitelist / message / verify / record-only / verdict_quote /
-#         verdict_at / flips），或记录提交入口形式 `--record-commit <repo-root>
-#         <message> <记录路径>...`（票 247）。
-# Output: 门禁核对、白名单产品提交、记录写入（票 229 记录写职责外移，本件零记录写入面：
-#         白名单条目按换行计数、路径可含空格；共享小原语（换行集合 lc_nlset_put／flips 字段
-#         lc_flip_field）为同文件唯一实现（票 282 去重），代理定位复用 common-helpers.sh 的
-#         lc_locate（票 322 上提共享）；
-#         user-review 道经同目录优先/PATH 回退定位 checkpoint-write.sh review-checkpoint
-#         追加 User Review Checkpoint——.md 票追加票尾，.json 票体零追加、落独立
-#         facts/requirements/tickets/<id>-review-checkpoint.md（票 108）；micro 道经唯一
-#         写入方 ledger-append.sh --micro 落 facts/project/micro.jsonl 行——键序
-#         date,lane,whitelist,gates,verify,commit,actual，行型合同＝agent-up 公开包
-#         references/schemas/ledger-row.schema.json 的 micro_seven_key/micro_six_key_legacy
-#         行族）、索引翻转与状态投影（flips 索引条目口径，票 228 F1/F2 写入方收敛：经
-#         同目录 ticket-ops.sh flip-index 子命令代理——索引单写→投影再生→--check 收尾链
-#         全仓仅 ticket-ops 一处承载，本件零直接 index.json 写入面与零直接生成器调用；
-#         翻转至 done 时目录 README 结构 --check／生成块 --freshness 亦随该代理在 ticket-ops
-#         内执行，收口失败即整体失败并指名文件与断言，本件不重复调用生成器（票 266））→
-#         机械回写受影响票正文 **Status:** 行（.json 票体无 Status 行，跳过回写）；两段
-#         提交的逐步输出，两段提交 ID、各自文件清单与翻转清单分列回报。
-#         记录提交面（票 288）：第二段记录提交经独立入口 record-commit.sh 承载（私有索引、
-#         只追加前缀门、树断言与 update-ref CAS 的提交 plumbing 全仓唯一实现；本件零提交
-#         实现，仅以 --name lane-commit 委托并透传输出行与失败语义）。同一入口可独立调用：
-#         `lane-commit.sh --record-commit <repo-root> <message> <记录路径>...`
-#         （兼容委托入口；实现、断言语义与测试钩子见 record-commit.sh 与 README 对应专节）。
-# Pos: 分级交付道快道收尾脚本（REQ-20260904-011 / 票 26；票 37 行为基线改造；票 229
-#      职责拆分——白名单提交留本件，记录写入三类代理化：索引翻转→ticket-ops flip-index、
-#      Review Checkpoint→checkpoint-write.sh、微账本→ledger-append.sh）；行为基线 =
-#      rules/project.md §12.5 写入所有权矩阵 道脚本承载注记（索引单写经 ticket-ops flip-index
-#      代理 → 生成正文 Status 行 → 生成投影——票 34 定稿、票 228 写入方收敛后索引写入
-#      与投影再生单点在 ticket-ops）与 R-RC-003（先产品提交后纯记录提交）；POSIX sh、零外部依赖、
-#      fail-closed（门禁不过、合同格式不合预期、索引/生成器/记录写入方缺失即停止报告，不写
-#      不补；预检先于产品提交，停止时零提交零写入）。脚本权限边界 = 提交合同白名单，不执行
-#      白名单外任何写入；facts/project/archive/progress.md
-#      状态行不属本脚本写入面（票表生成块由 generate-progress 从索引派生、随记录提交收编，本件不手写）。写入面路径
-#      边界（票 144）：whitelist 条目、flips 目标与 ticket 票文件须为仓库根内普通相对文件，
-#      ..、绝对路径、symlink 与 realpath 越出仓库根一律在写入前 fail-closed 拒绝。
-#      记录提交入口（票 247；票 288 迁出为 record-commit.sh）的写入面、锁与「不运行 Git 提交
-#      钩子、不写 HEAD reflog」语义以 record-commit.sh 头注为准；本件 --record-commit 只做参数
-#      透传委托（--name lane-commit），不持有任何提交 plumbing 实现。
+# Input: 仓库根目录与行式提交合同（lane/ticket/whitelist/message/verify/record-only/verdict_quote/verdict_at/flips），或 --record-commit 记录提交入口形式。
+# Output: 门禁核对、白名单产品提交、记录写入代理化（索引翻转经 ticket-ops flip-index、Review Checkpoint 经 checkpoint-write、微账本经 ledger-append）与两段提交回报；微账本行族参照 references/schemas/ledger-row.schema.json；失败 fail-closed 零提交。
+# Pos: 分级交付道快道收尾脚本（行为基线＝rules/project.md §12.5 道脚本承载注记与 R-RC-003 先产品提交后纯记录提交）；权限边界＝提交合同白名单。
 
 # 用法、合同行格式与输出格式见同目录 README.md。
 
-# ---- 路径常量区（票 111 波②建立、票 113 波④翻值：治理路径集中于此；值＝rules/facts 新形态 R11-R15/R19）----
 
 FACTS_TICKETS_INDEX='facts/requirements/tickets/index.json'
 FACTS_TICKETS_PROGRESS='facts/requirements/tickets/progress-current.md'
@@ -54,7 +15,7 @@ RULES_SCRIPTS_DIR='rules/implementation/scripts'
 set -eu
 set -f  # 关闭文件名展开：脚本不依赖 glob
 
-# Source common helper functions（票 227 F5：die 兜底副本清零，统一 source common-helpers.sh）
+# Source common helper functions（die 兜底副本清零，统一 source common-helpers.sh）
 _helper_script=$(dirname "$0")/common-helpers.sh
 if [ -f "$_helper_script" ]; then
   # shellcheck source=agent-up/scripts/common-helpers.sh  # 路径动态计算，显式声明基线位置
@@ -64,7 +25,7 @@ else
   exit 2
 fi
 
-# 记录写入 module（票 272；票 322 起本件加载）：索引条目只读扫描 record_store_index_scan
+# 记录写入 module：索引条目只读扫描 record_store_index_scan
 # 的唯一实现所在；缺失即 fail-closed
 load_module "$(dirname "$0")/record-store.sh" '记录写入 module 缺失'
 
@@ -72,9 +33,7 @@ NL='
 '
 TAB=$(printf '\t')
 
-# ---- 共享小原语（换行集合与 TAB 字段；票 282 去重：原各写点内联 case/截取副本收敛到这里）----
 # 换行集合表示＝「元素+换行」顺序拼接（元素内不含换行；查重按整元素匹配，不按子串）。
-# lc_nlset_put: 去重追加并打印新集合（结果经 lc_nlset_result 回传）。
 lc_nlset_put() {
   # 结果经 lc_nlset_result 回传（不用命令替换：$( ) 会剥掉尾换行，破坏集合表示）
   _lnp_set=$1
@@ -96,13 +55,10 @@ lc_flip_field() {
   printf '%s' "${_lff_rest%%"${TAB}"*}"
 }
 # 代理定位（同目录优先、PATH 回退；落位脚本不要求可执行位，恒经 sh 调用，故手动迭代
-# PATH 而不用 command -v）唯一实现已上提至 common-helpers.sh 的 lc_locate（票 322）：
-# 本件调用点按缺省搜索目录口径复用（全局 script_dir 由本脚本定义）。
+# PATH 而不用 command -v）唯一实现已上提至 common-helpers.sh 的 lc_locate：
 
 # 用途: 打印用法、合同行格式、翻转语义与退出码说明（本脚本的唯一人读规格入口）。
 # 参数: 无。
-# 副作用: 仅写 stdout（调用方按场景重定向到 stderr）；无文件读写、不改全局状态。
-# 返回码: 恒 0（是否以 exit 0/2 结束由调用方决定）。
 usage() {
   cat <<'USAGE'
 用法: sh lane-commit.sh [repo-root] <contract-file>
@@ -177,22 +133,7 @@ usage() {
 USAGE
 }
 
-# ---- 写入面路径边界（票 144）----
 # 用途: 校验一个仓库根相对路径是否属本脚本写入面（仓库根内普通相对文件），三道检查
-#       均在任何写入前执行：
-#       ① 文本层：拒绝 ..（路径段）、绝对路径（/ 开头）与 ./ 前缀——仓库根相对普通文件
-#          路径不得携带向上跳段或前缀点缀（文本层先行，防 realpath 前路径拼写歧义）；
-#       ② realpath containment：目标物理 realpath 须位于仓库根物理 realpath 之下——
-#          symlink 指向仓外（含 /tmp 夹具）、深层 .. 越界、大小写/规格化歧义一律在此拦出；
-#       ③ 形态层：symlink 自身拒绝（-h）、仅普通文件（-f && ! -L）——目录不属写入面。
-# 参数: $1=repo-root（仓库根目录）；$2=仓库根相对路径；$3=路径角色名（报因时指代来源，
-#       如 whitelist 条目 / flips 目标 / ticket 票文件）。
-# 副作用: 仅违规时向 stderr 打印一行 FAIL 报因；不写任何文件、不改全局状态（局部变量
-#         以 _lir_ 前缀隔离）。
-# 返回码: 0 校验通过（静默）；1 任一道检查违规（已向 stderr 报因）。
-# POSIX 依赖仅 realpath 与 test 探针：realpath 由 POSIX Issue 8（2024）标准化——
-# GNU coreutils 与 macOS 均提供；macOS 版只有基础形态、无 GNU 的 -m/-e/--relative-to
-# 等扩展选项，本脚本只依赖单参数规范化解链这一共同形态。
 lc_in_repo() {
   _lir_root=$1
   _lir_path=$2
@@ -239,13 +180,7 @@ lock_owned=0
 
 
 # 用途: EXIT/HUP/INT/TERM 陷阱体，清理本脚本创建的临时文件并释放本进程自取的记录层
-#       写锁（票 247：独立记录提交失败路径不遗留锁；继承锁归父进程，不在此释放）。
-# 参数: 无（读取全局 tmp_gate / tmp_flip / lock_owned）。
-# 副作用: 删除临时文件（rm -f 幂等，缺文件不报错）；lock_owned=1 时按令牌归属释放锁。
-#         （tmp_idx 随索引单写移交 ticket-ops flip-index 代理而撤除，票 228；tmp_flip 先 rm
-#         再置空，失败路径的翻转临时件不再遗留；记录提交私有索引临时件随票 288 迁出，
-#         归 record-commit.sh 自身陷阱清理。）
-# 返回码: 恒 0（末条 if 不成立时 test 的假值不影响陷阱退出码语义）。
+# 写锁（独立记录提交失败路径不遗留锁；继承锁归父进程，不在此释放）。
 cleanup() {
   if [ -n "${tmp_gate}" ]; then rm -f "${tmp_gate}"; fi
   if [ -n "${tmp_flip}" ]; then rm -f "${tmp_flip}"; tmp_flip=''; fi
@@ -277,7 +212,7 @@ if [ "${record_mode}" -eq 0 ]; then
       case $1 in
         -h|--help) usage; exit 0 ;;
       esac
-      # 仓库根推导统一经 resolve_repo_root（票 227 F4：--git 口径＝当前目录所在仓库顶层）
+      # 仓库根推导统一经 resolve_repo_root（--git 口径＝当前目录所在仓库顶层）
       repo_root=$(resolve_repo_root --git) || die2 '当前目录不在 Git 仓库内，且未提供 repo-root'
       contract=$1
       ;;
@@ -297,7 +232,7 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 IFS=${NL}
 
-# 记录提交入口（票 288）：提交实现独立为同目录 record-commit.sh，本入口只做参数透传
+# 记录提交入口：提交实现独立为同目录 record-commit.sh，本入口只做参数透传
 # 委托（--name lane-commit 保持迁出前的输出行与失败报文）；缺失即环境错误停止。
 if [ "${record_mode}" -eq 1 ]; then
   record_commit_cmd="${script_dir}/record-commit.sh"
@@ -492,7 +427,7 @@ case ${lane} in
     [ "${ticket_seen}" -eq 0 ] || die1 'micro 道免票，不得携带 ticket 行'
     [ "${vq_seen}" -eq 0 ] || die1 'micro 道不得携带 verdict_quote 行'
     [ "${va_seen}" -eq 0 ] || die1 'micro 道不得携带 verdict_at 行'
-    # actual 行（票 100）：微道记净工时的合同行，落微账本 actual 键；既有六键行
+    # actual 行：微道记净工时的合同行，落微账本 actual 键；既有六键行
     # （不带 actual 行）向后兼容，缺省空串（开放性口径：可后补不强制）。
     [ -n "$(printf '%s' "${actual}" | tr -d '[:space:]')" ] || actual=''
     ;;
@@ -501,9 +436,8 @@ case ${lane} in
     ;;
 esac
 
-# 票体形态分类（票 108）：user-review 道票文件为 .json 时剥 .json 后缀得纯 id——flips id
+# 票体形态分类：user-review 道票文件为 .json 时剥 .json 后缀得纯 id——flips id
 # 校验与 checkpoint 独立承载分派的共同依据；其余票体沿用 .md 剥离口径（.md 之外不加新
-# 约束，既有行为零变化）。
 if [ "${lane}" = 'user-review' ]; then
   t_stem=${ticket##*/}
   case ${t_stem} in
@@ -523,10 +457,7 @@ if [ "${n_index_flip}" -gt 0 ]; then
   [ "${n_index_flip}" -eq 1 ] || die1 '索引条目翻转至多一条（单写口径，票 37）'
 fi
 
-# ---- 写入面路径边界预检（票 144：任何写入前完成；fail-closed 停止时零提交零写入）----
 # whitelist 条目与 flips 目标逐一过 lc_in_repo：仓库根内普通相对文件（拒 ..、绝对路径、
-# symlink、realpath 越出仓库根）。位置在车道语义校验之后、微道预检与全部写入之前；
-# ticket 票文件已在 user-review 语义块内过同款校验。
 
 for wpath in ${whitelist}; do
   lc_in_repo "${repo_root}" "${wpath}" 'whitelist 条目' || \
@@ -552,10 +483,7 @@ for flip in ${flips}; do
   fi
 done
 
-# ---- 微道预检（票 58：微道只修不建不删；user-review 道不受此限，行为零变化）----
 # 两断言：①白名单条目 ≤3（条目按换行计、路径可含空格；超出属非微任务，改走 user-review 道开票收尾）；
-# ②git status 改动集零新建（??）零删除（D）——微任务道准入即机械可验小改，新增/删除
-# 文件超出口径；stop 时零写入零提交（本段先于翻转预检与门禁，任何 die1 均安全）。
 
 if [ "${lane}" = 'micro' ]; then
   n_wl=$(printf '%s' "${whitelist}" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
@@ -591,13 +519,6 @@ done
 
 # 用途: 对单个文件做一次翻转运算并输出结果（不落地）——body 模式整行替换 `**Status:**` 行
 #       （投影打印件形态），line 模式把字面锚点所在行整行换成新值；命中行数须恰为 1，用作
-#       写入前预检（输出到 /dev/null）与写入期生成（输出到临时文件、由调用方 mv 落位）。
-# 参数: $1=仓库根相对文件路径；$2=输出目标路径（/dev/null 即只校验不产出）；$3=模式
-#       body|line；$4=锚点（仅 line 模式使用，按字面子串匹配；body 模式传空串）；$5=替换值。
-#       经由环境变量 MODE/ANCHOR/VALUE 传入 awk，避免 awk -v 转义歧义。
-# 副作用: 写 $2（调用方给的临时文件或 /dev/null）；不合规时向 stderr 打印一行 FAIL 报因。
-#         不改仓库内文件（落位由调用方 mv 完成）。依赖全局 repo_root。
-# 返回码: 0 命中恰 1 行且已产出；1 命中 0 行或多行（body 模式即 Status 行数 ≠ 1）。
 flip_run() {
   MODE=$3 ANCHOR=$4 VALUE=$5 awk '
     BEGIN {
@@ -630,20 +551,13 @@ flip_run() {
 
 # 用途: 索引单写前的只读预检——核对 index.json 的「一条目一行」排版未被破坏（每个条目行
 #       须同行带 status/updated_at），且目标 id 锚点全文恰命中 1 行；零命中或多命中即不执行单写。
-# 参数: $1=索引条目 id（票文件去 .md/.json 后缀的纯 id，形如 <NN>-<slug>）。
-# 副作用: 只读，不写文件；不合规时向 stderr 打印一行 FAIL 报因。依赖全局
-#         repo_root 与 FACTS_TICKETS_INDEX。
-# 返回码: 0 预检通过；1 排版破坏、条目零命中或锚点多命中任一成立。
 index_precheck() {
   _id=$1
   record_store_index_scan 'lane-commit' flip "${_id}" "${repo_root}/${FACTS_TICKETS_INDEX}"
 }
 
-# 用途: 索引单写代理定位（票 228 F1/F2 写入方收敛：索引翻转改调同目录 ticket-ops.sh
+# 用途:索引单写代理定位（写入方收敛：索引翻转改调同目录 ticket-ops.sh
 #       flip-index 子命令承载索引单写＋投影再生＋--check 收尾链，本件零直接 index.json
-#       写入面与零直接生成器调用）；同目录优先，PATH 回退；缺失即预检停止。
-# PATH 回退手动迭代而非 command -v：落位脚本不要求可执行位（恒经 sh 调用），
-# command -v 对不可执行文件不报告。
 to_cmd=''
 if [ "${n_index_flip}" -gt 0 ]; then
   if to_cmd=$(lc_locate ticket-ops.sh); then
@@ -656,10 +570,7 @@ if [ "${n_index_flip}" -gt 0 ]; then
   fi
 fi
 
-# ---- 记录写入代理定位（票 229：checkpoint-write.sh／ledger-append.sh）----
 # 用途: 同目录优先、PATH 回退定位记录写入方（口径同票务代理定位：落位脚本不要求可执行位，
-#       恒经 sh 调用；PATH 回退手动迭代）。命中打印路径，缺失返回 1。
-# （实现＝common-helpers.sh 的 lc_locate（票 322 上提共享）；本件调用点不再自带副本。）
 
 # 预检先于产品提交：任一记录写入方缺失即收尾停止（停止时零提交零写入）。
 cw_cmd=''
@@ -682,7 +593,7 @@ for flip in ${flips}; do
     f_updated=$(lc_flip_field "${flip}" 5)
     printf '%s' "${f_id}" | grep -Eq '^[0-9]{2,}-[a-z0-9-]+$' || \
       die1 "索引条目 id 不合 issue-index schema 口径（^[0-9]{2,}-[a-z0-9-]+\$）: ${f_id}"
-    # 票 328：状态机九值含 planned 计划态（索引枚举同源 issue-index.schema.json）；快道
+    # 状态机九值含 planned 计划态（索引枚举同源 issue-index.schema.json）；快道
     # 翻转与投影识别口径与 ticket-ops flip-index 逐字一致。
     is_status "${f_status}" || \
       die1 "索引条目 status 不合状态机取值（裸值，不带冒号后缀）: ${f_status}"
@@ -746,16 +657,13 @@ for flip in ${flips}; do
     f_id=$(lc_flip_field "${flip}" 3)
     f_status=$(lc_flip_field "${flip}" 4)
     f_updated=$(lc_flip_field "${flip}" 5)
-    # 索引单写经 ticket-ops flip-index 代理（票 228 F1/F2 写入方收敛）：索引锚点整行替换
+    # 索引单写经 ticket-ops flip-index 代理：索引锚点整行替换
     # ＋投影再生＋--check 收尾链由代理一处承载；目标状态 done 时代理另在取锁与写入前
-    # 跑目录 README 结构 --check／生成块 --freshness（票 266），失败即同等收尾停止——
-    # 本件不重复调用生成器。
-    # 失败即收尾停止（产品提交已创建，如实报告，重跑幂等——已翻条目再跑无副作用）。
     sh "${to_cmd}" "${repo_root}" flip-index --id "${f_id}" --status "${f_status}" --updated-at "${f_updated}" || \
       die1 "索引翻转代理未过（ticket-ops flip-index fail-closed，详见上方输出）——收尾停止：产品提交 ${cid1} 已创建、记录提交未创建；核对索引排版与代理报因后重跑（幂等，已翻条目再跑无副作用）"
     printf "lane-commit: 索引翻转已代理: ${FACTS_TICKETS_INDEX}（%s → %s，updated_at %s；索引单写＋投影再生 --check 经 ticket-ops flip-index 承载；至 done 时另含目录 README --check/--freshness）\n" "${f_id}" "${f_status}" "${f_updated}"
     if [ "${ticket_is_json}" -eq 1 ]; then
-      # .json 票体无 **Status:** 行（状态唯一真相源＝索引），跳过正文回写（票 108）
+      # .json 票体无 **Status:** 行（状态唯一真相源＝索引），跳过正文回写
       printf 'lane-commit: 跳过正文 Status 回写: %s（.json 票体无 **Status:** 行，状态唯一真相源＝索引）\n' "${ticket}"
     else
       tmp_flip=$(mktemp "${t_dir%/}/lane-flip.XXXXXX")
@@ -771,7 +679,7 @@ for flip in ${flips}; do
     fi
     proj_file=${FACTS_TICKETS_PROGRESS}
     lc_nlset_put "${record_files}" "${proj_file}"; record_files=${lc_nlset_result}
-    # 票 277：票表生成块随索引翻转由生成器重算，作为记录面一并收编（不改写其内容文本）
+    # 票表生成块随索引翻转由生成器重算，作为记录面一并收编（不改写其内容文本）
     readme_file=${FACTS_TICKETS_README}
     lc_nlset_put "${record_files}" "${readme_file}"; record_files=${lc_nlset_result}
   else
@@ -788,11 +696,7 @@ for flip in ${flips}; do
   fi
 done
 
-# ---- 记录写入（票 229：记录写职责全部外移，本件零 checkpoint/账本写入面）----
 # Review Checkpoint 经 checkpoint-write.sh 写入（.md 票追加票尾；.json 票体零追加，落独立
-# checkpoint md——票 108 两种票体记录块同格式由代理保证），代理 stdout 末行
-# `checkpoint-write: 目标文件: <rel>` 为机器契约，据此登记记录提交面；微账本经唯一写入方
-# ledger-append.sh --micro 落行（行族合同与 JSON 转义由写入方承载）。
 
 if [ "${lane}" = 'user-review' ]; then
   ck_out=$(sh "${cw_cmd}" "${repo_root}" review-checkpoint \
@@ -825,17 +729,10 @@ if [ "${lane}" = 'micro' ]; then
   record_files="${record_files}${FACTS_PROJECT_MICRO}${NL}"
 fi
 
-# 投影再生与 --check 已随索引翻转在 ticket-ops flip-index 代理内完成（票 228 F1/F2：
+# 投影再生与 --check 已随索引翻转在 ticket-ops flip-index 代理内完成（
 # 写索引→generate-progress 再生→--check 收尾链全仓仅 ticket-ops 一处承载，本件零直接
-# 生成器调用）；翻转至 done 时的目录 README --check/--freshness 同在该代理内执行
-# （票 266），本件不重复调用生成器；progress-current.md 由记录提交一并收编（record_files 登记面不变）。
 
-# ---- 记录提交（两段式第二段，R-RC-003；票 288：统一提交入口 record-commit.sh） ----
 # 记录路径经独立入口 record-commit.sh（--name lane-commit）提交：同锁串行（与
-# ticket-ops/ledger-append 一把锁）→ 只暂存记录路径到私有索引 → 拒绝部分暂存 → 只追加
-# 账本 HEAD 须为待提交版前缀 → 私有索引写出的树文件集恰为记录路径（混提拒绝）→
-# update-ref CAS（断言对象＝被提交树）。输出三行与失败语义由该入口按 lane-commit 前缀打印；
-# 本件只在成功后读取 HEAD 作为第二段提交 ID。
 
 record_commit_cmd="${script_dir}/record-commit.sh"
 [ -r "${record_commit_cmd}" ] || die2 "记录提交实现 record-commit.sh 缺失（同目录定位）: ${record_commit_cmd}"
