@@ -1,7 +1,8 @@
 #!/bin/sh
 # Input: 包基线目录 <pkg-dir> 与目标项目根 <repo-root>（升级意图由调用者确认）。
-# Output: 只读核对布局、已启用脚本、delivery.rules 锚点、规则块 ID 集、受控词表全集及
-#         定制件存在性。
+# Output: 只读核对布局、已启用脚本、脚手架件、delivery.rules 锚点、规则块 ID 集、受控
+#         词表全集及定制件存在性；末尾一行「升级事实」（上次装机日期、新增/跟新/保留
+#         三数、备份目录、变更清单文件、更新日志待读日期区间）。
 # Pos: Agent Up 已治理仓升级对账器；模糊布局与包基线缺件返回 2。受控词表比对数据件
 #      enum-parity.rules（可选）登记四组词表权威源与载体，抽取失败 fail-closed。
 
@@ -31,6 +32,8 @@ usage() {
   以完整信号组合识别现代、旧式或混合治理布局；部分/歧义布局 fail-closed。
   install-policy.rules 中已启用脚本与数据件分别检查 rules/implementation/scripts/ 与 scripts/；
   双落位逐份 cmp 并报告冲突，不静默选择一份。未启用门控显示 N/A。
+  脚手架件（ip_scaffold 行）只核对存在性：在盘＝同步（存在即跳过、内容不比较），缺失＝
+  落后（可经 install.sh 补位）。
   retired-files.rules（在场时）对「仓内在场、包分发集已不含」的落位件查表：在册输出
   退役提示与去向（提示非动作，去留裁决归消费仓，不影响退出码）；不在册维持现口径。
   enum-parity.rules（在场时）按组抽取权威源受控词表，与各载体抽取集双向比对：缺词报
@@ -41,6 +44,9 @@ usage() {
   Conditional README emits 从 references/templates/README.md manifest 读取；目录存在时检查，
   未生成目录显示 N/A。旧 docs/ 条件目录只在旧/混合布局下映射检查。artifacts 与 Derived
   只报告存在性或人工回访，不把人工核对说成内容同步。
+  末尾输出「升级事实」行：上次装机日期、新增/跟新/保留三数、备份目录、变更清单文件、
+  更新日志待读日期区间。这是可核对事实，不是能力结论；能力条目由 agent 按
+  references/upgrade.md 固定格式转述（三条约束见该手册）。
 退出码: 0 自动检查面无差距；1 有落后/漂移/双布局冲突；2 用法、环境或布局不明确。
 USAGE
 }
@@ -78,6 +84,7 @@ done
 
 tmp_files=$(mktemp "${TMPDIR:-/tmp}/upchk-files.XXXXXX")
 tmp_data=$(mktemp "${TMPDIR:-/tmp}/upchk-data.XXXXXX")
+tmp_scaf=$(mktemp "${TMPDIR:-/tmp}/upchk-scaf.XXXXXX")
 tmp_anchors=$(mktemp "${TMPDIR:-/tmp}/upchk-anchors.XXXXXX")
 tmp_readmes=$(mktemp "${TMPDIR:-/tmp}/upchk-readmes.XXXXXX")
 tmp_retired=$(mktemp "${TMPDIR:-/tmp}/upchk-retired.XXXXXX")
@@ -90,11 +97,11 @@ tmp_enum_words=$(mktemp "${TMPDIR:-/tmp}/upchk-ewords.XXXXXX")
 tmp_enum_missing=$(mktemp "${TMPDIR:-/tmp}/upchk-emiss.XXXXXX")
 tmp_enum_extra=$(mktemp "${TMPDIR:-/tmp}/upchk-extra.XXXXXX")
 # shellcheck disable=SC2329  # shellcheck 0.11.0 伪影：cleanup 经 trap 引用真实生效（运行期逐字节等价），末行无条件 exit 0 与 trap 组合触发误报——最小复现：trap f EXIT 后接无条件 exit 0
-cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist" "$tmp_lock" "$tmp_enum_groups" "$tmp_enum_rows" "$tmp_enum_auth" "$tmp_enum_words" "$tmp_enum_missing" "$tmp_enum_extra"; }
+cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_scaf" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist" "$tmp_lock" "$tmp_enum_groups" "$tmp_enum_rows" "$tmp_enum_auth" "$tmp_enum_words" "$tmp_enum_missing" "$tmp_enum_extra"; }
 trap cleanup 0 HUP INT TERM
 
 # Keep policy data as data and fail closed on malformed rows relevant to this checker.
-LC_ALL=C awk -v data="$tmp_data" '
+LC_ALL=C awk -v data="$tmp_data" -v scaf="$tmp_scaf" '
   /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
   $1 == "ip_file" {
     if (NF < 5 || $2 !~ /^agent-up\/scripts\/[A-Za-z0-9][A-Za-z0-9._-]*$/ || $4 !~ /^[a-z][a-z0-9-]*$/) { bad = 1; next }
@@ -106,6 +113,11 @@ LC_ALL=C awk -v data="$tmp_data" '
   $1 == "ip_data" {
     if (NF < 5 || $2 !~ "^agent-up/[A-Za-z0-9][A-Za-z0-9._/-]*$" || $3 !~ "^[A-Za-z0-9][A-Za-z0-9._/-]*$" || $4 !~ /^[A-Za-z][A-Za-z-]*$/ || $5 !~ /^[a-z][a-z0-9-]*$/) { bad = 1; next }
     print $2 "\t" $3 "\t" $4 "\t" $5 > data
+    next
+  }
+  $1 == "ip_scaffold" {
+    if (NF < 5 || $2 !~ /^agent-up\/references\/templates\/[A-Za-z0-9][A-Za-z0-9._-]*$/ || $3 !~ "^[A-Za-z0-9][A-Za-z0-9._/-]*$" || $4 !~ /^[a-z][a-z0-9-]*$/) { bad = 1; next }
+    print $2 "\t" $3 "\t" $4 "\t" $5 > scaf
     next
   }
   $1 == "ip_gate" { next }
@@ -205,6 +217,8 @@ uc_drift=0
 uc_lag=0
 uc_conflict=0
 uc_manual=0
+uc_new=0
+uc_keep=0
 
 # ---- 装机指纹锁读面（票 347：唯一路径＝<repo-root>/rules/implementation/scripts/.install-state，
 #      唯一写入者＝install.sh；读面 fail-soft——坏行逐行丢弃、对应件退现口径；锁整体不可解析
@@ -312,6 +326,7 @@ while IFS="$tab" read -r _f _gates; do
   if [ "$_has_new" -eq 0 ] && [ "$_has_old" -eq 0 ]; then
     printf '%s:   落后  %s 两种落位均缺失（门控已启用）\n' "$prog" "$_f"
     uc_behind=$((uc_behind + 1))
+    uc_new=$((uc_new + 1))
     continue
   fi
   if [ "$_has_new" -eq 1 ]; then
@@ -324,6 +339,7 @@ while IFS="$tab" read -r _f _gates; do
     else
       printf '%s:   漂移  rules/implementation/scripts/%s（与包基线不同）\n' "$prog" "$_f"
       uc_drift=$((uc_drift + 1))
+      uc_keep=$((uc_keep + 1))
     fi
   fi
   if [ "$_has_old" -eq 1 ]; then
@@ -333,6 +349,7 @@ while IFS="$tab" read -r _f _gates; do
     else
       printf '%s:   漂移  scripts/%s（旧布局，与包基线不同）\n' "$prog" "$_f"
       uc_drift=$((uc_drift + 1))
+      uc_keep=$((uc_keep + 1))
     fi
   fi
 done < "$tmp_files"
@@ -352,6 +369,7 @@ if [ -s "$tmp_data" ]; then
     if [ ! -f "$repo_root/$_ddst" ]; then
       printf '%s:   落后  %s 缺失（门控已启用）\n' "$prog" "$_ddst"
       uc_behind=$((uc_behind + 1))
+      uc_new=$((uc_new + 1))
     elif cmp -s "$_dpkg" "$repo_root/$_ddst"; then
       printf '%s:   同步  %s（与包基线 cmp 一致）\n' "$prog" "$_ddst"
       uc_sync=$((uc_sync + 1))
@@ -361,10 +379,55 @@ if [ -s "$tmp_data" ]; then
     else
       printf '%s:   漂移  %s（与包基线不同）\n' "$prog" "$_ddst"
       uc_drift=$((uc_drift + 1))
+      uc_keep=$((uc_keep + 1))
     fi
   done < "$tmp_data"
 else
   printf '%s:   N/A  install-policy.rules 未登记数据件\n' "$prog"
+fi
+
+# Scaffold pieces (ticket 354): template-derived directory READMEs placed by install.sh only
+# when absent. Existing scaffold files are never rewritten or merged, so their content is not
+# compared — presence is the whole check. A missing scaffold is behind and counted as new.
+printf '%s: 落位脚手架件（存在即跳过，内容不比较）:\n' "$prog"
+if [ -s "$tmp_scaf" ]; then
+  while IFS="$tab" read -r _ssrc _sdst _sgate _sdesc; do
+    _sact=0
+    case " $_sgate " in *" fast-lane "*) [ "$fast_enabled" -eq 1 ] && _sact=1 ;; esac
+    case " $_sgate " in *" ticket-ops "*) [ "$ticket_enabled" -eq 1 ] && _sact=1 ;; esac
+    case " $_sgate " in
+      *" fast-lane "*|*" ticket-ops "*) : ;;
+      *)
+        if [ -f "$repo_root/$_sdst" ]; then
+          _sact=1
+        else
+          while IFS="$tab" read -r _sf _sgates; do
+            case " $_sgates " in
+              *" $_sgate "*)
+                if [ -f "$repo_root/rules/implementation/scripts/$_sf" ] || [ -f "$repo_root/scripts/$_sf" ]; then
+                  _sact=1
+                fi
+                ;;
+            esac
+          done < "$tmp_files"
+        fi
+        ;;
+    esac
+    if [ "$_sact" -eq 0 ]; then
+      printf '%s:   N/A  %s（门控未启用/无安装证据）\n' "$prog" "$_sdst"
+      continue
+    fi
+    if [ -f "$repo_root/$_sdst" ]; then
+      printf '%s:   同步  %s（脚手架件在盘；存在即跳过，内容不比较）\n' "$prog" "$_sdst"
+      uc_sync=$((uc_sync + 1))
+    else
+      printf '%s:   落后  %s 缺失（脚手架件，可经 install.sh 补位；存在即跳过）\n' "$prog" "$_sdst"
+      uc_behind=$((uc_behind + 1))
+      uc_new=$((uc_new + 1))
+    fi
+  done < "$tmp_scaf"
+else
+  printf '%s:   N/A  install-policy.rules 未登记脚手架件\n' "$prog"
 fi
 
 # Controlled-vocabulary parity table (ticket 353): same external-data discipline as
@@ -790,6 +853,57 @@ if [ "$uc_lock_usable" -eq 1 ]; then
 else
   printf '%s: 装机指纹: %s\n' "$prog" "$uc_lock_hint"
 fi
+
+# ---- 升级事实面（票 354）：脚本只给可核对事实——上次装机日期、新增/跟新/保留三数、
+#      备份目录、变更清单文件、更新日志待读日期区间。能力条目由 agent 按
+#      references/upgrade.md 固定格式转述（只引用本行给出的区间条目、区间无条目须明说、
+#      不得从文件名倒推能力），本脚本不替它下结论。----
+uc_install_last=$(LC_ALL=C awk -F'\t' '$4 > m { m = $4 } END { if (m != "") print m }' "$tmp_lock" 2>/dev/null || true)
+if [ -n "$uc_install_last" ]; then
+  uc_last_show="$uc_install_last"
+else
+  uc_last_show='日期未知（装机指纹锁缺失或不可读）'
+fi
+uc_backup_rel='rules/implementation/scripts/.install-backup'
+uc_changes_rel='rules/implementation/scripts/.install-changes'
+uc_backup_show="$uc_backup_rel"
+if [ -d "$repo_root/$uc_backup_rel" ]; then
+  uc_bk_latest=$(LC_ALL=C find "$repo_root/$uc_backup_rel" -mindepth 1 -maxdepth 1 2>/dev/null | LC_ALL=C sort | tail -n 1)
+  uc_bk_latest=${uc_bk_latest##*/}
+  [ -z "$uc_bk_latest" ] || uc_backup_show="$uc_backup_rel/$uc_bk_latest"
+fi
+uc_changes_show="$uc_changes_rel"
+if [ -d "$repo_root/$uc_changes_rel" ]; then
+  uc_ch_latest=$(LC_ALL=C find "$repo_root/$uc_changes_rel" -mindepth 1 -maxdepth 1 2>/dev/null | LC_ALL=C sort | tail -n 1)
+  uc_ch_latest=${uc_ch_latest##*/}
+  [ -z "$uc_ch_latest" ] || uc_changes_show="$uc_changes_rel/$uc_ch_latest"
+fi
+uc_cl_show='无（包基线缺 CHANGELOG.md）'
+if [ -f "$pkg_dir/CHANGELOG.md" ]; then
+  uc_cl_dates=$(LC_ALL=C sed -n 's/^## \([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' "$pkg_dir/CHANGELOG.md")
+  if [ -n "$uc_cl_dates" ]; then
+    if [ -n "$uc_install_last" ]; then
+      uc_cl_todo=$(printf '%s\n' "$uc_cl_dates" | LC_ALL=C awk -v d="$uc_install_last" '$1 > d')
+    else
+      uc_cl_todo=$uc_cl_dates
+    fi
+    if [ -z "$uc_cl_todo" ]; then
+      uc_cl_show='无（上次装机后包更新日志无新条目）'
+    else
+      uc_cl_first=$(printf '%s\n' "$uc_cl_todo" | LC_ALL=C sort | head -n 1)
+      uc_cl_lastd=$(printf '%s\n' "$uc_cl_todo" | LC_ALL=C sort | tail -n 1)
+      uc_cl_n=$(printf '%s\n' "$uc_cl_todo" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
+      if [ -n "$uc_install_last" ]; then
+        uc_cl_show="${uc_cl_first}..${uc_cl_lastd}（${uc_cl_n} 条）"
+      else
+        uc_cl_show="全部 ${uc_cl_first}..${uc_cl_lastd}（${uc_cl_n} 条；锁缺失无起点）"
+      fi
+    fi
+  fi
+fi
+printf '%s: 升级事实: 上次装机 %s；新增 %d、跟新 %d、保留 %d；备份目录 %s；变更清单 %s；更新日志待读 %s\n' \
+  "$prog" "$uc_last_show" "$uc_new" "$uc_lag" "$uc_keep" "$uc_backup_show" "$uc_changes_show" "$uc_cl_show"
+
 if [ "$uc_drift" -gt 0 ] || [ "$uc_behind" -gt 0 ] || [ "$uc_conflict" -gt 0 ]; then
   printf '%s: 有差距（处置流程见 references/upgrade.md；人工核对项仍须完成）\n' "$prog"
   exit 1

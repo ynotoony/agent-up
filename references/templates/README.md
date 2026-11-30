@@ -85,3 +85,14 @@
 
 - 本 README 的「目录清单（manifest）」节＝当前 manifest（机器真相＝源仓清单登记 `dev/package-manifest.rules` 的 `templates` 节，非载荷，消费项目无此件；双向一致性由源仓包检检查 5 机械核对）；「取舍与过渡登记」节＝历史迁移决策档案，按记录保护纪律原样保留、不改写不删减——其条目行号是 `package-manifest.rules` layout-compat-exempt 节的登记锚点（检查 24 按路径＋行号核对命中），增删其上文行须与该节数据及测试夹具联动迁移。
 - 本目录后续新增的迁移决策自 2026-10-26 起追加至包根 `../../CHANGELOG.md`（波级记录），不再入本 README；「取舍与过渡登记」历史全录的迁出（含豁免锚点随动与 harness 夹具同步）归后续票承载。
+
+## 安装器脚手架落位
+
+以下静态模板件由 `scripts/install.sh` 作为**脚手架件**直接补位（登记在 `scripts/install-policy.rules` 的 `ip_scaffold` 行，本表只作人读投影）：目标文件**已存在即跳过，绝不重写或合并**（脚手架件是用户可改写的目录索引，安装器不做内容比较、不备份、不登记 lifecycle 与装机指纹锁）；缺失才从模板逐字复制并 cmp 自证。
+
+| 模板 | Emits 目标路径 | 门控 |
+| --- | --- | --- |
+| `scripts-README.md.tmpl` | `rules/implementation/scripts/README.md` | fast-lane / ticket-ops / module-map（任一启用即补位） |
+| `issues-README.md.tmpl` | `facts/requirements/tickets/README.md` | ticket-ops |
+
+与 seed 口径的关系：Seed 件仍是"初始化生成、升级只补缺、存在即不覆盖"；本表是其中可由安装器机械补位的四件目录 README 子集，其余 seed 件（`AGENTS.md`、规则三件、`project/` 两件等）含【按项目填写】占位，仍由执行体按主流程生成，不走安装器。

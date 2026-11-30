@@ -4,7 +4,7 @@
 
 # 脚本
 
-本目录承载公开包的运行时脚本与安装政策。成员清单与本目录实际文件一致，增删成员必须在此登记，不静默增删。本目录同时是道脚本与票务运维脚本的安装源：安装政策（哪些脚本在什么门控下落位、每件复制基线路径与登记 lifecycle 值）以数据文件 `install-policy.rules` 为唯一承载点（外置数据、引擎零专名，先例 `module-map.rules`），复制动作经 `install.sh` 执行——目标项目用户确认启用分级交付道快道时以 `--fast-lane` 启用，采用任务票体系（`facts/requirements/tickets/` 目录创建）时以 `--ticket-ops` 启用，确认启用模块地图能力时以 `--module-map` 启用（三套独立门控，启用判定是用户决策，脚本只承接已确认的复制动作），落位与登记口径见 `../SKILL.md` 主流程步骤 5 与 `../references/templates/project.md.tmpl` §12.5，脚本用法/退出码/数据格式见源仓 `reference/scripts-manual.md` 逐脚本专节。复制不改变参数语义——`[repo-root]` 缺省仍取当前目录所在 Git 仓库顶层（`generate-progress.sh` 缺省按脚本落位推导仓库根），与落位后用法一致。包内件与本仓根同名件的镜像关系以 `dev/package-manifest.rules` mirrors 节登记行为准，同源演化互为镜像并登记差异——镜像一致性由 `dev/check-package.sh` 检查 13 常驻机械核对（比对对＝mirrors 节登记的包侧/仓根同名件；仓根无 `scripts/` 或无同名件静默跳过，消费项目语义）；历次入包采纳核对记录（各件先包后仓 cmp 零差异）见包根 `../CHANGELOG.md`「2026-10-26（文档分层波）」迁移节。镜像对数以 `dev/package-manifest.rules` mirrors 节登记行为准，同源演化互为镜像并登记差异——镜像一致性由 `dev/check-package.sh` 检查 13 常驻机械核对（比对对＝mirrors 节登记的包侧/仓根同名件，选定 manifest 新节承载而非引擎内注记；仓根无 `scripts/` 或无同名件静默跳过，消费项目语义）。包内落位基线脚本不运行：`ticket-ops.sh` 缺省 repo-root 取脚本所在目录的上一级，包内位置（`agent-up/scripts/`）误运行会错根，落位到目标项目后按落位形态取根——旧布局 `scripts/` 落位缺省即仓库根，新布局 `rules/implementation/scripts/` 落位须显式传 repo-root；`install.sh` 为包侧安装器、只在包内语境运行（不落本仓 `scripts/` 镜像），自带包内误运行守卫（精确化：拦自写自毁三场景——目标含裸 `SKILL.md`（即包根本体）、目标＝本脚本所在目录、目标落位目录＝本脚本所在目录（`cd -P` 物理解析，symlink 绕不过）；仓根含包副本但落位目的地与基线不同目录＝合法源仓落位，不拦）即拒绝（exit 1）；`check-append-only.sh` 为包侧分发工具，落位消费项目后对其记录层文件运行（本仓 worktree 实跑亦合法，见 scripts-manual.md）。
+本目录承载公开包的运行时脚本与安装政策。成员清单与本目录实际文件一致，增删成员必须在此登记，不静默增删。本目录同时是道脚本与票务运维脚本的安装源：安装政策（哪些脚本在什么门控下落位、每件复制基线路径与登记 lifecycle 值）以数据文件 `install-policy.rules` 为唯一承载点（外置数据、引擎零专名，先例 `module-map.rules`），复制动作经 `install.sh` 执行——安装器默认全装（不带门控开关即装票务、交付道、模块地图与升级对账能力）；门控开关只用于只要一部分：`--fast-lane`／`--ticket-ops`／`--module-map`（三套独立门控，启用判定是用户决策，脚本只承接已确认的复制动作），落位与登记口径见 `../SKILL.md` 主流程步骤 5 与 `../references/templates/project.md.tmpl` §12.5，脚本用法/退出码/数据格式见源仓 `reference/scripts-manual.md` 逐脚本专节。复制不改变参数语义——`[repo-root]` 缺省仍取当前目录所在 Git 仓库顶层（`generate-progress.sh` 缺省按脚本落位推导仓库根），与落位后用法一致。包内件与本仓根同名件的镜像关系以 `dev/package-manifest.rules` mirrors 节登记行为准，同源演化互为镜像并登记差异——镜像一致性由 `dev/check-package.sh` 检查 13 常驻机械核对（比对对＝mirrors 节登记的包侧/仓根同名件；仓根无 `scripts/` 或无同名件静默跳过，消费项目语义）；历次入包采纳核对记录（各件先包后仓 cmp 零差异）见包根 `../CHANGELOG.md`「2026-10-26（文档分层波）」迁移节。镜像对数以 `dev/package-manifest.rules` mirrors 节登记行为准，同源演化互为镜像并登记差异——镜像一致性由 `dev/check-package.sh` 检查 13 常驻机械核对（比对对＝mirrors 节登记的包侧/仓根同名件，选定 manifest 新节承载而非引擎内注记；仓根无 `scripts/` 或无同名件静默跳过，消费项目语义）。包内落位基线脚本不运行：`ticket-ops.sh` 缺省 repo-root 取脚本所在目录的上一级，包内位置（`agent-up/scripts/`）误运行会错根，落位到目标项目后按落位形态取根——旧布局 `scripts/` 落位缺省即仓库根，新布局 `rules/implementation/scripts/` 落位须显式传 repo-root；`install.sh` 为包侧安装器、只在包内语境运行（不落本仓 `scripts/` 镜像），自带包内误运行守卫（精确化：拦自写自毁三场景——目标含裸 `SKILL.md`（即包根本体）、目标＝本脚本所在目录、目标落位目录＝本脚本所在目录（`cd -P` 物理解析，symlink 绕不过）；仓根含包副本但落位目的地与基线不同目录＝合法源仓落位，不拦）即拒绝（exit 1）；`check-append-only.sh` 为包侧分发工具，落位消费项目后对其记录层文件运行（本仓 worktree 实跑亦合法，见 scripts-manual.md）。
 
 | 名字 | 地位 | 功能 |
 | --- | --- | --- |
@@ -41,7 +41,7 @@
 | `artifacts-index.sh` | artifacts 索引共享解析器 | artifacts.yaml 解析唯一实现（strict 对账／brief 素材投影）。 |
 | `dir-readme.rules` | 目录 README 范围规则表 | 目录 README 范围规则：include/exclude 模式，fail-closed。 |
 | `module-map.rules` | 模块地图语言规则表 | 模块地图语言提取规则表：mm_rule 每语言一行，表驱动。 |
-| `install-policy.rules` | 安装政策数据表 | 安装政策唯一承载：ip_gate/ip_file/ip_data 门控与落位。 |
+| `install-policy.rules` | 安装政策数据表 | 安装政策唯一承载：ip_gate/ip_file/ip_data/ip_scaffold 门控与落位；脚手架件缺失才补位、存在即跳过。 |
 | `retired-files.rules` | 退役件墓碑数据表 | 退役分发件唯一登记面：rf_file 行表（件名＋退役波次＋去向）；upgrade-check 查表，缺件 N/A、坏行 fail-closed。 |
 | `enum-parity.rules` | 受控词表对照数据表 | 四组受控词表（票状态/提交类型/车道/定级）权威源与载体登记：ep_group/ep_source/ep_carrier 行表；upgrade-check 抽取后双向比对，抽取失败 fail-closed。 |
 | `project-dashboard.html` | 本地项目仪表盘 | 单文件只读仪表盘：零网络零依赖，读模块图、索引与卡片。 |
@@ -54,7 +54,7 @@
 | `absorption-trigger.sh` | 吸收触发器 | 读 lesson 账本按 scope 出吸收候选，只读提示不裁决；见 scripts-manual.md |
 | `health-summary.sh` | 体系仪表盘 | 四分区只读汇总：打分趋势／吸收候选／扫描报警／对账；见 scripts-manual.md |
 | `json-line.sh` | 内联 JSON 行共享解析库 | 扁平 JSON 行取值原语（jval/jnum），两消费件共用。 |
-| `install.sh` | 安装脚本（包侧安装器） | 包侧安装器：按 install-policy 复制并逐件 cmp，写装机指纹锁，--follow-lag 滞后跟新通道；自拒按脚本自身位置判定（链接 worktree 内的副本一律拒跑，换工作目录绕不过）；见 scripts-manual.md |
+| `install.sh` | 安装脚本（包侧安装器） | 包侧安装器：缺省全装（零门控开关＝票务＋交付道＋模块地图＋升级对账），门控开关只用于只要一部分；按 install-policy 复制并逐件 cmp，写装机指纹锁；已有且与基线不同的件＝保留（逐条点名、原文件进备份目录、不覆盖）；`--follow-lag` 滞后跟新通道；脚手架件存在即跳过；首装打印固定七行提示，零变化重装只打一行；自拒按脚本自身位置判定；见 scripts-manual.md |
 | `worktree-add.sh` | worktree 栅栏化创建单命令 | 建站栅栏：主检出自拒、按票备料单建站＋双向对账（--manifest／--print-manifest／--verify-manifest）、合同取票。备料单＝票面范围＋直接依赖＋验证夹具＋运行依赖闭包（facts/、rules 三件、roles、references、dir-readme.rules、discipline.md、AGENTS.md／README.md／CLAUDE.md／delivery.rules、.githooks/、.zcode/）；闭包外仍按 scope 推，多料判定不放宽。 |
 | `worktree-prune.sh` | 工作树清理独立命令 | worktree 清理：干净且已并入 main 或 done 才删，--apply 才写。 |
 | `worktree-deps.sh` | worktree 依赖准备单命令 | worktree 依赖准备：拒 symlink node_modules，逐 workspace 安装。 |

@@ -1,40 +1,20 @@
 #!/bin/sh
-# Input: 命令行参数（--target <dir> 必选＋门控启用 flag）与安装政策数据文件
-#        install-policy.rules（与脚本同目录；门控集合构成、每脚本件复制基线路径、每数据件
-#        落位路径与登记 lifecycle 值的唯一承载点，票 56 单源化）。
-# Output: 按启用门控自数据读复制集合（引擎零脚本名零门控专名）：脚本件（ip_file 行）逐件
-#         cp 自包 scripts/ 至 <target>/rules/implementation/scripts/；数据件（ip_data 行）
-#         逐件 cp 自包内源路径至 <target>/<行内落位路径>（安装后运行时依赖闭包——
-#         schema/profile 等数据件随消费脚本同门控落位，消费脚本按自身落位形态邻接定位）；
-#         逐件 cmp 核验字节一致；两处 cmp 核验点顺带累计装机指纹（SHA-256，含幂等跳过件），
-#         全部复制与核验通过后读旧锁按键合并、原子写 <target>/rules/implementation/scripts/
-#         .install-state（行式四字段 TAB 分隔：算法、仓根相对路径、SHA-256、安装日期；
-#         消费仓运行时状态，不进包分发集与 install-policy）；stdout 输出逐件 OK/SKIP 行＋
-#         新建目录提示行（目录缺失时）＋登记建议块（每复制件一行 artifacts.yaml 十三字段
-#         建议值，脚本件 kind: script、数据件 kind: spec，生成件登记随条目单本账承载）＋
-#         --follow-lag 放行件的 FOLLOW-LAG 行；stderr 报告失败原因。不代写目标治理文件
-#         （artifacts.yaml、rules/implementation/scripts/README.md 均归执行体）。
-# Pos: 安装脚本（票 56）。POSIX sh、零外部依赖（仅 POSIX 标准工具与内建，无 jq/python）、
+# Input: 命令行参数（--target 缺省＝当前目录；无门控开关＝全装；门控开关＝只装所选部分）与
+#        安装政策数据文件 install-policy.rules（与脚本同目录；门控集合、每脚本件复制基线、
+#        每数据件落位路径、每脚手架件模板来源与落位路径的唯一承载点）。
+# Output: 按启用门控（缺省全部）自数据读复制集合，脚本件 cp 至
+#         <target>/rules/implementation/scripts/，数据件按行内落位路径落位，脚手架件自
+#         references/templates/ 复制至目标且「已存在即跳过、绝不重写不合并」；逐件 cmp 核验；
+#         装机指纹锁（.install-state）仅在实际装入/跟新内容时合并写；升级运行（目标已有装
+#         机件或锁）把原文件备份到 .install-backup/<UTC>/、变更清单落 .install-changes/；
+#         首装打印固定七行提示（收需求／查进度／升级三条命令＋记录位置）。
+# Pos: 安装脚本（票 56 单源化；票 354 默认全装与保留/备份语义）。POSIX sh、零外部依赖、
 #      set -eu、fail-closed：规则表缺失或结构校验不过 exit 2 不写任何文件；预检（源存在、
-#      目标可写、目标同名件冲突）先于复制，停止零半套；包内误运行守卫（--target 解析后
-#      含 agent-up/SKILL.md 或 SKILL.md、或等于本脚本所在目录）exit 1；源缺失/目标不存在
-#      或不可写/目标同名件与基线不一致 exit 1（reconcile 纪律：人工漂移不覆盖，检出即
-#      停报告）；已存在且字节一致的同名件幂等跳过；复制后 cmp 逐件核验。安装后运行时
-#      依赖闭包：规则表以 ip_data 行登记消费脚本的数据依赖（schema/profile 等），预检对
-#      数据件与脚本件同口径核验源存在——删除任一已登记依赖即安装明确失败（exit 1 指名
-#      缺失路径，零半套）。规则表自票 145
-#      起非执行式解析：不再 source install-policy.rules——规则表只作为受控文本数据解析，
-#      未知指令、恶意 shell 片段与结构破坏统一 exit 2 fail-closed（先例 check-package.sh
-#      票 145 同款解析器）；本脚本为包侧工具（复制基线安装器），不落本仓
-#      rules/implementation/scripts/ 镜像；落位语境不存在——引擎只在包内运行，目标目录即
-#      落位目的地。装机指纹锁（票 347，SPEC-347 Confirmed）：写面在两处 cmp 核验点累计
-#      指纹、全过后一次性合并原子写（预检冲突／复制中途失败零锁写入）；合并读旧锁
-#      fail-soft（坏行丢弃，整体不可解析重建＋NOTE）；--follow-lag 放行判定 fail-closed
-#      （三条件：锁记录合法＋该件 SHA-256 与锁记录一致＋该件相对 HEAD 无未提交改动；
-#      锁不合法／指纹不符／非 Git 语境一律照旧停，逐件判定不要求整个工作树干净）；
-#      缺省路径（不带该参数）行为与输出逐字节不变。SHA-256 工具链四级探测复用共享库
-#      sha256_probe/sha256_of（探测序先例 generate-module-map.sh），全缺则不写锁仅 NOTE
-#      （不落弱哈希兜底）。
+#      目标路径可写、目标同名路径形态）先于复制，失败指名停在哪件、为什么、怎么办，零半套；
+#      包内误运行守卫与链接 worktree 自拒（R-DP-036）语义原样保留。
+#      默认全装是用户 2026-11-25 拍板（票 354）：不带开关即装票务、交付道、模块地图与升级
+#      对账能力；门控开关只用于只要一部分。保留件（目标已存在且与包基线不同）默认逐条点名、
+#      原文件进备份目录、不覆盖；--follow-lag 是显式跟新通道，三条件不成立仍 fail-closed。
 
 # 用法、安装政策数据格式与退出码见同目录 README.md 专节。
 
@@ -84,8 +64,7 @@ else
   }
 fi
 # ---- 共享非执行式规则表词法器（票 286 D1：与 check-package／generate-module-map／
-#      generate-adapter-diffs 同源；词法核心唯一实现＝同目录 rules-lexer.sh，本件只保留
-#      ip_* 指令分发表）----
+#      generate-adapter-diffs 同源；词法核心唯一实现＝同目录 rules-lexer.sh）----
 _lexer_script=$(dirname "$0")/rules-lexer.sh
 if [ -f "$_lexer_script" ]; then
   # shellcheck source=agent-up/scripts/rules-lexer.sh  # 路径动态计算，显式声明基线位置
@@ -100,82 +79,78 @@ TAB=$(printf '\t')
 
 usage() {
   cat <<'USAGE'
-用法: sh scripts/install.sh --target <dir> [--fast-lane] [--ticket-ops] [--module-map] [--follow-lag]
+用法: sh scripts/install.sh [--target <dir>] [--fast-lane] [--ticket-ops] [--module-map] [--follow-lag]
 参数:
-  --target <dir>  目标项目根目录（须已存在）；脚本件复制落位于 <dir>/rules/implementation/scripts/，
-                  数据件按规则表行内落位路径落位（安装后运行时依赖闭包）。
-  --fast-lane     门控启用 flag 之一：复制道脚本集合（构成见同目录 install-policy.rules）。
-  --ticket-ops    门控启用 flag 之一：复制票务运维脚本集合（含生成器回退依赖与 schema/
-                  profile 运行时数据依赖）。
-  --module-map    门控启用 flag 之一：复制模块地图生成器及其规则/依赖件（用到再装，与
-                  快道/票务两套独立）。
-  --follow-lag    行为参数（非门控，须与门控 flag 搭配使用）：滞后件跟新通道——人工升级
-                  决定的承接，不是自动化常驻参数。仅带该参数时，预检对「目标已存在且与包
-                  内基线不一致」的件逐件查装机指纹锁（<target>/rules/implementation/
-                  scripts/.install-state），三条件齐备才放行覆盖：锁记录合法＋该件 SHA-256
-                  与锁记录一致＋该件相对 HEAD 无未提交改动（逐件判定，只看被跟新件，不
-                  要求整个工作树干净）；放行件先出 FOLLOW-LAG 行再走复制与 cmp 核验并
-                  刷新锁记录。锁整体不可解析、行不合法、算法未知、指纹不符、被跟新件相对
-                  HEAD 有未提交改动或非 Git 语境（无法确认可恢复性）——一律按 conflict
-                  停（写面 fail-closed，零覆盖零半套）。不带该参数时预检冲突照旧停，行为
-                  与输出逐字节不变。
+  --target <dir>  目标项目根目录（须已存在；缺省＝当前目录）。脚本件复制落位于
+                  <dir>/rules/implementation/scripts/，数据件按规则表行内落位路径落位，
+                  脚手架件（目录 README 等静态模板件）缺失才补位、已存在即跳过。
+  （不带门控开关）全装：安装政策登记的全部门控——票务、交付道、模块地图与升级对账能力。
+  --fast-lane     只装所选部分：道脚本集合（构成见同目录 install-policy.rules）。
+  --ticket-ops    只装所选部分：票务运维脚本集合（含生成器回退依赖与 schema/profile
+                  运行时数据依赖）。
+  --module-map    只装所选部分：模块地图生成器及其规则/依赖件。
+  --follow-lag    行为参数（非门控）：滞后件跟新通道——人工升级决定的承接。仅带该参数时，
+                  预检对「目标已存在且与包内基线不一致」的件逐件查装机指纹锁
+                  （<target>/rules/implementation/scripts/.install-state），三条件齐备才放行
+                  覆盖：锁记录合法＋该件 SHA-256 与锁记录一致＋该件相对 HEAD 无未提交改动。
+                  不带该参数时不一致件按「保留」处理：逐条点名、原文件进备份目录、不覆盖。
   -h / --help     打印本用法。
-行为: 按启用门控自查同目录 install-policy.rules 得复制集合（引擎零脚本名零门控专名，
-      加门控＝加规则行零引擎改动），脚本件逐件 cp 自包 scripts/ 至
-      <target>/rules/implementation/scripts/，数据件逐件 cp 自包内源路径至
-      <target>/<行内落位路径>，并 cmp 核验字节一致；两处 cmp 核验点顺带累计装机指纹
-      （SHA-256，含幂等跳过件），全部复制与核验通过后读旧锁按键合并、原子写
-      <target>/rules/implementation/scripts/.install-state（行式四字段 TAB 分隔：算法、
-      仓根相对路径、SHA-256、安装日期；预检冲突或复制中途失败零锁写入；SHA-256 工具
-      全缺则不写锁仅 NOTE）；目标目录缺失时创建并输出提示行（scripts 目录 README 生成
-      不归本脚本）；末尾输出登记建议块（每复制件一行 artifacts.yaml 十三字段建议值，
-      生成件登记随条目单本账承载），不代写目标治理文件。已存在且字节一致的同名件幂等
-      跳过；与基线不一致即停（不覆盖人工漂移，reconcile 纪律）。
-退出码: 0 全部复制并核验通过；1 fail-closed（包内误运行守卫、目标不存在或不可写、源
-        缺失（脚本件与数据件同口径）、目标同名件与基线不一致、cmp 核验失败、--follow-lag
-        放行三条件不成立（锁不合法／指纹不符／相对 HEAD 有未提交改动／非 Git 语境）；
-        预检先于复制，停止零半套）；2 用法或环境错误（缺 --target、未知参数、零启用门控、
-        规则表缺失或结构校验不过）。
+行为: 按启用门控（缺省全部）自查同目录 install-policy.rules 得复制集合（引擎零脚本名零门控
+      专名），脚本件与数据件逐件复制并 cmp 核验；脚手架件存在即跳过、绝不重写或合并。目标
+      已有装机件或锁＝升级运行：不一致件原文件备份到
+      rules/implementation/scripts/.install-backup/<UTC>/，本次新增/跟新/保留逐条写入
+      .install-changes/<UTC>.txt。全部复制与核验通过后合并写装机指纹锁（行式四字段 TAB
+      分隔；仅实际装入或跟新内容时写）。首装（目标无任何装机件且无锁）末尾打印固定七行
+      提示：收需求、查进度、升级三条可复制命令与记录位置。零变化重装只打一行无变化提示，
+      不写任何件。
+退出码: 0 安装/升级完成或零变化（保留件不算失败）；1 fail-closed（包内误运行守卫、目标
+        不存在或不可写、源缺失、目标同名路径不是普通文件、--follow-lag 三条件不成立）；
+        2 用法或环境错误（未知参数、规则表缺失或结构校验不过）。
 USAGE
 }
 
-# ---- 临时文件与清理（全部落 TMPDIR，目标项目只写复制件）----
+# ---- 临时文件与清理（全部落 TMPDIR，目标项目只写复制件与运行状态）----
 
 t_dir=${TMPDIR:-/tmp}
 tmp_gates=''
 tmp_rows=''
 tmp_data=''
+tmp_scaffold=''
 tmp_copied=''
 tmp_data_copied=''
+tmp_changes=''
+tmp_created=''
+tmp_replaced=''
 install_rules_tmp=''
 tmp_lag=''
 tmp_lock_new=''
 tmp_lock_old=''
 lock_stage=''
 script_dir=''
-# shellcheck disable=SC2329  # cleanup 经 trap EXIT/HUP/INT/TERM 引用真实生效（shellcheck 单文件视野误报，151 同款先例）
+# shellcheck disable=SC2329  # cleanup 经 trap EXIT/HUP/INT/TERM 引用真实生效（shellcheck 单文件视野误报）
 cleanup() {
-  rm -f "$tmp_gates" "$tmp_rows" "$tmp_data" "$tmp_copied" "$tmp_data_copied" "$install_rules_tmp" \
-    "$tmp_lag" "$tmp_lock_new" "$tmp_lock_old" "$lock_stage"
+  rm -f "$tmp_gates" "$tmp_rows" "$tmp_data" "$tmp_scaffold" "$tmp_copied" "$tmp_data_copied" \
+    "$tmp_changes" "$tmp_created" "$tmp_replaced" "$install_rules_tmp" "$tmp_lag" \
+    "$tmp_lock_new" "$tmp_lock_old" "$lock_stage"
 }
 trap cleanup EXIT HUP INT TERM
 tmp_gates=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_rows=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_data=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
+tmp_scaffold=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_copied=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_data_copied=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
+tmp_changes=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
+tmp_created=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
+tmp_replaced=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_lag=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_lock_new=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_lock_old=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 
 # ---- 装机指纹锁解析器（票 347 §9：合法／行坏／整体坏三态；合并读面 fail-soft）----
-# install_parse_lock <锁文件> <合法记录输出件>：合法行（TAB 四字段）清空重写输出件
-# （awk 的 print > file 语义＝本次运行首次打开即截断——同一进程对同一锁多次解析不重复
-# 追加，审查返工 P1 订正：预检与合并写锁两段各解析一次时计划外既有记录不得按解析次数
-# 翻倍）；三态字符串（legal／badline／broken）打印 stdout。行合法性＝恰四字段＋算法
-# sha256＋仓根相对路径（禁前导斜杠、//、尾斜杠、.. 段与空段）＋64 位小写十六进制摘要＋
-# YYYY-MM-DD 日期；# 注释行与空行跳过不计。空文件或有内容但零合法行＝broken（整体
-# 不可解析）；有合法行且有坏行＝badline；全部行合法＝legal。
+# install_parse_lock <锁文件> <合法记录输出件>：合法行（TAB 四字段）重写输出件；三态字符串
+# （legal／badline／broken）打印 stdout。行合法性＝恰四字段＋算法 sha256＋仓根相对路径＋
+# 64 位小写十六进制摘要＋YYYY-MM-DD 日期；# 注释行与空行跳过不计。
 # shellcheck disable=SC2016  # awk 程序刻意单引号形态：程序内 $0/$1 等禁 shell 展开（形态必需非缺陷）
 install_parse_lock() {
   LC_ALL=C awk -F'\t' -v rec_out="$2" '
@@ -198,9 +173,7 @@ install_parse_lock() {
 
 # ---- --follow-lag 放行判定（票 347 §6.3 三条件；写面 fail-closed）----
 # install_lag_verdict <仓根相对键> <目标件绝对路径> <锁合法记录件>：三条件齐备打印 OK，
-# 否则打印一行失败原因（调用方计入 die1 逐件清单）。三条件＝锁记录合法＋该件 SHA-256
-# 与锁记录一致＋该件相对 HEAD 无未提交改动（逐件判定，只看被跟新件，不要求整个工作树
-# 干净）；非 Git 语境与无 HEAD＝无法确认可恢复性，指名不放行。
+# 否则打印一行失败原因（调用方计入 die1 逐件清单）。
 install_lag_repo=''
 install_lock_state='absent'
 install_lag_verdict() {
@@ -243,21 +216,14 @@ install_lag_verdict() {
   printf 'OK'
 }
 
-# ---- 安装政策规则表加载（外置数据＋引擎零专名，先例 generate-module-map.sh；票 145
-#      非执行式解析：不再 source 规则表——规则表只作为受控文本数据解析，未知指令、恶意
-#      shell 片段与结构破坏统一 exit 2 fail-closed，先例 check-package.sh 同款解析器）----
+# ---- 安装政策规则表加载（外置数据＋引擎零专名；非执行式解析 fail-closed）----
 # 行格式（数据文件头部注释为权威口径）：
-#   ip_gate <gate> <flag> <说明>
-#   ip_file <pkg-rel-path> <lifecycle> <gate> <说明>
-#   ip_data <pkg-rel-path> <target-rel-path> <lifecycle> <gate> <说明>
-# 逐行 TAB 连接落 tmp_gates / tmp_rows，供结构校验与集合选取。解析口径与两兄弟引擎同款：
-# awk 逐逻辑行（续行拼接）单引号词法取段、引号外空白分词；引号外禁 shell shell 保留元字符
-# （` $ ( ) ; & | < >），引号内禁命令替换形态（` 与 $( 与 ${）；指令名与参数数由引擎
-# 核验（ip_gate 恰 3、ip_file 恰 4、ip_data 恰 5），未登记指令即 exit 2；行内制表符与 CR 为污染形态
-# 直接拒绝；解析先落临时文件、末尾按指令名原子分发（all-or-nothing：解析失败零行落账）。
+#   ip_gate     <gate> <flag> <说明>
+#   ip_file     <pkg-rel-path> <lifecycle> <gate> <说明>
+#   ip_data     <pkg-rel-path> <target-rel-path> <lifecycle> <gate> <说明>
+#   ip_scaffold <pkg-rel-path> <target-rel-path> <gate> <说明>
 install_rules_tmp=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 script_dir=$(CDPATH='' cd -P "$(dirname "$0")" && pwd)
-# 包根目录（本脚本居 <包根>/scripts/）：ip_data 行源路径（agent-up/ 前缀）的解析基準。
 pkg_root_dir=$(CDPATH='' cd -P "$script_dir/.." && pwd)
 rules_path="$script_dir/install-policy.rules"
 [ -f "$rules_path" ] || die2 "安装政策规则表缺失: $rules_path"
@@ -265,7 +231,7 @@ rules_path="$script_dir/install-policy.rules"
 install_dispatch_awk='
 {
   if (!lex_line($0)) next
-  ar = L_cmd == "ip_gate" ? 3 : L_cmd == "ip_file" ? 4 : L_cmd == "ip_data" ? 5 : -1
+  ar = L_cmd == "ip_gate" ? 3 : L_cmd == "ip_file" ? 4 : L_cmd == "ip_data" ? 5 : L_cmd == "ip_scaffold" ? 4 : -1
   if (ar < 0) { lex_bad("未知指令或非指令行: " substr(L_raw, 1, 40)); next }
   if (L_nf != ar) { lex_bad("参数数量不合预期（" L_cmd " 须恰 " ar " 个参数）: " L_nf); next }
   print L_cmd "\t" substr(L_out, 1, length(L_out) - 1)
@@ -293,6 +259,7 @@ while IFS= read -r install_row; do
     ip_gate) printf '%s\n' "$install_rest" >> "$tmp_gates" ;;
     ip_file) printf '%s\n' "$install_rest" >> "$tmp_rows" ;;
     ip_data) printf '%s\n' "$install_rest" >> "$tmp_data" ;;
+    ip_scaffold) printf '%s\n' "$install_rest" >> "$tmp_scaffold" ;;
   esac
 done < "$install_rules_tmp"
 rm -f "$install_rules_tmp"
@@ -300,12 +267,8 @@ rm -f "$install_rules_tmp"
 [ -s "$tmp_rows" ] || die2 "安装政策规则表未登记任何文件行: $rules_path"
 
 # ---- 规则表结构校验（fail-closed：任何不合预期即 exit 2，不写任何文件）----
-# 字段数与字段内制表符（由 -F'\t' 字段数承载）、gate/flag/lifecycle/路径字符集、flag 跨行
-# 唯一且不与引擎保留参数冲突、(文件/数据件,门控) 唯一、同文件 lifecycle 一致、未定义门控
-# 引用、零文件门控（文件段与数据段并集计数）、ip_data 源/落位路径形态（多段 token，禁 ..
-# 段与斜杠异常；落位路径跨行唯一且不侵入脚本落位目录）——先例 generate-module-map.sh
-# 对 module-map.rules 的处理。
-
+# 字段数、gate/flag/lifecycle/路径字符集、flag 跨行唯一、(文件/数据件,门控) 唯一、
+# 同文件 lifecycle 一致、未定义门控引用、零文件门控、ip_data 落位路径形态与跨行唯一。
 ip_bad=$(LC_ALL=C awk -F'\t' -v scripts_rel="$scripts_dir_rel" '
   function bad(msg) { printf "%s第 %d 行: %s\n", seg, FNR, msg; badn++ }
   function segok(p,   n, i, arr) {
@@ -322,7 +285,7 @@ ip_bad=$(LC_ALL=C awk -F'\t' -v scripts_rel="$scripts_dir_rel" '
     if (NF != 3) { bad("ip_gate 字段数 " NF "（预期 3）"); next }
     if ($1 !~ /^[a-z][a-z0-9-]*$/) { bad("gate token 不合预期（小写字母开头，小写字母/数字/连字符）: " $1); next }
     if ($2 !~ /^--[a-z][a-z0-9-]*$/) { bad("flag 不合预期（-- 加小写 token）: " $2); next }
-    if ($2 == "--target" || $2 == "-h" || $2 == "--help") { bad("flag 与引擎保留参数冲突: " $2); next }
+    if ($2 == "--target" || $2 == "-h" || $2 == "--help" || $2 == "--follow-lag") { bad("flag 与引擎保留参数冲突: " $2); next }
     if ($3 == "") { bad("ip_gate 缺说明"); next }
     if ($1 in gseen) { bad("gate 跨行重复定义: " $1) } else { gseen[$1] = 1 }
     if ($2 in fseen) { bad("flag 跨行重复定义: " $2) } else { fseen[$2] = 1 }
@@ -340,10 +303,9 @@ ip_bad=$(LC_ALL=C awk -F'\t' -v scripts_rel="$scripts_dir_rel" '
     if ($1 in flc && flc[$1] != $2) { bad("同文件跨行 lifecycle 不一致: " $1 "（" flc[$1] " vs " $2 "）") }
     flc[$1] = $2
     gcount[$3]++
-    ord[++n] = $0
     next
   }
-  {
+  fidx == 3 {
     seg = "数据段"
     if (NF != 5) { bad("ip_data 字段数 " NF "（预期 5）"); next }
     if ($1 !~ /^agent-up\// || !segok($1)) { bad("源路径不合预期（须 agent-up/ 前缀多段路径，各段字母/数字起点 token，禁 .. 段与斜杠异常）: " $1); next }
@@ -358,7 +320,6 @@ ip_bad=$(LC_ALL=C awk -F'\t' -v scripts_rel="$scripts_dir_rel" '
     dtgt[$1] = $2
     if ($2 in tseen) { bad("落位路径跨行重复（两数据件写同一目的地）: " $2) } else { tseen[$2] = 1 }
     dgcount[$4]++
-    dord[++dn] = $0
     next
   }
   END {
@@ -374,12 +335,45 @@ if [ -n "$ip_bad" ]; then
   printf '%s\n' "$ip_bad" >&2
   exit 2
 fi
+# 脚手架段单独校验（避免空数据段造成段序错位）：源须为 references/templates/ 单段文件，
+# 落位路径多段 token，引用门控须已定义，落位路径跨行唯一、同源跨行落位一致。
+ip_scaf_bad=$(LC_ALL=C awk -F'\t' '
+  function bad(msg) { printf "脚手架段第 %d 行: %s\n", FNR, msg; badn++ }
+  function segok(p,   n, i, arr) {
+    if (p ~ /\/\//) return 0
+    if (p ~ /\/$/) return 0
+    n = split(p, arr, "/")
+    if (n < 1) return 0
+    for (i = 1; i <= n; i++) if (arr[i] !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) return 0
+    return 1
+  }
+  NR == FNR { g[$1] = 1; next }
+  {
+    if (NF != 4) { bad("ip_scaffold 字段数 " NF "（预期 4）"); next }
+    if ($1 !~ /^agent-up\/references\/templates\/[A-Za-z0-9][A-Za-z0-9._-]*$/) { bad("模板源路径不合预期（须 agent-up/references/templates/ 前缀加单段文件名）: " $1); next }
+    if (!segok($2)) { bad("落位路径不合预期（须目标根相对多段路径，禁前导斜杠、.. 段与斜杠异常）: " $2); next }
+    if (!($3 in g)) { bad("引用未定义门控: " $3); next }
+    if ($4 == "") { bad("ip_scaffold 缺说明"); next }
+    if (($2 in tsrc) && tsrc[$2] != $1) { bad("脚手架落位路径跨行冲突（同一目的地来自不同模板）: " $2) }
+    tsrc[$2] = $1
+    if ($1 in stgt && stgt[$1] != $2) { bad("同模板源跨行落位路径不一致: " $1) }
+    stgt[$1] = $2
+    next
+  }
+  END { if (badn > 0) exit 1 }
+' "$tmp_gates" "$tmp_scaffold") || true
+if [ -n "$ip_scaf_bad" ]; then
+  printf 'install: FAIL: 安装政策规则表脚手架段不合预期: %s\n' "$rules_path" >&2
+  printf '%s\n' "$ip_scaf_bad" >&2
+  exit 2
+fi
 
 # ---- 参数解析（门控 flag 自规则表读取，引擎零门控专名）----
 
 target=''
 enabled=''
 follow_lag=0
+gate_flags=0
 while [ $# -gt 0 ]; do
   case $1 in
     --target)
@@ -407,6 +401,7 @@ while [ $# -gt 0 ]; do
       case "$hit" in
         *"$NL"*) die2 "flag 命中多个门控（规则表 flag 重复）: $1" ;;
       esac
+      gate_flags=$((gate_flags + 1))
       case " $enabled " in
         *" $hit "*) ;;
         *) enabled="$enabled $hit" ;;
@@ -415,22 +410,28 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
-if [ -z "$target" ]; then
-  usage >&2
-  die2 '缺少 --target <dir>'
-fi
-if [ -z "$(printf '%s' "$enabled" | tr -d ' ')" ]; then
-  usage >&2
-  die2 '零启用门控：至少给出一个门控 flag（本包登记的 flag 见同目录 install-policy.rules）'
+# 零门控开关＝全装（票 354）：启用集合＝规则表登记的全部门控。
+if [ "$gate_flags" -eq 0 ]; then
+  enabled=$(LC_ALL=C awk -F'\t' 'BEGIN { ORS = " " } { print $1 }' "$tmp_gates")
+  enabled=${enabled% }
 fi
 enabled=${enabled# }
+# 全装判定（用于首装提示措辞）：启用集合与规则表全部门控一致才算全装。
+all_gates_sorted=$(LC_ALL=C awk -F'\t' 'NF { print $1 }' "$tmp_gates" | LC_ALL=C sort)
+enabled_sorted=$(printf '%s\n' "$enabled" | tr ' ' '\n' | LC_ALL=C sort)
+full_install=0
+if [ -n "$all_gates_sorted" ] && [ "$all_gates_sorted" = "$enabled_sorted" ]; then
+  full_install=1
+fi
+# --target 缺省＝当前目录（空目录零参数安装即全装）。
+if [ -z "$target" ]; then
+  target=$(pwd)
+fi
 
 # ---- 包内误运行守卫与目标解析（fail-closed，exit 1）----
 
 # worktree 自拒（R-DP-036；票 349 起判定按本脚本自身位置，不看当前工作目录）：站内
 # 副本在主检出跑也拒、主检出副本在站内跑照常——安全边界随脚本走，换目录绕不过。
-# 判别：解析脚本真实路径（逐级 readlink）所在目录的 git-dir ≠ git-common-dir 即
-# 链接 worktree 内的副本；非 Git 语境不适用本守卫照常走。
 _it_self=$script_dir/$(basename "$0")
 while [ -L "$_it_self" ]; do
   _it_link=$(readlink "$_it_self") || break
@@ -458,11 +459,8 @@ fi
 
 [ -d "$target" ] || die1 "目标目录不存在: $target"
 target_abs=$(CDPATH='' cd -P "$target" && pwd) || die1 "目标目录不可进入: $target"
-# 包内误运行守卫（票 124 精确化）：拦截面＝真正的自写/自毁场景，不以仓根存在包文件一票
-# 否决——源仓/含包副本的仓落位目的地（rules/implementation/scripts/）与复制基线
-# （agent-up/scripts/）是不同目录，属合法落位（升级流程 §4 步骤 1 依赖此路径）。
-# 三条拒绝：①target 含裸 SKILL.md（target 即包根本体，复制会污染包）；②target＝本脚本
-# 所在目录；③target 落位目录＝本脚本所在目录（cp 源与目的地同一，自写复制基线）。
+# 包内误运行守卫：拦自写自毁三场景（target 即包根本体／target＝本脚本所在目录／
+# target 落位目录＝本脚本所在目录）。
 if [ -e "$target_abs/SKILL.md" ]; then
   die1 "包内误运行守卫：目标含裸 SKILL.md（疑似包根本体）: $target_abs"
 fi
@@ -474,8 +472,7 @@ if [ -n "$_it_dst" ] && [ "$_it_dst" = "$script_dir" ]; then
   die1 "包内误运行守卫：目标落位目录即本脚本所在目录（复制源＝目的地，自写复制基线）: $target_abs/$scripts_dir_rel"
 fi
 
-# ---- 装机指纹锁准备（票 347：唯一路径＝<target>/rules/implementation/scripts/.install-state；
-#      SHA-256 工具链全缺则锁停用（不落弱哈希兜底），安装侧不写锁仅 NOTE）----
+# ---- 装机指纹锁准备（票 347：唯一路径＝<target>/rules/implementation/scripts/.install-state）----
 lock_rel="${scripts_dir_rel}/.install-state"
 lock_path="$target_abs/$lock_rel"
 lock_enabled=0
@@ -487,8 +484,9 @@ else
 fi
 install_date=$(date +%Y-%m-%d)
 install_lag_repo=$target_abs
+dst_dir="$target_abs/${scripts_dir_rel}"
 
-# ---- 复制集合选取（按启用门控取行，按文件路径去重）----
+# ---- 复制集合选取（按启用门控取行，按文件路径/落位路径去重）----
 
 plan=$(LC_ALL=C awk -F'\t' -v en="$enabled" '
   BEGIN {
@@ -507,8 +505,6 @@ plan=$(LC_ALL=C awk -F'\t' -v en="$enabled" '
 ' "$tmp_rows")
 [ -n "$plan" ] || die1 '启用门控未选中任何文件（规则表与门控状态不一致）——fail-closed'
 
-# 数据件集合选取（按启用门控取 ip_data 行，按源路径去重；空集合合法＝规则表未登记
-# 数据件。安装后运行时依赖闭包的承载面：数据件随消费脚本同门控复制）。
 plan_data=$(LC_ALL=C awk -F'\t' -v en="$enabled" '
   BEGIN {
     n = split(en, ev, " ")
@@ -525,20 +521,52 @@ plan_data=$(LC_ALL=C awk -F'\t' -v en="$enabled" '
   }
 ' "$tmp_data")
 
-# ---- 预检（先于任何写入：源缺失/目标同名件漂移即停，零半套）----
-# --follow-lag（票 347）：仅带该参数时，对「已存在且与基线不一致」的目标件逐件查装机
-# 指纹锁三条件放行（锁记录合法＋该件指纹与锁一致＋该件相对 HEAD 无未提交改动），放行
-# 件记入 tmp_lag 待复制循环覆盖；不成立件计入 lag_conflict 独立 die1（指名原因）。
-# 不带该参数时行为与输出逐字节不变（conflict 原样）。
+plan_scaffold=$(LC_ALL=C awk -F'\t' -v en="$enabled" '
+  BEGIN {
+    n = split(en, ev, " ")
+    for (i = 1; i <= n; i++) on[ev[i]] = 1
+  }
+  {
+    if ($3 in on) {
+      if (!($2 in sel)) { sel[$2] = 1; ord[++k] = $2; src[$2] = $1; hit[$2] = $3; note[$2] = $4 }
+      else hit[$2] = hit[$2] " " $3
+    }
+  }
+  END {
+    for (i = 1; i <= k; i++) printf "%s\t%s\t%s\t%s\n", ord[i], src[ord[i]], hit[ord[i]], note[ord[i]]
+  }
+' "$tmp_scaffold")
+
+n_scripts=$(printf '%s\n' "$plan" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
+n_data=$(printf '%s\n' "$plan_data" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
+n_scaffold=$(printf '%s\n' "$plan_scaffold" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
+n_total=$((n_scripts + n_data + n_scaffold))
+
+# ---- 预检（先于任何写入：源缺失／目标路径形态／目标目录可写性；失败指名并零半套）----
+# --follow-lag（票 347）：已存在且与基线不一致的目标件逐件查锁三条件，放行件记入 tmp_lag
+# 待复制循环覆盖；不成立件计入 lag_conflict 独立 die1。不带该参数时不一致件＝保留件：
+# 逐条点名、原文件进备份目录、不覆盖（exit 0）。
 
 missing_src=''
-conflict=''
+nonfile=''
 lag_conflict=''
+prefail=''
+pre_existing=0
 sep='
 '
 if [ "$follow_lag" -eq 1 ] && [ -f "$lock_path" ]; then
   install_lock_state=$(install_parse_lock "$lock_path" "$tmp_lock_old")
 fi
+# 记录需要写入的目标目录（dir<TAB>样件相对路径），供写探测去重。
+writedirs=''
+install_need_dir() {
+  _nd_dir=$1
+  _nd_sample=$2
+  case "$writedirs" in
+    *"$_nd_dir$TAB"*) : ;;
+    *) writedirs="$writedirs$_nd_dir$TAB$_nd_sample$NL" ;;
+  esac
+}
 oldifs=$IFS
 IFS=$NL
 for row in $plan; do
@@ -547,20 +575,27 @@ for row in $plan; do
   base=${p##*/}
   src="$script_dir/$base"
   dst="$target_abs/${scripts_dir_rel}/$base"
+  rel="${scripts_dir_rel}/$base"
   if [ ! -f "$src" ]; then
-    missing_src="$missing_src$sep  - ${p}（包内缺失: ${src}）"
+    missing_src="$missing_src$sep  - ${p}（包内缺失: ${src}；处置建议：重拉/重装技能包后重跑）"
   fi
-  if [ -e "$dst" ] && ! cmp -s "$src" "$dst"; then
-    if [ "$follow_lag" -eq 1 ]; then
-      _verdict=$(install_lag_verdict "${scripts_dir_rel}/${base}" "$dst" "$tmp_lock_old")
-      if [ "$_verdict" = 'OK' ]; then
-        printf '%s\n' "${scripts_dir_rel}/${base}" >> "$tmp_lag"
-      else
-        lag_conflict="$lag_conflict$sep  - ${base}（${_verdict}）"
+  if [ -L "$dst" ] || { [ -e "$dst" ] && [ ! -f "$dst" ]; }; then
+    nonfile="$nonfile$sep  - ${rel}（目标同名路径不是普通文件；处置建议：移走该路径后重跑，本次零写入）"
+  elif [ -e "$dst" ]; then
+    pre_existing=1
+    if ! cmp -s "$src" "$dst"; then
+      if [ "$follow_lag" -eq 1 ]; then
+        _verdict=$(install_lag_verdict "$rel" "$dst" "$tmp_lock_old")
+        if [ "$_verdict" = 'OK' ]; then
+          printf '%s\n' "$rel" >> "$tmp_lag"
+        else
+          lag_conflict="$lag_conflict$sep  - ${base}（${_verdict}；处置建议：先 reconcile 该件或去掉 --follow-lag 重跑）"
+        fi
       fi
-    else
-      conflict="$conflict$sep  - ${base}（目标已存在且与包内基线不一致——人工漂移，reconcile 纪律不覆盖）"
+      install_need_dir "$dst_dir" "$rel"
     fi
+  else
+    install_need_dir "$(dirname "$dst")" "$rel"
   fi
 done
 IFS=$NL
@@ -572,44 +607,156 @@ for row in $plan_data; do
   src="$pkg_root_dir/${p#agent-up/}"
   dst="$target_abs/$tgt"
   if [ ! -f "$src" ]; then
-    missing_src="$missing_src$sep  - ${p}（包内缺失: ${src}）"
+    missing_src="$missing_src$sep  - ${p}（包内缺失: ${src}；处置建议：重拉/重装技能包后重跑）"
   fi
-  if [ -e "$dst" ] && ! cmp -s "$src" "$dst"; then
-    if [ "$follow_lag" -eq 1 ]; then
-      _verdict=$(install_lag_verdict "$tgt" "$dst" "$tmp_lock_old")
-      if [ "$_verdict" = 'OK' ]; then
-        printf '%s\n' "$tgt" >> "$tmp_lag"
-      else
-        lag_conflict="$lag_conflict$sep  - ${tgt}（${_verdict}）"
+  if [ -L "$dst" ] || { [ -e "$dst" ] && [ ! -f "$dst" ]; }; then
+    nonfile="$nonfile$sep  - ${tgt}（目标同名路径不是普通文件；处置建议：移走该路径后重跑，本次零写入）"
+  elif [ -e "$dst" ]; then
+    pre_existing=1
+    if ! cmp -s "$src" "$dst"; then
+      if [ "$follow_lag" -eq 1 ]; then
+        _verdict=$(install_lag_verdict "$tgt" "$dst" "$tmp_lock_old")
+        if [ "$_verdict" = 'OK' ]; then
+          printf '%s\n' "$tgt" >> "$tmp_lag"
+        else
+          lag_conflict="$lag_conflict$sep  - ${tgt}（${_verdict}；处置建议：先 reconcile 该件或去掉 --follow-lag 重跑）"
+        fi
       fi
-    else
-      conflict="$conflict$sep  - ${tgt}（目标已存在且与包内基线不一致——人工漂移，reconcile 纪律不覆盖）"
+      install_need_dir "$dst_dir" "$tgt"
     fi
+  else
+    install_need_dir "$(dirname "$dst")" "$tgt"
+  fi
+done
+IFS=$NL
+for row in $plan_scaffold; do
+  IFS=$oldifs
+  tgt=${row%%"$TAB"*}
+  rest=${row#*"$TAB"}
+  p=${rest%%"$TAB"*}
+  src="$pkg_root_dir/${p#agent-up/}"
+  dst="$target_abs/$tgt"
+  if [ ! -f "$src" ]; then
+    missing_src="$missing_src$sep  - ${p}（包内缺失: ${src}；处置建议：重拉/重装技能包后重跑）"
+  fi
+  if [ -L "$dst" ] || { [ -e "$dst" ] && [ ! -f "$dst" ]; }; then
+    nonfile="$nonfile$sep  - ${tgt}（目标同名路径不是普通文件；处置建议：移走该路径后重跑，本次零写入）"
+  elif [ -e "$dst" ]; then
+    pre_existing=1
+  else
+    install_need_dir "$(dirname "$dst")" "$tgt"
   fi
 done
 IFS=$oldifs
+if [ -f "$lock_path" ]; then
+  pre_existing=1
+fi
 if [ -n "$missing_src" ]; then
   die1 "复制源缺失（fail-closed，零半套）:$missing_src"
 fi
-if [ -n "$conflict" ]; then
-  die1 "目标同名件与包内基线不一致（fail-closed，零半套，请先走 reconcile 处理漂移）:$conflict"
+if [ -n "$nonfile" ]; then
+  die1 "目标同名路径不是普通文件（fail-closed，零半套）:$nonfile"
 fi
 if [ -n "$lag_conflict" ]; then
   die1 "装机指纹锁放行不成立（--follow-lag 写面 fail-closed，零覆盖零半套）:$lag_conflict"
 fi
+# 写探测：对每个将写入的目录（或其最近的已存在祖先）做一次临时件创建与删除；失败即
+# 指名受影响样件与目录、给处置建议，零写入（探测件创建后立即删除，不留任何安装件）。
+IFS=$NL
+for wd_row in $writedirs; do
+  IFS=$oldifs
+  [ -n "$wd_row" ] || continue
+  wd_dir=${wd_row%%"$TAB"*}
+  wd_sample=${wd_row#*"$TAB"}
+  _wd_probe=$wd_dir
+  while [ -n "$_wd_probe" ] && [ ! -e "$_wd_probe" ]; do
+    _wd_probe=$(dirname "$_wd_probe")
+  done
+  if [ -z "$_wd_probe" ] || [ ! -d "$_wd_probe" ] || [ ! -w "$_wd_probe" ]; then
+    prefail="$prefail$sep  - ${wd_sample}（目标目录不可写: ${wd_dir}；处置建议：修正目录权限后重跑，本次零写入）"
+    continue
+  fi
+  if ! _wd_touch=$(mktemp "$_wd_probe/.install-write-probe.XXXXXX" 2>/dev/null); then
+    prefail="$prefail$sep  - ${wd_sample}（目标目录不可写: ${wd_dir}；处置建议：修正目录权限后重跑，本次零写入）"
+    continue
+  fi
+  rm -f "$_wd_touch"
+done
+IFS=$oldifs
+if [ -n "$prefail" ]; then
+  die1 "目标目录不可写（fail-closed，零半套）:$prefail"
+fi
 
-# ---- 复制与逐件 cmp 核验（目标 scripts/ 缺失时创建并提示 README 事项）----
+first_install=0
+if [ "$pre_existing" -eq 0 ]; then
+  first_install=1
+fi
+
+# ---- 复制与逐件 cmp 核验（新件复制、跟新件覆盖、保留件备份后不动；失败回滚零半套）----
 
 dst_dir="$target_abs/${scripts_dir_rel}"
 created_scripts=0
+copied=0
+skipped=0
+copied_data=0
+skipped_data=0
+updated=0
+preserved=0
+scaffold_copied=0
+scaffold_skipped=0
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+backup_root_rel="${scripts_dir_rel}/.install-backup/${stamp}"
+backup_dir="$target_abs/$backup_root_rel"
+changes_root_rel="${scripts_dir_rel}/.install-changes"
+changes_file="$target_abs/$changes_root_rel/${stamp}.txt"
+changes_file_rel="${changes_root_rel}/${stamp}.txt"
+backup_used=0
+
+# install_put <源> <目标>：同目录临时件复制＋cmp 自证＋mv 原子落位；失败清理临时件返回 1。
+install_put() {
+  _ip_d=$(dirname "$2")
+  _ip_t=$(mktemp "$_ip_d/.install-copy.XXXXXX" 2>/dev/null) || return 1
+  if cp "$1" "$_ip_t" && cmp -s "$1" "$_ip_t" && mv -f "$_ip_t" "$2"; then
+    return 0
+  fi
+  rm -f "$_ip_t"
+  return 1
+}
+
+# install_backup <仓根相对路径>：把目标现件复制进本次备份目录；失败返回 1。
+install_backup() {
+  _ib_dst="$backup_dir/$1"
+  mkdir -p "$(dirname "$_ib_dst")" || return 1
+  cp -p "$target_abs/$1" "$_ib_dst" || return 1
+  backup_used=1
+  return 0
+}
+
+# 失败回滚：删除本次新建的文件、把本次跟新覆盖的件从备份还原；保留件与既有件不动。
+install_rollback() {
+  if [ -s "$tmp_created" ]; then
+    while IFS= read -r _rbc; do
+      [ -n "$_rbc" ] && rm -f "$target_abs/$_rbc"
+    done < "$tmp_created"
+  fi
+  if [ -s "$tmp_replaced" ]; then
+    while IFS='|' read -r _rbr _rbk; do
+      [ -n "$_rbr" ] && cp -p "$_rbk" "$target_abs/$_rbr" 2>/dev/null || :
+    done < "$tmp_replaced"
+  fi
+}
+
+# install_fail <件> <原因>：回滚后 fail-closed，报文含停在哪件、为什么、怎么办、其余未动。
+install_fail() {
+  install_rollback
+  die1 "复制失败（fail-closed，本次已回滚、其余件未动——零半套）: $1（原因: $2；处置建议: 修正该件/目标后重跑）"
+}
+
 if [ ! -d "$dst_dir" ]; then
   mkdir -p "$dst_dir" || die1 "目标落位目录创建失败: $dst_dir"
   created_scripts=1
 fi
-[ -w "$dst_dir" ] || die1 "目标落位目录不可写: $dst_dir"
 
-copied=0
-skipped=0
 IFS=$NL
 for row in $plan; do
   IFS=$oldifs
@@ -622,47 +769,69 @@ for row in $plan; do
   base=${p##*/}
   src="$script_dir/$base"
   dst="$dst_dir/$base"
+  rel="${scripts_dir_rel}/${base}"
   if [ -e "$dst" ]; then
-    if [ "$follow_lag" -eq 1 ] && grep -Fxq "${scripts_dir_rel}/${base}" "$tmp_lag"; then
-      printf 'install: FOLLOW-LAG: %s（滞后件跟新：装机指纹一致，覆盖为包新基线）\n' "$base"
-      cp "$src" "$dst" || die1 "复制失败: $p -> $dst"
-      if ! cmp -s "$src" "$dst"; then
-        die1 "cmp 核验失败（复制后与基线字节不一致）: $dst"
-      fi
-      printf 'install: OK: %s -> %s（lifecycle %s；门控 %s；%s）\n' "$p" "$dst" "$lc" "$gates" "$note"
-      printf '%s\n' "$row" >> "$tmp_copied"
-      copied=$((copied + 1))
-    else
-      printf 'install: SKIP: %s（目标已存在且与基线字节一致，幂等跳过）\n' "$base"
+    if cmp -s "$src" "$dst"; then
       skipped=$((skipped + 1))
+      # 幂等跳过件在「本次确有写入」的锁写轮次中一并记指纹（锁丢失/损坏时可借任一
+      # 变更轮重建全集记录；零变化轮次不进锁写段，见下方零变化提前返回）。
+      if [ "$lock_enabled" -eq 1 ]; then
+        if _fp=$(sha256_of "$src"); then
+          printf '%s\t%s\t%s\t%s\n' 'sha256' "$rel" "$_fp" "$install_date" >> "$tmp_lock_new"
+        else
+          lock_enabled=0
+          lock_disable_reason='hash-fail'
+        fi
+      fi
+    elif [ "$follow_lag" -eq 1 ] && grep -Fxq "$rel" "$tmp_lag"; then
+      if ! install_backup "$rel"; then
+        install_fail "$rel" "跟新前备份原文件失败（备份目录 $backup_root_rel）"
+      fi
+      printf '%s\n' "$rel|$backup_dir/$rel" >> "$tmp_replaced"
+      if ! install_put "$src" "$dst"; then
+        install_fail "$rel" "复制或 cmp 核验失败（包内基线 $p）"
+      fi
+      printf 'install: FOLLOW-LAG: %s（滞后件跟新：装机指纹一致，原文件已备份: %s；覆盖为包新基线）\n' "$base" "$backup_root_rel/$rel"
+      updated=$((updated + 1))
+      printf '%s\n' "$row" >> "$tmp_copied"
+      printf '跟新\t%s\t备份\t%s\n' "$rel" "$backup_root_rel/$rel" >> "$tmp_changes"
+      if [ "$lock_enabled" -eq 1 ]; then
+        if _fp=$(sha256_of "$src"); then
+          printf '%s\t%s\t%s\t%s\n' 'sha256' "$rel" "$_fp" "$install_date" >> "$tmp_lock_new"
+        else
+          lock_enabled=0
+          lock_disable_reason='hash-fail'
+        fi
+      fi
+    else
+      if ! install_backup "$rel"; then
+        install_fail "$rel" "保留件备份原文件失败（备份目录 $backup_root_rel）"
+      fi
+      printf 'install: 保留: %s（与包内基线不同；未覆盖；原文件已备份: %s）\n' "$rel" "$backup_root_rel/$rel"
+      preserved=$((preserved + 1))
+      printf '保留\t%s\t备份\t%s\n' "$rel" "$backup_root_rel/$rel" >> "$tmp_changes"
     fi
   else
-    cp "$src" "$dst" || die1 "复制失败: $p -> $dst"
-    if ! cmp -s "$src" "$dst"; then
-      die1 "cmp 核验失败（复制后与基线字节不一致）: $dst"
+    if ! install_put "$src" "$dst"; then
+      install_fail "$rel" "复制或 cmp 核验失败（包内基线 $p）"
     fi
+    printf '%s\n' "$rel" >> "$tmp_created"
     printf 'install: OK: %s -> %s（lifecycle %s；门控 %s；%s）\n' "$p" "$dst" "$lc" "$gates" "$note"
     printf '%s\n' "$row" >> "$tmp_copied"
+    printf '新增\t%s\n' "$rel" >> "$tmp_changes"
     copied=$((copied + 1))
-  fi
-  # 装机指纹累计（票 347：复制与 SKIP 两分支同录；SKIP 件与包内基线字节一致已由预检
-  # 保证，指纹取包内源件即等价于落地件；计算失败＝锁停用＋NOTE，安装继续）
-  if [ "$lock_enabled" -eq 1 ]; then
-    if _fp=$(sha256_of "$src"); then
-      printf '%s\t%s\t%s\t%s\n' 'sha256' "${scripts_dir_rel}/${base}" "$_fp" "$install_date" >> "$tmp_lock_new"
-    else
-      lock_enabled=0
-      lock_disable_reason='hash-fail'
-      printf 'install: NOTE: SHA-256 指纹计算失败（%s）——本次安装不写装机指纹锁，安装继续\n' "$src"
+    if [ "$lock_enabled" -eq 1 ]; then
+      if _fp=$(sha256_of "$src"); then
+        printf '%s\t%s\t%s\t%s\n' 'sha256' "$rel" "$_fp" "$install_date" >> "$tmp_lock_new"
+      else
+        lock_enabled=0
+        lock_disable_reason='hash-fail'
+      fi
     fi
   fi
 done
-IFS=$oldifs
 
-# ---- 数据件复制与逐件 cmp 核验（安装后运行时依赖闭包；落位目录缺失即创建）----
-
-copied_data=0
-skipped_data=0
+# 数据件复制与逐件 cmp 核验（安装后运行时依赖闭包）。
 IFS=$NL
 for row in $plan_data; do
   IFS=$oldifs
@@ -678,97 +847,171 @@ for row in $plan_data; do
   dst="$target_abs/$tgt"
   dst_parent=$(dirname "$dst")
   if [ ! -d "$dst_parent" ]; then
-    mkdir -p "$dst_parent" || die1 "目标数据目录创建失败: $dst_parent"
+    mkdir -p "$dst_parent" || install_fail "$tgt" "目标数据目录创建失败: $dst_parent"
     printf 'install: NOTE: %s 为本脚本新建（数据目录，无 README 生成义务）\n' "$dst_parent"
   fi
-  [ -w "$dst_parent" ] || die1 "目标数据目录不可写: $dst_parent"
   if [ -e "$dst" ]; then
-    if [ "$follow_lag" -eq 1 ] && grep -Fxq "$tgt" "$tmp_lag"; then
-      printf 'install: FOLLOW-LAG: %s（滞后件跟新：装机指纹一致，覆盖为包新基线）\n' "$tgt"
-      cp "$src" "$dst" || die1 "复制失败: $p -> $dst"
-      if ! cmp -s "$src" "$dst"; then
-        die1 "cmp 核验失败（复制后与基线字节不一致）: $dst"
-      fi
-      printf 'install: OK: %s -> %s（数据件，lifecycle %s；门控 %s；%s）\n' "$p" "$dst" "$lc" "$gates" "$note"
-      printf '%s\n' "$row" >> "$tmp_data_copied"
-      copied_data=$((copied_data + 1))
-    else
-      printf 'install: SKIP: %s（目标已存在且与基线字节一致，幂等跳过）\n' "$tgt"
+    if cmp -s "$src" "$dst"; then
       skipped_data=$((skipped_data + 1))
+      if [ "$lock_enabled" -eq 1 ]; then
+        if _fp=$(sha256_of "$src"); then
+          printf '%s\t%s\t%s\t%s\n' 'sha256' "$tgt" "$_fp" "$install_date" >> "$tmp_lock_new"
+        else
+          lock_enabled=0
+          lock_disable_reason='hash-fail'
+        fi
+      fi
+    elif [ "$follow_lag" -eq 1 ] && grep -Fxq "$tgt" "$tmp_lag"; then
+      if ! install_backup "$tgt"; then
+        install_fail "$tgt" "跟新前备份原文件失败（备份目录 $backup_root_rel）"
+      fi
+      printf '%s\n' "$tgt|$backup_dir/$tgt" >> "$tmp_replaced"
+      if ! install_put "$src" "$dst"; then
+        install_fail "$tgt" "复制或 cmp 核验失败（包内基线 $p）"
+      fi
+      printf 'install: FOLLOW-LAG: %s（滞后件跟新：装机指纹一致，原文件已备份: %s；覆盖为包新基线）\n' "$tgt" "$backup_root_rel/$tgt"
+      updated=$((updated + 1))
+      printf '%s\n' "$row" >> "$tmp_data_copied"
+      printf '跟新\t%s\t备份\t%s\n' "$tgt" "$backup_root_rel/$tgt" >> "$tmp_changes"
+      if [ "$lock_enabled" -eq 1 ]; then
+        if _fp=$(sha256_of "$src"); then
+          printf '%s\t%s\t%s\t%s\n' 'sha256' "$tgt" "$_fp" "$install_date" >> "$tmp_lock_new"
+        else
+          lock_enabled=0
+          lock_disable_reason='hash-fail'
+        fi
+      fi
+    else
+      if ! install_backup "$tgt"; then
+        install_fail "$tgt" "保留件备份原文件失败（备份目录 $backup_root_rel）"
+      fi
+      printf 'install: 保留: %s（与包内基线不同；未覆盖；原文件已备份: %s）\n' "$tgt" "$backup_root_rel/$tgt"
+      preserved=$((preserved + 1))
+      printf '保留\t%s\t备份\t%s\n' "$tgt" "$backup_root_rel/$tgt" >> "$tmp_changes"
     fi
   else
-    cp "$src" "$dst" || die1 "复制失败: $p -> $dst"
-    if ! cmp -s "$src" "$dst"; then
-      die1 "cmp 核验失败（复制后与基线字节不一致）: $dst"
+    if ! install_put "$src" "$dst"; then
+      install_fail "$tgt" "复制或 cmp 核验失败（包内基线 $p）"
     fi
+    printf '%s\n' "$tgt" >> "$tmp_created"
     printf 'install: OK: %s -> %s（数据件，lifecycle %s；门控 %s；%s）\n' "$p" "$dst" "$lc" "$gates" "$note"
     printf '%s\n' "$row" >> "$tmp_data_copied"
+    printf '新增\t%s\n' "$tgt" >> "$tmp_changes"
     copied_data=$((copied_data + 1))
-  fi
-  if [ "$lock_enabled" -eq 1 ]; then
-    if _fp=$(sha256_of "$src"); then
-      printf '%s\t%s\t%s\t%s\n' 'sha256' "$tgt" "$_fp" "$install_date" >> "$tmp_lock_new"
-    else
-      lock_enabled=0
-      lock_disable_reason='hash-fail'
-      printf 'install: NOTE: SHA-256 指纹计算失败（%s）——本次安装不写装机指纹锁，安装继续\n' "$src"
+    if [ "$lock_enabled" -eq 1 ]; then
+      if _fp=$(sha256_of "$src"); then
+        printf '%s\t%s\t%s\t%s\n' 'sha256' "$tgt" "$_fp" "$install_date" >> "$tmp_lock_new"
+      else
+        lock_enabled=0
+        lock_disable_reason='hash-fail'
+      fi
     fi
+  fi
+done
+
+# 脚手架件：缺失才从模板补位；已存在即跳过，绝不重写、不合并（无内容比较、无备份）。
+IFS=$NL
+for row in $plan_scaffold; do
+  IFS=$oldifs
+  tgt=${row%%"$TAB"*}
+  rest=${row#*"$TAB"}
+  p=${rest%%"$TAB"*}
+  rest=${rest#*"$TAB"}
+  gates=${rest%%"$TAB"*}
+  note=${rest##*"$TAB"}
+  src="$pkg_root_dir/${p#agent-up/}"
+  dst="$target_abs/$tgt"
+  dst_parent=$(dirname "$dst")
+  if [ -e "$dst" ]; then
+    scaffold_skipped=$((scaffold_skipped + 1))
+  else
+    if [ ! -d "$dst_parent" ]; then
+      mkdir -p "$dst_parent" || install_fail "$tgt" "目标脚手架目录创建失败: $dst_parent"
+      printf 'install: NOTE: %s 为本脚本新建（脚手架目录）\n' "$dst_parent"
+    fi
+    if ! install_put "$src" "$dst"; then
+      install_fail "$tgt" "脚手架件复制或 cmp 核验失败（模板 $p）"
+    fi
+    printf '%s\n' "$tgt" >> "$tmp_created"
+    printf 'install: OK: %s -> %s（脚手架件；存在即跳过语义；门控 %s；%s）\n' "$p" "$dst" "$gates" "$note"
+    printf '新增\t%s\n' "$tgt" >> "$tmp_changes"
+    scaffold_copied=$((scaffold_copied + 1))
   fi
 done
 IFS=$oldifs
 
-if [ "$created_scripts" -eq 1 ]; then
-  printf "install: NOTE: %s 为本脚本新建——需生成 ${scripts_readme_rel}（目录索引；README 生成不归本脚本，由执行体按包内模板补齐）\n" "$dst_dir"
+# 脚手架段全部被跳过时，若 dh 目录先前不存在，不额外创建（零写入语义）。
+
+# ---- 零变化：只打一行无变化提示，不写任何件（锁也不刷新，票 354 AC2）----
+if [ $((copied + copied_data + updated + preserved + scaffold_copied)) -eq 0 ]; then
+  printf 'install: 无变化：%s 件均已在位（能力件与包内基线一致，脚手架件存在即跳过），未写入任何文件。\n' "$n_total"
+  exit 0
 fi
 
-# ---- 装机指纹锁合并写入（票 347 §9：全部复制与 cmp 核验通过后一次性原子落盘；预检
-#      冲突或复制中途 die1 到不了这里＝零锁写入，零半套纪律延伸到锁）----
-# 合并语义：本次安装计划内（含 SKIP）按键覆盖，计划外既有记录原样保留（分套门控天然
-# 支持）；旧锁读面 fail-soft（坏行丢弃＋NOTE，整体不可解析重建＋NOTE）；写同目录临时件
-# 后 mv 原子落盘；锁任何写失败只 NOTE，安装照常收尾（锁是辅助证据非载荷）。
-lock_write_done=0
-if [ "$lock_enabled" -eq 1 ]; then
-  if [ -f "$lock_path" ]; then
-    install_lock_state=$(install_parse_lock "$lock_path" "$tmp_lock_old")
-    case $install_lock_state in
-      legal) : ;;
-      badline)
-        printf 'install: NOTE: 既有装机指纹锁含不合法行（fail-soft：坏行已丢弃，合法记录保留合并）\n'
-        ;;
-      *)
-        printf 'install: NOTE: 既有装机指纹锁不可解析（本次重建为合法内容）\n'
-        : > "$tmp_lock_old"
-        ;;
-    esac
+if [ "$created_scripts" -eq 1 ]; then
+  printf "install: NOTE: %s 为本脚本新建——目录索引 %s 由脚手架件随安装补位（存在即跳过）\n" "$dst_dir" "$scripts_readme_rel"
+fi
+
+# ---- 变更清单（升级运行留档；首装不写）----
+changes_written=0
+if [ "$first_install" -eq 0 ] && [ -s "$tmp_changes" ]; then
+  if mkdir -p "$target_abs/$changes_root_rel" 2>/dev/null; then
+    {
+      printf '# install 变更清单 %s（新增 %s、跟新 %s、保留 %s；备份目录 %s）\n' \
+        "$stamp" "$((copied + copied_data + scaffold_copied))" "$updated" "$preserved" "$backup_root_rel"
+      cat "$tmp_changes"
+    } > "$changes_file" 2>/dev/null && changes_written=1
   fi
-  lock_stage=$(mktemp "$dst_dir/.install-state.XXXXXX") || lock_stage=''
-  if [ -n "$lock_stage" ]; then
-    # shellcheck disable=SC2016  # awk 程序刻意单引号形态：程序内 $2 等禁 shell 展开（形态必需非缺陷）
-    if LC_ALL=C awk -F'\t' 'NR == FNR { new[$2] = 1; print; next } !($2 in new) { print }' \
-      "$tmp_lock_new" "$tmp_lock_old" > "$lock_stage"; then
-      if mv -f "$lock_stage" "$lock_path"; then
-        lock_write_done=1
-        lock_stage=''
+  if [ "$changes_written" -eq 0 ]; then
+    printf 'install: NOTE: 变更清单写入失败（%s）——不影响安装结果\n' "$changes_file_rel"
+  fi
+fi
+
+# ---- 装机指纹锁合并写入（仅实际装入/跟新内容时；零变化重装不写锁）----
+lock_write_done=0
+if [ $((copied + copied_data + updated)) -gt 0 ]; then
+  if [ "$lock_enabled" -eq 1 ]; then
+    if [ -f "$lock_path" ]; then
+      install_lock_state=$(install_parse_lock "$lock_path" "$tmp_lock_old")
+      case $install_lock_state in
+        legal) : ;;
+        badline)
+          printf 'install: NOTE: 既有装机指纹锁含不合法行（fail-soft：坏行已丢弃，合法记录保留合并）\n'
+          ;;
+        *)
+          printf 'install: NOTE: 既有装机指纹锁不可解析（本次重建为合法内容）\n'
+          : > "$tmp_lock_old"
+          ;;
+      esac
+    fi
+    lock_stage=$(mktemp "$dst_dir/.install-state.XXXXXX") || lock_stage=''
+    if [ -n "$lock_stage" ]; then
+      # shellcheck disable=SC2016  # awk 程序刻意单引号形态：程序内 $2 等禁 shell 展开（形态必需非缺陷）
+      if LC_ALL=C awk -F'\t' 'NR == FNR { new[$2] = 1; print; next } !($2 in new) { print }' \
+        "$tmp_lock_new" "$tmp_lock_old" > "$lock_stage"; then
+        if mv -f "$lock_stage" "$lock_path"; then
+          lock_write_done=1
+          lock_stage=''
+        else
+          printf 'install: NOTE: 装机指纹锁原子落盘失败（mv）——锁不写，安装照常收尾\n'
+        fi
       else
-        printf 'install: NOTE: 装机指纹锁原子落盘失败（mv）——锁不写，安装照常收尾\n'
+        printf 'install: NOTE: 装机指纹锁合并失败——锁不写，安装照常收尾\n'
       fi
     else
-      printf 'install: NOTE: 装机指纹锁合并失败——锁不写，安装照常收尾\n'
+      printf 'install: NOTE: 装机指纹锁临时件创建失败——锁不写，安装照常收尾\n'
     fi
-  else
-    printf 'install: NOTE: 装机指纹锁临时件创建失败——锁不写，安装照常收尾\n'
+  elif [ "$lock_disable_reason" = 'no-tool' ]; then
+    printf 'install: NOTE: 未找到可用 SHA-256 工具（sha256sum/shasum/cksum -a sha256/openssl 任一）——本次安装不写装机指纹锁（消费仓按缺锁现口径对账）\n'
   fi
-elif [ "$lock_disable_reason" = 'no-tool' ]; then
-  printf 'install: NOTE: 未找到可用 SHA-256 工具（sha256sum/shasum/cksum -a sha256/openssl 任一）——本次安装不写装机指纹锁（消费仓按缺锁现口径对账）\n'
 fi
 
-# 消费仓 artifacts.yaml 登记建议行（票 347 §13：锁是消费仓运行时状态 Record；建议非动作，
-# 不采纳亦不影响功能）
-if [ "$lock_write_done" -eq 1 ] && [ "$((copied + copied_data))" -gt 0 ]; then
+# 消费仓 artifacts.yaml 登记建议行（锁是消费仓运行时状态 Record；建议非动作）。
+if [ "$lock_write_done" -eq 1 ] && [ $((copied + copied_data)) -gt 0 ]; then
   printf "install: 登记建议（消费仓自主登记面，建议非动作）: rules/implementation/scripts/.install-state: Record '装机指纹锁（install.sh 写入的运行时状态；勿手改；upgrade-check 三态对账依据）'\n"
 fi
 
-# ---- 登记建议块（每复制件一行 artifacts.yaml 十三字段建议值；不代写目标治理文件）----
+# ---- 登记建议块（每新复制件一行 artifacts.yaml 十三字段建议值；不代写目标治理文件）----
 
 # 升级语境提示（升级一等流程②）：目标仓已落位同件或已有 delivery.rules ＝ 已治理仓，
 # 新增模板的生成义务在此指路（引擎零模板专名——探测包内模板与目标文件存在性差）。
@@ -810,5 +1053,37 @@ if [ "$copied_data" -gt 0 ]; then
   printf 'install: 登记提醒: 数据件为安装闭包运行时依赖，登记可并入消费脚本条目或按建议块单列；建议块仅为可粘贴建议值。\n'
 fi
 
-printf 'install: DONE: 复制 %s 件（脚本 %s＋数据 %s）、幂等跳过 %s 件 -> %s（集合与登记 lifecycle 值出自 install-policy.rules）\n' "$((copied + copied_data))" "$copied" "$copied_data" "$((skipped + skipped_data))" "$dst_dir"
+printf 'install: DONE: 复制 %s 件（脚本 %s＋数据 %s）、脚手架 %s 件、跟新 %s 件、保留 %s 件、幂等跳过 %s 件 -> %s（集合与登记 lifecycle 值出自 install-policy.rules）\n' \
+  "$((copied + copied_data + scaffold_copied))" "$copied" "$copied_data" "$scaffold_copied" "$updated" "$preserved" "$((skipped + skipped_data + scaffold_skipped))" "$dst_dir"
+
+# 升级运行（非首装）由脚本给可核对事实：三数＋备份目录＋变更清单（能力条目由 agent 按
+# references/upgrade.md 固定格式转述，脚本不替它下结论）。
+if [ "$first_install" -eq 0 ]; then
+  if [ "$backup_used" -eq 1 ]; then
+    _bk_show="$backup_root_rel"
+  else
+    _bk_show='无（本次无备份）'
+  fi
+  if [ "$changes_written" -eq 1 ]; then
+    _ch_show="$changes_file_rel"
+  else
+    _ch_show='无（本次无变更清单）'
+  fi
+  printf 'install: 升级事实: 新增 %s 件、跟新 %s 件、保留 %s 件；备份目录 %s；变更清单 %s\n' \
+    "$((copied + copied_data + scaffold_copied))" "$updated" "$preserved" "$_bk_show" "$_ch_show"
+fi
+
+# ---- 首装固定七行提示（票 354 金样；逐字稳定，测试按行断言；仅全装首装打印）----
+if [ "$first_install" -eq 1 ] && [ "$full_install" -eq 1 ]; then
+  cat <<'FIRST'
+install: 首装完成：票务、交付道、模块地图、升级对账四类能力已装齐；以下命令在项目根执行。
+install:   收需求： sh rules/implementation/scripts/ticket-ops.sh . open --id <NN-slug> --complexity <C0-C3> --title '<标题>' --ledger-line '<账本行JSON>'
+install:   查进度： sh rules/implementation/scripts/generate-progress.sh --check .
+install:   升级：   sh rules/implementation/scripts/upgrade-check.sh <包目录> .
+install:   记录落在：facts/requirements/tickets/index.json（票状态真相源）、facts/project/changes.jsonl（变更账本）、rules/implementation/scripts/.install-state（装机指纹锁）
+install:   启动入口：按技能主流程生成治理骨架后从 AGENTS.md 路由进入；本安装器只装能力件，不写治理文档。
+install:   保留约定：脚手架件存在即跳过（不重写不合并）；你改过的件逐条点名、原文件进备份目录、不覆盖。
+FIRST
+fi
+
 exit 0
