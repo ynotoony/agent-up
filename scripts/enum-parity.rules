@@ -1,0 +1,51 @@
+# Input: 受控词表权威-载体对照事实（单源化拍板）：四组受控词表（票状态、提交
+#        类型、车道、定级）每组登记一条权威源与全部必须出现全集的载体文件；权威源是
+#        该词表的唯一真值（脚本判定或流程权威行），载体是必须在场且不得夹带未登记词
+#        的文档面。
+# Output: upgrade-check.sh 启动后按非执行式解析读本表（引擎不 source 本表）——每行一个
+#         ep_group / ep_source / ep_carrier 指令：
+#         ep_group <group> '<说明>'（组定义行：小写 token 组名＋一句话说明）；
+#         ep_source <group> <pkg|repo> <rel-path> <mode> '<marker>'（权威源：从 pkg＝
+#         包基线根或 repo＝目标项目根下的 <rel-path> 以 <mode> 抽取词表，抽不到即
+#         exit 2 指名组与文件，绝不把空集当一致）；
+#         ep_carrier <group> <pkg|repo> <rel-path> <mode> '<marker>'（载体：同一抽取后
+#         与权威源词表双向比对——缺词报落后、未登记词报漂移，均指名组与文件；pkg
+#         载体缺件即 exit 2，repo 载体缺件按 N/A 跳过，存量布局不阻塞）。
+#         mode ∈ sh-fn-regex（shell 函数体内首个 grep -Eq 的 ^(a|b|c)$ 正则）、
+#         md-backticks-after（marker 行尾之后的全部反引号 token）、md-table-rows
+#         （marker 表头之后各表行首列；分隔行跳过；非表格行止）。
+# Pos: 受控词表比对数据文件（先例 retired-files.rules：外置数据＋引擎零专名＋结构校验
+#      fail-closed）。加组＝加一行 ep_group＋一条 ep_source＋若干 ep_carrier，零引擎
+#      改动；组内词表只从权威源抽取，本表不复制词面——删词/补未登记词由载体比对暴露。
+#      四组权威来源（实现时核对）：票状态＝scripts/common-helpers.sh 的 is_status
+#      （仓侧同名镜像与包侧一致由脚本 cmp 面负责）；提交类型＝rules/implementation/
+#      discipline.md §13 的 type 枚举；车道＝rules/assessment.md §6 车道表；定级＝
+#      rules/assessment.md 定级判据表（profile 手册 §2.1 同表同集，作载体核对）。
+#      本表与同目录 README.md 成员表须同步（成员变化时）。
+
+# ---- 票状态：脚本判定为权威，文档载体不得缺词/夹带未登记词 ----
+
+ep_group ticket-status '票状态机九值（is_status 判定）'
+ep_source ticket-status pkg scripts/common-helpers.sh sh-fn-regex 'is_status()'
+ep_carrier ticket-status pkg references/templates/assessment.md.tmpl md-backticks-after '票状态全集'
+ep_carrier ticket-status repo rules/assessment.md md-backticks-after '票状态全集'
+
+# ---- 提交类型：流程权威 §13 行内枚举为权威，包模板为载体 ----
+
+ep_group commit-type '提交类型（discipline §13 type 枚举）'
+ep_source commit-type repo rules/implementation/discipline.md md-backticks-after 'type ∈'
+ep_carrier commit-type pkg references/templates/discipline.md.tmpl md-backticks-after 'type ∈'
+
+# ---- 车道：流程权威三车道表为权威，包模板为载体 ----
+
+ep_group lane '分级交付道三车道（assessment §6 车道表）'
+ep_source lane repo rules/assessment.md md-table-rows '| 车道 |'
+ep_carrier lane pkg references/templates/assessment.md.tmpl md-table-rows '| 车道 |'
+
+# ---- 定级：流程权威 C0-C3 判据表为权威，包模板与 profile 手册为载体 ----
+
+ep_group complexity '复杂度档位 C0-C3（assessment 定级判据表）'
+ep_source complexity repo rules/assessment.md md-table-rows '| 级别 |'
+ep_carrier complexity pkg references/templates/assessment.md.tmpl md-table-rows '| 级别 |'
+ep_carrier complexity pkg references/protocol/complexity-profile.md md-table-rows '| 等级 |'
+ep_carrier complexity repo rules/implementation/references/protocol/complexity-profile.md md-table-rows '| 等级 |'

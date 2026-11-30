@@ -1,7 +1,9 @@
 #!/bin/sh
 # Input: 包基线目录 <pkg-dir> 与目标项目根 <repo-root>（升级意图由调用者确认）。
-# Output: 只读核对布局、已启用脚本、delivery.rules 锚点、规则块 ID 集及定制件存在性。
-# Pos: Agent Up 已治理仓升级对账器；模糊布局与包基线缺件返回 2。
+# Output: 只读核对布局、已启用脚本、delivery.rules 锚点、规则块 ID 集、受控词表全集及
+#         定制件存在性。
+# Pos: Agent Up 已治理仓升级对账器；模糊布局与包基线缺件返回 2。受控词表比对数据件
+#      enum-parity.rules（可选）登记四组词表权威源与载体，抽取失败 fail-closed。
 
 set -eu
 set -f
@@ -31,6 +33,9 @@ usage() {
   双落位逐份 cmp 并报告冲突，不静默选择一份。未启用门控显示 N/A。
   retired-files.rules（在场时）对「仓内在场、包分发集已不含」的落位件查表：在册输出
   退役提示与去向（提示非动作，去留裁决归消费仓，不影响退出码）；不在册维持现口径。
+  enum-parity.rules（在场时）按组抽取权威源受控词表，与各载体抽取集双向比对：缺词报
+  落后、未登记词报漂移，均指名组与文件；任一抽取失败（标记缺失/源不可读/空集）
+  exit 2 指名，不把空集当一致；数据件缺件按 N/A 退化、结构坏即 fail-closed。
   delivery.rules 仅在快道有证据时要求（证据＝delivery.rules 在场，或快道专属脚本已装；
   多门控共享脚本不构成快道证据）；规则块只核 ID 集；README、artifacts 与 Derived
   Conditional README emits 从 references/templates/README.md manifest 读取；目录存在时检查，
@@ -78,8 +83,14 @@ tmp_readmes=$(mktemp "${TMPDIR:-/tmp}/upchk-readmes.XXXXXX")
 tmp_retired=$(mktemp "${TMPDIR:-/tmp}/upchk-retired.XXXXXX")
 tmp_dist=$(mktemp "${TMPDIR:-/tmp}/upchk-dist.XXXXXX")
 tmp_lock=$(mktemp "${TMPDIR:-/tmp}/upchk-lock.XXXXXX")
+tmp_enum_groups=$(mktemp "${TMPDIR:-/tmp}/upchk-egroups.XXXXXX")
+tmp_enum_rows=$(mktemp "${TMPDIR:-/tmp}/upchk-erows.XXXXXX")
+tmp_enum_auth=$(mktemp "${TMPDIR:-/tmp}/upchk-eauth.XXXXXX")
+tmp_enum_words=$(mktemp "${TMPDIR:-/tmp}/upchk-ewords.XXXXXX")
+tmp_enum_missing=$(mktemp "${TMPDIR:-/tmp}/upchk-emiss.XXXXXX")
+tmp_enum_extra=$(mktemp "${TMPDIR:-/tmp}/upchk-extra.XXXXXX")
 # shellcheck disable=SC2329  # shellcheck 0.11.0 伪影：cleanup 经 trap 引用真实生效（运行期逐字节等价），末行无条件 exit 0 与 trap 组合触发误报——最小复现：trap f EXIT 后接无条件 exit 0
-cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist" "$tmp_lock"; }
+cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist" "$tmp_lock" "$tmp_enum_groups" "$tmp_enum_rows" "$tmp_enum_auth" "$tmp_enum_words" "$tmp_enum_missing" "$tmp_enum_extra"; }
 trap cleanup 0 HUP INT TERM
 
 # Keep policy data as data and fail closed on malformed rows relevant to this checker.
@@ -356,6 +367,62 @@ else
   printf '%s:   N/A  install-policy.rules 未登记数据件\n' "$prog"
 fi
 
+# Controlled-vocabulary parity table (ticket 353): same external-data discipline as
+# install-policy.rules. Optional — fixture packages and older baselines may not carry it;
+# the report section then shows N/A and the checker keeps current behavior. When present
+# every row is validated and any malformed row, unknown group reference, or group missing
+# its authority/carriers fails closed. The engine understands three extraction modes; the
+# vocabulary itself is never copied into this script.
+enum_rules="$pkg_dir/scripts/enum-parity.rules"
+have_enum=0
+if [ -f "$enum_rules" ]; then
+  have_enum=1
+  LC_ALL=C awk -v groups_out="$tmp_enum_groups" -v rows_out="$tmp_enum_rows" '
+    BEGIN { q = "\047"; tab = "\t" }
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    {
+      line = $0
+      sub(/[[:space:]]+$/, "", line)
+      lastq = length(line)
+      start = index(line, q)
+      if (start == 0 || start == lastq || substr(line, lastq, 1) != q) { bad = 1; next }
+      text = substr(line, start + 1, lastq - start - 1)
+      if (text == "" || index(text, q) != 0 || index(text, tab) != 0) { bad = 1; next }
+      head = substr(line, 1, start - 1)
+      sub(/[[:space:]]+$/, "", head)
+      nh = split(head, f, /[[:space:]]+/)
+      if (f[1] == "ep_group") {
+        if (nh != 2 || f[2] !~ /^[a-z][a-z0-9-]*$/ || (f[2] in seen)) { bad = 1; next }
+        seen[f[2]] = 1
+        order[++ng] = f[2]
+        print f[2] > groups_out
+        next
+      }
+      if (f[1] == "ep_source" || f[1] == "ep_carrier") {
+        if (nh != 5) { bad = 1; next }
+        g = f[2]; sc = f[3]; rel = f[4]; mode = f[5]
+        if (!(g in seen)) { bad = 1; next }
+        if (sc != "pkg" && sc != "repo") { bad = 1; next }
+        if (rel !~ /^[A-Za-z0-9]/ || rel ~ /^\// || rel ~ /(^|\/)\.\.(\/|$)/ || rel ~ /\/\// || rel ~ /\/$/) { bad = 1; next }
+        if (mode != "sh-fn-regex" && mode != "md-backticks-after" && mode != "md-table-rows") { bad = 1; next }
+        if (f[1] == "ep_source") nsrc[g]++
+        else ncar[g]++
+        print f[1] tab g tab sc tab rel tab mode tab text > rows_out
+        next
+      }
+      bad = 1
+    }
+    END {
+      if (ng == 0) exit 1
+      for (i = 1; i <= ng; i++) {
+        g = order[i]
+        if (nsrc[g] < 1 || ncar[g] < 1) exit 1
+      }
+      if (bad) exit 1
+    }
+  ' "$enum_rules" || die2 "enum-parity.rules 结构无效: $enum_rules"
+fi
+
 # Tombstone lookup (ticket 346): files still present in the repo but no longer in the
 # package distribution set. A hit prints a retirement hint and the successor pointer;
 # the consumer decides (hint only — never a gate, never a delete). Unregistered orphans
@@ -474,6 +541,92 @@ uc_check_blocks() {
   fi
 }
 
+# Controlled-vocabulary extraction (ticket 353): three data-declared modes print one
+# word per line or exit non-zero. Callers must treat non-zero, an empty output file, or
+# an unreadable source as fatal — an empty set is never "consistent".
+uc_enum_extract() {
+  _ee_file=$1
+  _ee_mode=$2
+  _ee_marker=$3
+  case $_ee_mode in
+    sh-fn-regex)
+      LC_ALL=C awk -v marker="$_ee_marker" '
+        BEGIN { q = "\047" }
+        !infn && index($0, marker) == 1 { infn = 1; next }
+        infn && /grep[[:space:]]+-Eq/ {
+          line = $0
+          while ((rstart = index(line, q)) > 0) {
+            line = substr(line, rstart + 1)
+            rend = index(line, q)
+            if (rend == 0) exit 1
+            s = substr(line, 1, rend - 1)
+            line = substr(line, rend + 1)
+            if (substr(s, 1, 2) != "^(" || substr(s, length(s) - 1, 2) != ")$") continue
+            s = substr(s, 3, length(s) - 4)
+            n = split(s, a, "|")
+            for (i = 1; i <= n; i++) {
+              if (a[i] == "" || a[i] ~ /[^A-Za-z0-9_.-]/) exit 1
+              print a[i]
+              got++
+            }
+            done = 1
+            exit 0
+          }
+          exit 1
+        }
+        infn && /^}/ { exit 1 }
+        END { if (!done || got == 0) exit 1 }
+      ' "$_ee_file"
+      ;;
+    md-backticks-after)
+      LC_ALL=C awk -v marker="$_ee_marker" '
+        BEGIN { tick = "\140" }
+        !hit && index($0, marker) {
+          hit = 1
+          rest = substr($0, index($0, marker) + length(marker))
+          while ((rstart = index(rest, tick)) > 0) {
+            rest = substr(rest, rstart + 1)
+            rend = index(rest, tick)
+            if (rend == 0) exit 1
+            w = substr(rest, 1, rend - 1)
+            rest = substr(rest, rend + 1)
+            if (w == "" || w ~ /[[:space:]]/) exit 1
+            print w
+            got++
+          }
+        }
+        END { if (!hit) exit 1; if (got == 0) exit 2 }
+      ' "$_ee_file"
+      ;;
+    md-table-rows)
+      LC_ALL=C awk -v marker="$_ee_marker" '
+        function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+        !hdr && index($0, marker) == 1 { hdr = 1; next }
+        hdr && /^\|/ {
+          cell = $0
+          sub(/^\|/, "", cell)
+          sub(/\|.*$/, "", cell)
+          cell = trim(cell)
+          if (cell == "" || cell ~ /^[-: ]+$/) next
+          print cell
+          got++
+          next
+        }
+        hdr && !/^\|/ { exit 0 }
+        END { if (!hdr) exit 1; if (got == 0) exit 2 }
+      ' "$_ee_file"
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# Join one-word-per-line files into an inline 、-separated list for report lines.
+uc_enum_join() {
+  LC_ALL=C awk 'NR == 1 { printf "%s", $0; next } { printf "、%s", $0 } END { print "" }' "$1"
+}
+
 printf '%s: 规则块与章节集（块内语义不比较）:\n' "$prog"
 uc_check_blocks AGENTS.md references/templates/AGENTS.md.tmpl
 if [ "$layout" = modern ] || [ "$layout" = mixed ]; then
@@ -490,6 +643,81 @@ if [ "$layout" = modern ] || [ "$layout" = mixed ]; then
   uc_check_chapters rules/project.md references/templates/project.md.tmpl
 else
   printf '%s:   N/A  rules/ 与 rules/implementation/roles/ 块检查（旧式兼容布局不要求新路径）\n' "$prog"
+fi
+
+# Controlled-vocabulary parity (ticket 353): authorities extracted from the live sources
+# named in enum-parity.rules; every carrier must contain the full set and no unregistered
+# word. Missing repo carriers are N/A (legacy/conditional surfaces); package carriers and
+# all extraction failures are fatal (exit 2) — an empty extraction is never "consistent".
+if [ "$have_enum" -eq 0 ]; then
+  printf '%s: 受控词表: N/A enum-parity.rules（包基线无此数据件：旧版包或未随包分发；词表比对跳过，存量对账继续）\n' "$prog"
+elif [ "$layout" = legacy ]; then
+  printf '%s: 受控词表: N/A 旧式兼容布局无 rules/ 权威源（词表比对按现代布局口径）\n' "$prog"
+else
+  printf '%s: 受控词表（enum-parity.rules 权威源抽取 → 载体全集双向比对）:\n' "$prog"
+  while IFS= read -r _g; do
+    : > "$tmp_enum_auth"
+    while IFS="$tab" read -r _ecmd _eg _escope _erel _emode _emarker; do
+      [ "$_ecmd" = ep_source ] || continue
+      [ "$_eg" = "$_g" ] || continue
+      case $_escope in
+        pkg) _efile="$pkg_dir/$_erel" ;;
+        repo) _efile="$repo_root/$_erel" ;;
+      esac
+      [ -f "$_efile" ] || die2 "enum-parity.rules: 组 $_g 权威源不在场（${_escope}:${_erel}）"
+      _erc=0
+      uc_enum_extract "$_efile" "$_emode" "$_emarker" >> "$tmp_enum_auth" || _erc=$?
+      if [ "$_erc" -eq 2 ]; then
+        die2 "enum-parity.rules: 组 $_g 权威源抽出空集（${_escope}:${_erel}；不得以空集当一致）"
+      elif [ "$_erc" -ne 0 ]; then
+        die2 "enum-parity.rules: 组 $_g 权威源抽取失败（${_escope}:${_erel}，mode=${_emode}，marker=${_emarker}）"
+      fi
+    done < "$tmp_enum_rows"
+    LC_ALL=C sort -u "$tmp_enum_auth" -o "$tmp_enum_auth"
+    [ -s "$tmp_enum_auth" ] || die2 "enum-parity.rules: 组 $_g 权威源抽出空集（不得以空集当一致）"
+    _gauth_n=$(LC_ALL=C awk 'END { print NR }' "$tmp_enum_auth")
+    while IFS="$tab" read -r _ecmd _eg _escope _erel _emode _emarker; do
+      [ "$_ecmd" = ep_carrier ] || continue
+      [ "$_eg" = "$_g" ] || continue
+      case $_escope in
+        pkg) _efile="$pkg_dir/$_erel"; _elabel="pkg:$_erel" ;;
+        repo) _efile="$repo_root/$_erel"; _elabel="$_erel" ;;
+      esac
+      if [ ! -f "$_efile" ]; then
+        case $_escope in
+          pkg) die2 "enum-parity.rules: 组 $_g 载体不在包基线（${_erel}）" ;;
+          repo) printf '%s:   N/A  词表载体 %s（组 %s：文件不在场）\n' "$prog" "$_elabel" "$_g" ;;
+        esac
+        continue
+      fi
+      _erc=0
+      uc_enum_extract "$_efile" "$_emode" "$_emarker" > "$tmp_enum_words" || _erc=$?
+      if [ "$_erc" -eq 2 ]; then
+        die2 "enum-parity.rules: 组 $_g 载体抽出空集（${_escope}:${_erel}；不得以空集当一致）"
+      elif [ "$_erc" -ne 0 ]; then
+        die2 "enum-parity.rules: 组 $_g 载体抽取失败（${_escope}:${_erel}，mode=${_emode}，marker=${_emarker}）"
+      fi
+      [ -s "$tmp_enum_words" ] || die2 "enum-parity.rules: 组 $_g 载体抽出空集（${_escope}:${_erel}；不得以空集当一致）"
+      LC_ALL=C sort -u "$tmp_enum_words" -o "$tmp_enum_words"
+      LC_ALL=C comm -23 "$tmp_enum_auth" "$tmp_enum_words" > "$tmp_enum_missing"
+      LC_ALL=C comm -13 "$tmp_enum_auth" "$tmp_enum_words" > "$tmp_enum_extra"
+      if [ -s "$tmp_enum_missing" ] || [ -s "$tmp_enum_extra" ]; then
+        if [ -s "$tmp_enum_missing" ]; then
+          printf '%s:   落后  %s 词表缺词（组 %s）：%s\n' \
+            "$prog" "$_elabel" "$_g" "$(uc_enum_join "$tmp_enum_missing")"
+          uc_behind=$((uc_behind + 1))
+        fi
+        if [ -s "$tmp_enum_extra" ]; then
+          printf '%s:   漂移  %s 词表含未登记词（组 %s）：%s\n' \
+            "$prog" "$_elabel" "$_g" "$(uc_enum_join "$tmp_enum_extra")"
+          uc_drift=$((uc_drift + 1))
+        fi
+      else
+        printf '%s:   同步  %s（组 %s：词表 %d 词全集一致）\n' "$prog" "$_elabel" "$_g" "$_gauth_n"
+        uc_sync=$((uc_sync + 1))
+      fi
+    done < "$tmp_enum_rows"
+  done < "$tmp_enum_groups"
 fi
 
 uc_check_presence() {
