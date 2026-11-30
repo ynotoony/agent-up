@@ -84,11 +84,17 @@
 #      sha」「大写十六进制」「暂存名非 .json」「BOM 前缀」「非法 UTF-8 字节」「侧分支迁出
 #      索引」都不再构成绕过；但「内容有实质差异」这一类仍在 ④ 的范围之内，不可按本条以为
 #      ② 覆盖了所有重建方式。
-#   ⑤ merge 提交的逐提交路径判定依赖 combined diff：`git show --name-status` 对 merge 只列
-#      「相对两个父提交都不同」的文件。实测本仓 95 个 merge：59 个输出为空、19 个含产品件
-#      路径、17 个只含记录层路径。前两类都不满足「仅改记录层」，只能走 base..head 区间归属；
-#      故「把未审产品改动藏进 merge、再让该 merge 落进某张已批准票的区间」这一面没有独立
-#      断言，属存量行为。
+#   ⑤ merge 提交按第一父 diff 逐路径判定（票 362 九轮办工）：`git show --name-status` 对
+#      merge 只列 combined diff（相对两个父提交都不同）的文件，干净合并恒为空，旧口径使
+#      record_only() 对 merge 恒判 False——真实票 349/350 的 merge 相对分支只动记录层、
+#      却被 --full-history 列在别的票已审查的产品路径下，于是整票永久误拒。现口径：
+#       · 路径不在第一父 diff 里 → 该 merge 不是此路径的改动者（改由清单中其他提交承担）；
+#       · 第一父 diff 里的免判面路径且载体合法 → 记录层合并照旧免审；
+#       · 相对其余父都不同 → merge 自身引入内容（夹带/冲突合并），无收据可覆盖，拒收；
+#       · 与某个其余父一致 → 改动来自该侧提交，侧提交（M^1..M 的非 merge 提交）逐条归属。
+#      merge 自身落在合格收据区间内时照旧按区间放行（review 覆盖过该 merge 结果）。
+#      残余：merge 结果若与「已审查侧提交」的并集不一致而恰好与某父一致，本分片只核归属
+#      不核最终内容（全分片都不核 diff_sha），故仍需更下一层的提交签名，属另一张票范围。
 #   ⑥ 记录层路径若是 symlink(120000) 或 gitlink(160000)，白名单只按后缀与 blob 判，不核
 #      对象类型。实测本仓全历史记录层权限位只有 100644，此形态在本仓不出现。
 #   ⑦ 未关闭。「一套判据」不是「一套代码」，而是「输入的任何差异都不会把两份等价内容分到
@@ -436,17 +442,71 @@ def in_range(commit, base_sha, head_sha):
 
 
 def commit_paths(commit):
-    """该提交触及的全部路径；改名/复制行的源路径一并纳入。取不到即 None。"""
+    """该提交触及的全部路径；改名/复制行的源路径一并纳入。取不到即 None。
+
+    merge 提交必须用第一父 diff：`git show --name-status` 对 merge 只给 combined diff
+    （相对两个父提交都不同），干净合并恒为空——旧口径下 record_only() 对 merge 恒判
+    False，真实票 349/350 因此被误拒（票 362 九轮审查阻断 1）。第一父 diff 回答的正是
+    「这个 merge 相对分支引入了什么」，与逐路径归属同一口径，不看提交标题。
+    """
+    parents = commit_parents(commit)
+    if parents is None:
+        return None
+    if len(parents) > 1:
+        return diff_paths(commit, parents[0])
     shown = git('show', '--name-status', '--find-renames', '--format=', commit)
     if shown.returncode != 0:
         return None
+    return _name_status_paths(shown.stdout)
+
+
+def _name_status_paths(out):
+    """--name-status 输出逐行取「全部路径」：改名行的源路径必须一并判定。"""
     paths = []
-    for line in shown.stdout.splitlines():
+    for line in out.splitlines():
         fields = line.split('\t')
         if len(fields) < 2:
             continue
         paths.extend(p for p in fields[1:] if p)
     return paths
+
+
+_PARENT_LISTS = {}
+_DIFF_PATHS = {}
+
+
+def commit_parents(commit):
+    """该提交的父提交；取不到即 None（fail-closed）。merge 判定靠父数区分单亲与多亲。"""
+    if commit in _PARENT_LISTS:
+        return _PARENT_LISTS[commit]
+    shown = git('rev-list', '--parents', '-n', '1', commit)
+    if shown.returncode != 0:
+        return None
+    fields = shown.stdout.split()
+    if not fields or fields[0] != commit:
+        return None
+    parents = fields[1:]
+    _PARENT_LISTS[commit] = parents
+    return parents
+
+
+def diff_paths(commit, parent):
+    """commit 相对指定父提交的改动路径（第一父与其余父同一口径）。取不到即 None。"""
+    key = (commit, parent)
+    if key in _DIFF_PATHS:
+        return _DIFF_PATHS[key]
+    shown = git('diff', '--name-status', '--find-renames', parent, commit)
+    if shown.returncode != 0:
+        return None
+    paths = _name_status_paths(shown.stdout)
+    _DIFF_PATHS[key] = paths
+    return paths
+
+
+def exempt_path(path):
+    """免判面的路径形态：记录层（票表目录＋变更账本）或显式允许集。"""
+    return (path.startswith(RECORD_PREFIX) or path == RECORD_LEDGER
+            or path in allow_after)
 
 
 def record_only(commit):
@@ -466,9 +526,82 @@ def record_only(commit):
     for path in paths:
         if path.endswith(EXECUTABLE_SUFFIXES):
             return False
-        if not (path.startswith(RECORD_PREFIX) or path == RECORD_LEDGER or path in allow_after):
+        if not exempt_path(path):
             return False
         if not is_record_payload(commit, path):
+            return False
+    return True
+
+
+def plain_verdict(commit, ranges, cache):
+    """单亲提交的归属判定：仅改免判面，或落在某张合格收据的 base..head 区间内。"""
+    ok = cache.get(commit)
+    if ok is None:
+        ok = record_only(commit) or any(in_range(commit, b, h) for b, h in ranges)
+        cache[commit] = ok
+    return ok
+
+
+_IN_RANGE = {}
+
+
+def in_any_range(commit, ranges):
+    """该提交是否落在任一合格收据区间内；同进程内按提交缓存（路径无关）。
+
+    merge 在 --full-history 清单里可能出现在上百条路径下，逐路径重算 111 份收据区间
+    意味着上万次 git 子进程（实测 349 全量判读 219 秒的主因），故按提交缓存一次。
+    """
+    if commit in _IN_RANGE:
+        return _IN_RANGE[commit]
+    ok = any(in_range(commit, b, h) for b, h in ranges)
+    _IN_RANGE[commit] = ok
+    return ok
+
+
+def merge_verdict(commit, path, ranges, cache):
+    """merge 提交在该路径上的归属判定——逐路径，不整体放过 merge。
+
+    ① 路径不在第一父 diff 里：该 merge 相对分支未动此路径，它不是本路径的改动者；
+       实际改动由 --full-history 清单里的其他提交承担（票 349/350 的 merge 只动记录层，
+       被 --full-history 列出的是它 TREESAME 到第一父的别票产品路径）。
+    ② 第一父 diff 里的免判面路径且载体合法：记录层合并免审（与单亲提交同口径）。
+    ③ merge 自身落在合格收据区间内：review 覆盖过 merge 结果，照旧放行。
+    ④ 相对其余父都不同：merge 自身引入了内容（夹带/冲突合并），没有收据可覆盖 → 拒收。
+    ⑤ 与某个其余父一致：改动来自该侧提交，取 M^1..M 的非 merge 提交逐条归属，
+       全部可归属（记录层或合格收据区间）才放行；侧提交为空说明 merge 自己造了内容 → 拒收。
+    任一 git 子命令失败一律 fail-closed（判拒收，不判「没有改动」）。
+    """
+    parents = commit_parents(commit)
+    if parents is None or len(parents) < 2:
+        return False
+    first = diff_paths(commit, parents[0])
+    if first is None:
+        return False
+    if path not in first:
+        return True
+    if exempt_path(path) and is_record_payload(commit, path):
+        return True
+    if in_any_range(commit, ranges):
+        return True
+    matches_side = False
+    for parent in parents[1:]:
+        side = diff_paths(commit, parent)
+        if side is None:
+            return False
+        if path not in side:
+            matches_side = True
+            break
+    if not matches_side:
+        return False
+    seen = git('log', '--no-merges', '--full-history', '--format=%H',
+               '%s..%s' % (parents[0], commit), '--', path)
+    if seen.returncode != 0:
+        return False
+    side_ids = [s for s in seen.stdout.splitlines() if s]
+    if not side_ids:
+        return False
+    for side_id in side_ids:
+        if not plain_verdict(side_id, ranges, cache):
             return False
     return True
 
@@ -542,10 +675,17 @@ def main():
             print('FAIL\t%s\t%s' % (path, ''))
             return 0
         for commit in [s for s in commits.stdout.splitlines() if s]:
-            ok = verdict_cache.get(commit)
-            if ok is None:
-                ok = record_only(commit) or any(in_range(commit, b, h) for b, h in ranges)
-                verdict_cache[commit] = ok
+            # merge 与单亲分开判：merge 的归属是路径相关的（第一父 diff 决定它动了什么），
+            # 不能按提交缓存；单亲判定的结果与路径无关，照旧缓存。
+            parents = commit_parents(commit)
+            if parents is None:
+                ok = False
+            elif len(parents) > 1:
+                # merge 的归属是路径相关的：先按第一父 diff 排除「不是本路径改动者」，
+                # 区间放行与逐侧归属都在 merge_verdict 内按同一顺序判定。
+                ok = merge_verdict(commit, path, ranges, verdict_cache)
+            else:
+                ok = plain_verdict(commit, ranges, verdict_cache)
             if not ok:
                 print('FAIL\t%s\t%s' % (path, commit))
                 return 0
