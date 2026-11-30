@@ -823,6 +823,8 @@ coverage_gate() {
   # 逐路径判：①越界（须命中 boundaries.must_change/may_change）；②缺覆盖（须命中
   # evidence.covers[].paths，或已在 uncovered_justified 写明理由与兜底覆盖）；③未跑不算数
   # （covers 缺 check/ran_at/output 即拒）。任一不过即 decision-required 拒收并指名文件，零写入。
+  # 票 352 起豁免理由可查：uncovered_justified 的 covers 指向的检查正文须出现被豁免文件的
+  # 路径字面量（假理由即红，由 verify-contract --coverage 承载实查）。
   _cv_entry=$1
   coverage_scope_ticket "${ticket_file}" || _cv_scope_rc=$?
   _cv_scope_rc=${_cv_scope_rc:-0}
@@ -879,7 +881,7 @@ coverage_gate() {
     die2 "覆盖对账执行器用法/环境错误（exit 2）——${_cv_entry} 预检停止，未产生任何写入"
   fi
   if [ "${_cv_rc}" -ne 0 ]; then
-    die1 "decision-required: ${_cv_entry} 至 done 被覆盖对账门拒收——票 ${id} 的真实改动未全部覆盖或越出边界（verify-contract --coverage exit ${_cv_rc}，逐条明细见上方输出；缺覆盖请补 evidence.covers，确实无法覆盖的走 uncovered_justified 写明理由，越界须改回或按流程扩边界）——未产生任何写入"
+    die1 "decision-required: ${_cv_entry} 至 done 被覆盖对账门拒收——票 ${id} 的真实改动未全部覆盖或越出边界（verify-contract --coverage exit ${_cv_rc}，逐条明细见上方输出；缺覆盖请补 evidence.covers，确实无法覆盖的走 uncovered_justified 并把文件路径原样写进 covers 指向的检查正文（理由须可查，票 352），越界须改回或按流程扩边界）——未产生任何写入"
   fi
   printf 'ticket-ops: 覆盖对账门: %s 放行（每个改动路径均被真实跑过的检查覆盖且不越界）\n' "${_cv_entry}"
   return 0

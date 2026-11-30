@@ -9,6 +9,8 @@
 #   <changed-files> 为相对仓库根的路径清单（每行一条，通常为 git diff --name-only 输出）：
 #   ① 覆盖门：每个改动路径须被 evidence.covers[].paths 的某条命中（前缀匹配），否则拒收并指名文件；
 #      evidence.uncovered_justified 可逐条豁免，但必须写明理由，且其覆盖须在场（不是默认放行）；
+#      理由必须可查（票 352）：covers 指向的检查正文须出现被豁免文件的路径字面量，搜不到即判红
+#      并指名——检查脚本里把路径写成变量会导致字面匹配落空，豁免写法须把路径原样写进 covers 文本；
 #   ② 越界门：每个改动路径须落在 boundaries.must_change 或 boundaries.may_change 内（前缀匹配），
 #      否则拒收并指名路径与两个允许集合。
 #   ③ 未跑不算数：每条被用到的 covers 须带 ran_at（真实执行时间）；缺即拒收。
@@ -97,7 +99,19 @@ def main(ticket_path, changed_path):
         if not str(item.get('covers', '')).strip():
             errs.append(f"uncovered_justified[{item.get('path')}] 缺兜底覆盖（covers 指向真实跑过的检查）：豁免不得默认放行")
             continue
-        just[item['path'].rstrip('/')] = item['reason']
+        # 理由可查（票 352 AC1）：豁免理由指向的检查正文必须出现该文件路径字面量。只验
+        # 非空会让不属实理由通行（票 347 两次放行、人工复核才发现）；此处按字面实查并
+        # 指名文件与 covers 原文。检查脚本内以变量拼出的路径会误红——可核写法＝把路径
+        # 原样写进 covers 文本（或改用 evidence.covers[].paths 直接覆盖该文件）。
+        _just_path = item['path'].rstrip('/')
+        if _just_path not in str(item.get('covers', '')):
+            errs.append(
+                f"uncovered_justified[{_just_path}] 理由不可核：covers 指向的检查正文未出现该路径字面量"
+                f"（covers={str(item.get('covers', '')).strip()}）——把文件路径原样写进检查命令文本，"
+                '或改用 evidence.covers 直接覆盖；豁免不因理由文本而在场'
+            )
+            continue
+        just[_just_path] = item['reason']
 
     try:
         with open(changed_path, encoding='utf-8') as fh:

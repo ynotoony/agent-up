@@ -1,10 +1,10 @@
 <!-- Input: 每次导出波的实际变更面（源仓收口提交与账本）；波级粒度，一次导出推送一条记录。 -->
-<!-- Output: 消费者视角的更新说明：新增了什么、行为怎么变、老仓要不要跟；最上新在下，溯源细节不在此展开。 -->
+<!-- Output: 消费者视角的更新说明：新增了什么、行为怎么变、老仓要不要跟；最新条目在最上，溯源细节不在此展开。 -->
 <!-- Pos: 包根更新说明（波级 CHANGELOG）；升级流程配套——消费者 git pull 后读本件判断要不要跟，落地面差距核对跑 scripts/upgrade-check.sh，升级主链在 references/upgrade.md。 -->
 
 # 更新说明
 
-本包的更新以**波**为单位发布：每次导出推送一条记录，最上新在下。每条只写消费者视角的变更面（新增了什么、行为怎么变、老仓要不要跟），溯源细节不在此展开。
+本包的更新以**波**为单位发布：每次导出推送一条记录，最新条目在最上。每条只写消费者视角的变更面（新增了什么、行为怎么变、老仓要不要跟），溯源细节不在此展开。
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
@@ -84,6 +84,12 @@
 - **两段式票的证据门默认纳入**（本波）：`evidence-gate.sh` 的 `review_checkpoint_allow_after` 增两段式分支——票面取不到 `dispatch.commit.REVIEW_PASS_CHECKPOINT` 且票体同时具备 `intent` 与 `boundaries` 两节时，按本票规范路径 `facts/requirements/tickets/<票 id>-review-checkpoint.md` 默认纳入允许集；形态约束不变（仍只认这一条规范路径，无通配、不容同前缀异形、不放任何其他路径），声明的值非空但形态不符仍告警且不纳入。此前两段式票无 `dispatch` 节，收口审计 P04 会把审查记录 md 判为越界、done 与 merge 恒拒。
 - **跟不跟**：已初始化项目升级后，新票按两段式写；旧票照常可读可走（无 `evidence`/`boundaries` 的票跳过覆盖对账并如实登记）。
 
+## 2026-11-17（收据校验委托波 321：通用 schema 引擎＋闭包补件）
+
+- **通用 schema 模式**（本波）：`json-validator.py` 新增 `schema <schema.json> <target.json>` 子命令——draft-07 子集（`type`／`const`／`enum`／`pattern`／`minLength`／`minItems`／`required`／`properties`／`additionalProperties`／`items`／`allOf`／`if-then-else`），失败逐条打印 `schema: FAIL: <字段路径>: <原因>` 并 exit 1，通过 exit 0；引擎零业务字段名，六既有模式输出与退出码不变。
+- **收据 schema 入安装闭包**（本波）：`receipt.schema.json` 经 `install-policy.rules` 的 `ip_data` 随 `--ticket-ops` 落位 `rules/implementation/references/schemas/`，`ticket-run.sh record` 改为单次引擎调用（脚本零字段常量，仅保留 `ticket_id` 跨文档核对与 kind→目标路径映射）；缺 schema 即 fail-closed 指名缺失绝对路径与升级/修补入口。拒绝集只按 schema 增补（`minLength: 1` 空串），不缩小。
+- **要不要跟**：采用任务票体系（`--ticket-ops`）的项目建议跟——升级后 `rules/implementation/references/schemas/` 应多出 `receipt.schema.json`；未补件的仓 `ticket-run record` 会按闭包缺失拒收。
+
 ## 2026-11-16（计划态波 328：先排后做、文件即记忆）
 
 - **索引新增 `planned` 状态**（本波）：`issue-index.schema.json` 的 status 枚举纳入 `planned`（计划态）——只作文件记忆，零门禁、不计入待办前沿、不可被 `ticket-run start` 领取；`ready` 及以上取值语义不变，存量条目零回扫。
@@ -115,6 +121,63 @@
 
 - **verify-contract.sh 零 jq**（本波）：结构化验收谓词执行器全部 JSON 解析与校验改经同目录唯一 JSON 引擎 `json-validator.py` 承载——`ticket-check` 新增 `record-only`（record_only 配套判读：0＝在场且合法、stdout 输出 reason 原文；1＝在场不合约束；3＝不在场；2＝输入不可读）与 `verification`（verification 形态裁决令牌 stdout 输出，objects-* 含逐条七字段约束判读）两谓词门，逐条字段抽取改经 `json get/type/len` 操作；python3 或引擎缺失即 fail-closed 非零退出，不静默降级。CLI 契约零变化：用法文本、退出码 0/1/2、逐条 PASS/FAIL 行格式与报文逐字保持；校验语义只严不松（expect_exit 收窄为非负整数字面量，浮点／指数形态拒收）。至此包脚本层恢复 POSIX＋python3 标准库零外部依赖口径（scripts/README 不再声明任何 jq 依赖）。
 - **要不要跟**：直接调用 verify-contract.sh 的调用方确保脚本同目录 `json-validator.py` 与 `jv_ticket_check.py` 在场即可（该脚本当前未入安装闭包，主链接线随后续票承载）；既有已安装项目不受影响，`json-validator.py` 既有模式与退出码零变化。
+
+## 2026-11-12（遗留项收口）
+
+- **升级对账口径**：实例规则块多于包模板时，对账器按“漂移”计入并 exit 1；章节对账把“同步”行计入自动同步计数，模板无 H2/H3 时不再误报同步。文档 references/upgrade.md 同步。
+- **测试运行器输出名**：test-runner.sh 的输出前缀由历史 test-record-layer: 统一为 test-runner:；相关 harness 断言同步。
+
+## 2026-11-12（包源唯一约束波）
+
+- **新增底层规则**：治理层（AGENTS.md、rules/、.zcode/）变更唯一源＝包（agent-up/）；由包初始化/升级同步生成，禁止直接手改；使用本技能的所有项目同样适用。facts/ 记录按 rules/project.md §12.5 写入矩阵由对应写者/工具写。
+- **落点**：SKILL.md §3 核心规则新增第 7 条；core.md.tmpl C1 增补充约束；AGENTS.md.tmpl 最小仓库边界与 project.md.tmpl §3 增固定条款。
+- **要不要跟**：这是包内规则与生成模板变更；消费项目在下次升级时会收到新条款，现有治理文件不需手改。
+
+## 2026-11-12（交付链固化波）
+
+- **实现范围排除治理文件**：C1+ 票的 Scope 排除 `AGENTS.md`、`rules/`、`.zcode/`；测试文件（`dev/tests/`、`tests/`）属本仓自有代码，可随票修改；包文件为变更源。
+- **检查红先查同步**：验证/包检红先核对「包→本机技能→目标仓」同步链，同步后复跑；禁止改仓侧抵消差异。
+- **默认路径必须默认**：包变更默认执行改包 → rsync 本机技能 → 升级目标仓；推送公开仓仅用户明确发令时执行。
+- **需要授权先问**：推送/发布/破坏性操作、语义变化、范围不清或需用户拍板时，先问用户。
+- **落点**：SKILL §3 第 8–11 条；core.md.tmpl C1/C2 补充约束；AGENTS.md.tmpl 路由与最小仓库边界；project.md.tmpl §3；agents-implementation.md.tmpl §3；discipline.md.tmpl §11/§12.1。
+
+## 2026-11-12（仓三层内容边界波）
+
+- **仓的三层内容**：治理文件（`AGENTS.md`、`rules/`、`.zcode/` 等）只从包初始化/升级同步，禁止直改；测试文件（`dev/tests/`、`tests/`）属本仓自有代码，允许开票修改；包文件（`agent-up/`）是变更源与最终发布内容。
+- **记录**：`facts/` 记录按 `rules/project.md` §12.5 写入矩阵由对应写者/工具写，不手工改；包只 seed `facts/` README。
+- **落点**：SKILL §3 第 8/12 条；core.md.tmpl C1；AGENTS.md.tmpl 路由；project.md.tmpl §3.0；agents-implementation.md.tmpl §3；discipline.md.tmpl §12.1。
+
+## 2026-11-12（Commit 模板能力对齐波 / 波次 313）
+
+- **Commit 模板改为直接提交模型**：required_capabilities 由 inspect/execute 改为 inspect/vcs-read/vcs-write；正文按提交合同白名单直接 git add/git commit、不 push；checkpoint.commit 与记录翻转按合同经 §12.5 授权原子命令写。
+- **同步面**：templates/README.md 合同行、prompts/commit-prompt.md 阶段指派、role-prompt P9/N8/N11 断言、package-manifest 能力映射同步。
+- **要不要跟**：消费项目下次升级会收到新角色合同；旧模板副本按 references/upgrade.md 对齐。
+
+## 2026-11-12（领域模型落盘与 AGENTS 瘦身波 / 波次 314）
+
+- **领域权威预填六域治理模型**：`references/templates/CONTEXT.md.tmpl` 范围边界节新增 D1–D6 六域边界表（D1 包内容/D2 仓治理/D3 测试开发/D4 记录/D5 角色能力/D6 交付流程），治理域三节预填现役口径——角色＝Triage＋三阶段执行体、状态＝票与请求状态机引用（取值权威＝`rules/project.md` §12 与 `rules/assessment.md` 需求工作三道节）、范围＝六域边界；D4 口径与 core C1 引注一致（`facts/` 按 §12.5 写入矩阵由对应写者写）；业务域（核心对象、流程、业务角色）仍按项目填写。
+- **AGENTS.md.tmpl 回归纯路由**：最小仓库边界节删除与 `rules/core.md` C1/C2 引注、`rules/project.md` §3 双头的实体条款正文（包源唯一、三层内容、默认交付链、同步红线、授权先问、不删不盖、产物登记推送），改为指向流程权威的引用；工作类型路由节三层内容句同口径收敛。目录 README 登记与契约头要求无双头（AGENTS 原生边界声明），原位保留。
+- **要不要跟**：生成件条文变化，已初始化项目升级后对 `AGENTS.md` 与 `facts/project/CONTEXT.md` 逐件确认，对账器把这两件标"落后"属预期；实例侧三处【待定】收敛随交付链升级落地，本波只改包模板。
+
+## 2026-11-11（载荷边界重构波：开发件出载荷、工作流族退役、测试不随包分发）
+
+- **载荷与开发件分家**：包自检引擎（`check-package.sh`、`checks/`、`package-manifest.rules`）、生成器（`generate-docs-index.sh`／`generate-adapter-diffs.sh`／`generate-mirrors.sh`）、测量件（`measure-context-*`）与 `export-payload.sh` 迁至仓根 `dev/`；公开包 `agent-up/` 只保留运行时脚本与文档（84 件脚本），`rules-lexer.sh` 按设计留存供 `install.sh` 自包含。
+- **测试不再随包分发**：53 个套件迁仓根 `dev/tests/`；消费者项目不会再收到维护者自测件（旧版曾因整包刷新把 tests 带进项目并大量误红）。`test-record-layer.sh` 保留为仓根开发语境的兼容入口。
+- **工作流族退役**：`workflow-executor.sh`、`jv_workflow.py`、`workflow.schema.json`、`references/workflows/` 样例与检查 30/31/36、三套 workflow 套件删除；安装闭包随之 67 → 66 件。
+- **引擎参数化**：`check-package.sh` 支持 `--engine-dir`／`AGENT_UP_ENGINE_DIR` 与 `AGENT_UP_LIB_DIR`，引擎与脚本位置解耦且缺件 fail-closed；生成器支持显式库目录与仓根布局默认值。
+- **边界与门禁适配**：`pre-commit` 改调 `dev/check-package.sh`；`pre-push` 边界按新载荷形态断言（引擎/清单/生成器不得入载荷）；`export-payload.sh` 改用 `dev/` 引擎校验导出树，`--dry-run` 不再被工作区脏检查卡死。
+- **要不要跟**：消费项目**无需改自己的治理文件**；已装项目升级时安装闭包少一件（`jv_workflow.py` 不再复制，旧副本可保留不影响运行）。CI/本地验证命令若写死 `agent-up/scripts/check-package.sh`，请注意该件已不在载荷——包检属维护者开发工具。
+
+## 2026-11-06（架构深化与交付链硬化波：记录写面收敛、包检拆分与定向运行、镜像生成、合并原子化；覆盖 2026-11-05 起 271–285 十五张已收口票）
+
+- **包检引擎拆分与定向运行**：`check-package.sh` 4,169 → 1,632 行，36 项检查拆为 `scripts/checks/` 检查件 ＋ `registry.rules` 注册表（加载期三向完整性断言，删检查件/漏登记即 exit 2）；新增 `--only N[,N]` 定向运行（单检查 6.5s → 0.3s；未设时输出与退出码逐字节不变）；输出缓冲＋在役集合守卫，关闭「检查件崩溃仍 exit 0」的 fail-open。
+- **提交门禁按影响面选跑**：`pre-commit` 门禁 4 按 staged 路径映射套件（规则文件按映射、纯 `*.md`/`*.tmpl` 只跑冒烟、记录面只跑 `progress`、映射未命中回落 `--suite all`）；单套件超时缺省 300 → 900 秒。
+- **记录层写面收敛**：新增 `scripts/record-store.sh`（记录路径表 ＋ `record_write`/`record_append`/`record_set_json`，内部取锁、追加前缀断言、原子替换）；`ticket-ops`／`ledger-append`／`ticket-run`／`checkpoint-write` 九处写点改经该 module；`ticket-ops` 与 `ticket-run` 收口段纳入同一把记录层锁。
+- **票状态投影生成块**：issues-README 票表改由 `generate-progress.sh` 从 `index.json` 派生（`--check-readme` 只读核对），`ticket-ops` 的四个 readme 校验与两处预检退役。
+- **镜像生成化**：新增 `scripts/generate-mirrors.sh`——包侧 `scripts/` 为唯一手写源，仓侧 `rules/implementation/scripts/` 同名件为其生成物；检查 13 改「生成物与源一致（含执行位）」核对，`--check` 逐件比对。
+- **合并与收尾原子化**：`merge-ticket.sh` 新增 `--flip`（合并成功后同锁内翻转 done 并落账本）；合并锁串行化；合并前自动 rebase 到最新 main，必要时自动重绑审查证据。
+- **测试面**：包检套件金样串改清单派生断言（清单增长不再假红）；回归 harness 增世界构建四动词与统一收据写入器；`check-stale-claims` 关闭 `changes.jsonl` 缺失时静默放行的 fail-open；`lane-commit` 白名单计数改按条目（含空格路径不再误拒）、通用 flip 落盘值不再被清空。
+- **要不要跟**：本波以包内自检工具与交付链为主，**消费项目无需改自己的治理文件**；已装脚本件的项目按 `references/upgrade.md` 常规升级（新增安装件仅 `record-store.sh`，随 `ticket-ops`／`fast-lane` 门控）。用 `--suite all` 跑 CI 的项目建议同步超时缺省变化（300 → 900 秒）。
 
 ## 2026-11-04（治理运行时与证据链硬化波：安装闭包、用户故事契约、可恢复编排；覆盖 2026-10-28 以来累计 44 张已收口票）
 
@@ -227,66 +290,3 @@
 - **一次性批量变换有了承载形态**（R-DP-038）：目录搬家、批量替换用用完即弃脚本执行＋逐条改动清单合同，不再默认派探索式执行体逐文件手搬。
 - **差异清单增执行形态与预估**（`SKILL.md` 主流程步骤 4）：每项标注亲写脚本／单 agent／全三阶段管线及保证差，C2 以上任务给三形状对比。
 - **`check-artifacts.sh` 新增 `--fix` 修复形态**：反向未登记文件一条命令生成登记条目骨架（dry-run 默认零写入，`--apply` 显式落盘且与预览逐字一致）；check 系验证器修复形态设计准则落 `scripts/README.md`。
-
-## 2026-11-06（架构深化与交付链硬化波：记录写面收敛、包检拆分与定向运行、镜像生成、合并原子化；覆盖 2026-11-05 起 271–285 十五张已收口票）
-
-- **包检引擎拆分与定向运行**：`check-package.sh` 4,169 → 1,632 行，36 项检查拆为 `scripts/checks/` 检查件 ＋ `registry.rules` 注册表（加载期三向完整性断言，删检查件/漏登记即 exit 2）；新增 `--only N[,N]` 定向运行（单检查 6.5s → 0.3s；未设时输出与退出码逐字节不变）；输出缓冲＋在役集合守卫，关闭「检查件崩溃仍 exit 0」的 fail-open。
-- **提交门禁按影响面选跑**：`pre-commit` 门禁 4 按 staged 路径映射套件（规则文件按映射、纯 `*.md`/`*.tmpl` 只跑冒烟、记录面只跑 `progress`、映射未命中回落 `--suite all`）；单套件超时缺省 300 → 900 秒。
-- **记录层写面收敛**：新增 `scripts/record-store.sh`（记录路径表 ＋ `record_write`/`record_append`/`record_set_json`，内部取锁、追加前缀断言、原子替换）；`ticket-ops`／`ledger-append`／`ticket-run`／`checkpoint-write` 九处写点改经该 module；`ticket-ops` 与 `ticket-run` 收口段纳入同一把记录层锁。
-- **票状态投影生成块**：issues-README 票表改由 `generate-progress.sh` 从 `index.json` 派生（`--check-readme` 只读核对），`ticket-ops` 的四个 readme 校验与两处预检退役。
-- **镜像生成化**：新增 `scripts/generate-mirrors.sh`——包侧 `scripts/` 为唯一手写源，仓侧 `rules/implementation/scripts/` 同名件为其生成物；检查 13 改「生成物与源一致（含执行位）」核对，`--check` 逐件比对。
-- **合并与收尾原子化**：`merge-ticket.sh` 新增 `--flip`（合并成功后同锁内翻转 done 并落账本）；合并锁串行化；合并前自动 rebase 到最新 main，必要时自动重绑审查证据。
-- **测试面**：包检套件金样串改清单派生断言（清单增长不再假红）；回归 harness 增世界构建四动词与统一收据写入器；`check-stale-claims` 关闭 `changes.jsonl` 缺失时静默放行的 fail-open；`lane-commit` 白名单计数改按条目（含空格路径不再误拒）、通用 flip 落盘值不再被清空。
-- **要不要跟**：本波以包内自检工具与交付链为主，**消费项目无需改自己的治理文件**；已装脚本件的项目按 `references/upgrade.md` 常规升级（新增安装件仅 `record-store.sh`，随 `ticket-ops`／`fast-lane` 门控）。用 `--suite all` 跑 CI 的项目建议同步超时缺省变化（300 → 900 秒）。
-
-## 2026-11-11（载荷边界重构波：开发件出载荷、工作流族退役、测试不随包分发）
-
-- **载荷与开发件分家**：包自检引擎（`check-package.sh`、`checks/`、`package-manifest.rules`）、生成器（`generate-docs-index.sh`／`generate-adapter-diffs.sh`／`generate-mirrors.sh`）、测量件（`measure-context-*`）与 `export-payload.sh` 迁至仓根 `dev/`；公开包 `agent-up/` 只保留运行时脚本与文档（84 件脚本），`rules-lexer.sh` 按设计留存供 `install.sh` 自包含。
-- **测试不再随包分发**：53 个套件迁仓根 `dev/tests/`；消费者项目不会再收到维护者自测件（旧版曾因整包刷新把 tests 带进项目并大量误红）。`test-record-layer.sh` 保留为仓根开发语境的兼容入口。
-- **工作流族退役**：`workflow-executor.sh`、`jv_workflow.py`、`workflow.schema.json`、`references/workflows/` 样例与检查 30/31/36、三套 workflow 套件删除；安装闭包随之 67 → 66 件。
-- **引擎参数化**：`check-package.sh` 支持 `--engine-dir`／`AGENT_UP_ENGINE_DIR` 与 `AGENT_UP_LIB_DIR`，引擎与脚本位置解耦且缺件 fail-closed；生成器支持显式库目录与仓根布局默认值。
-- **边界与门禁适配**：`pre-commit` 改调 `dev/check-package.sh`；`pre-push` 边界按新载荷形态断言（引擎/清单/生成器不得入载荷）；`export-payload.sh` 改用 `dev/` 引擎校验导出树，`--dry-run` 不再被工作区脏检查卡死。
-- **要不要跟**：消费项目**无需改自己的治理文件**；已装项目升级时安装闭包少一件（`jv_workflow.py` 不再复制，旧副本可保留不影响运行）。CI/本地验证命令若写死 `agent-up/scripts/check-package.sh`，请注意该件已不在载荷——包检属维护者开发工具。
-## 2026-11-12（遗留项收口）
-
-- **升级对账口径**：实例规则块多于包模板时，对账器按“漂移”计入并 exit 1；章节对账把“同步”行计入自动同步计数，模板无 H2/H3 时不再误报同步。文档 references/upgrade.md 同步。
-- **测试运行器输出名**：test-runner.sh 的输出前缀由历史 test-record-layer: 统一为 test-runner:；相关 harness 断言同步。
-
-## 2026-11-12（包源唯一约束波）
-
-- **新增底层规则**：治理层（AGENTS.md、rules/、.zcode/）变更唯一源＝包（agent-up/）；由包初始化/升级同步生成，禁止直接手改；使用本技能的所有项目同样适用。facts/ 记录按 rules/project.md §12.5 写入矩阵由对应写者/工具写。
-- **落点**：SKILL.md §3 核心规则新增第 7 条；core.md.tmpl C1 增补充约束；AGENTS.md.tmpl 最小仓库边界与 project.md.tmpl §3 增固定条款。
-- **要不要跟**：这是包内规则与生成模板变更；消费项目在下次升级时会收到新条款，现有治理文件不需手改。
-
-## 2026-11-12（交付链固化波）
-
-- **实现范围排除治理文件**：C1+ 票的 Scope 排除 `AGENTS.md`、`rules/`、`.zcode/`；测试文件（`dev/tests/`、`tests/`）属本仓自有代码，可随票修改；包文件为变更源。
-- **检查红先查同步**：验证/包检红先核对「包→本机技能→目标仓」同步链，同步后复跑；禁止改仓侧抵消差异。
-- **默认路径必须默认**：包变更默认执行改包 → rsync 本机技能 → 升级目标仓；推送公开仓仅用户明确发令时执行。
-- **需要授权先问**：推送/发布/破坏性操作、语义变化、范围不清或需用户拍板时，先问用户。
-- **落点**：SKILL §3 第 8–11 条；core.md.tmpl C1/C2 补充约束；AGENTS.md.tmpl 路由与最小仓库边界；project.md.tmpl §3；agents-implementation.md.tmpl §3；discipline.md.tmpl §11/§12.1。
-
-## 2026-11-12（仓三层内容边界波）
-
-- **仓的三层内容**：治理文件（`AGENTS.md`、`rules/`、`.zcode/` 等）只从包初始化/升级同步，禁止直改；测试文件（`dev/tests/`、`tests/`）属本仓自有代码，允许开票修改；包文件（`agent-up/`）是变更源与最终发布内容。
-- **记录**：`facts/` 记录按 `rules/project.md` §12.5 写入矩阵由对应写者/工具写，不手工改；包只 seed `facts/` README。
-- **落点**：SKILL §3 第 8/12 条；core.md.tmpl C1；AGENTS.md.tmpl 路由；project.md.tmpl §3.0；agents-implementation.md.tmpl §3；discipline.md.tmpl §12.1。
-
-## 2026-11-12（Commit 模板能力对齐波 / 波次 313）
-
-- **Commit 模板改为直接提交模型**：required_capabilities 由 inspect/execute 改为 inspect/vcs-read/vcs-write；正文按提交合同白名单直接 git add/git commit、不 push；checkpoint.commit 与记录翻转按合同经 §12.5 授权原子命令写。
-- **同步面**：templates/README.md 合同行、prompts/commit-prompt.md 阶段指派、role-prompt P9/N8/N11 断言、package-manifest 能力映射同步。
-- **要不要跟**：消费项目下次升级会收到新角色合同；旧模板副本按 references/upgrade.md 对齐。
-
-## 2026-11-12（领域模型落盘与 AGENTS 瘦身波 / 波次 314）
-
-- **领域权威预填六域治理模型**：`references/templates/CONTEXT.md.tmpl` 范围边界节新增 D1–D6 六域边界表（D1 包内容/D2 仓治理/D3 测试开发/D4 记录/D5 角色能力/D6 交付流程），治理域三节预填现役口径——角色＝Triage＋三阶段执行体、状态＝票与请求状态机引用（取值权威＝`rules/project.md` §12 与 `rules/assessment.md` 需求工作三道节）、范围＝六域边界；D4 口径与 core C1 引注一致（`facts/` 按 §12.5 写入矩阵由对应写者写）；业务域（核心对象、流程、业务角色）仍按项目填写。
-- **AGENTS.md.tmpl 回归纯路由**：最小仓库边界节删除与 `rules/core.md` C1/C2 引注、`rules/project.md` §3 双头的实体条款正文（包源唯一、三层内容、默认交付链、同步红线、授权先问、不删不盖、产物登记推送），改为指向流程权威的引用；工作类型路由节三层内容句同口径收敛。目录 README 登记与契约头要求无双头（AGENTS 原生边界声明），原位保留。
-- **要不要跟**：生成件条文变化，已初始化项目升级后对 `AGENTS.md` 与 `facts/project/CONTEXT.md` 逐件确认，对账器把这两件标"落后"属预期；实例侧三处【待定】收敛随交付链升级落地，本波只改包模板。
-
-## 2026-11-17（收据校验委托波 321：通用 schema 引擎＋闭包补件）
-
-- **通用 schema 模式**（本波）：`json-validator.py` 新增 `schema <schema.json> <target.json>` 子命令——draft-07 子集（`type`／`const`／`enum`／`pattern`／`minLength`／`minItems`／`required`／`properties`／`additionalProperties`／`items`／`allOf`／`if-then-else`），失败逐条打印 `schema: FAIL: <字段路径>: <原因>` 并 exit 1，通过 exit 0；引擎零业务字段名，六既有模式输出与退出码不变。
-- **收据 schema 入安装闭包**（本波）：`receipt.schema.json` 经 `install-policy.rules` 的 `ip_data` 随 `--ticket-ops` 落位 `rules/implementation/references/schemas/`，`ticket-run.sh record` 改为单次引擎调用（脚本零字段常量，仅保留 `ticket_id` 跨文档核对与 kind→目标路径映射）；缺 schema 即 fail-closed 指名缺失绝对路径与升级/修补入口。拒绝集只按 schema 增补（`minLength: 1` 空串），不缩小。
-- **要不要跟**：采用任务票体系（`--ticket-ops`）的项目建议跟——升级后 `rules/implementation/references/schemas/` 应多出 `receipt.schema.json`；未补件的仓 `ticket-run record` 会按闭包缺失拒收。
-
