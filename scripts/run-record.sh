@@ -268,7 +268,7 @@ json_array_body() {
 get_index_status() {
   # $1=票 id：自 facts/requirements/tickets/index.json 锚点行读 status 现值（真相源；fail-closed 校验）。
   idx_file="$repo_root/$ISSUES_DIR_REL/index.json"
-  [ -f "$idx_file" ] || die1 "票索引文件不存在: $idx_file（票状态真相源缺失）"
+  [ -f "$idx_file" ] || die1 "票索引文件不存在: ${idx_file}（票状态真相源缺失）"
   [ -r "$idx_file" ] || die1 "票索引文件不可读: $idx_file"
   idx_hits=$(grep -c -F "\"id\": \"${1}\"" "$idx_file" || true)
   [ "$idx_hits" -eq 1 ] || die1 "票索引锚点命中 ${idx_hits} 行（须恰 1 行）: ${1}"

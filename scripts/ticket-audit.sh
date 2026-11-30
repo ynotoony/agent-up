@@ -3,16 +3,25 @@
 #        facts/requirements/tickets/<NN>-*.review-evidence.json）、审计策略文件（缺省
 #        facts/requirements/audit-policy.json）与操作面 --operation（read/analyze/merge/
 #        push）；--operation push 与 --range <base>..<head> 同给时切批量面（--max-commits
-#        缺省 50、--skip <sha> 可重复），区间取 base..head 逐提交判定：merge 提交查 head
-#        树内 *.review-evidence.json 的 head_sha 是否绑定该提交，单亲提交按 head 树内
-#        index.json 的票 status 兜底；收据格式合同＝../references/schemas/receipt.schema.json，
-#        证据定位经 git ls-tree／rev-parse／hash-object／merge-base／diff 只读事实。
+#        缺省 50、--skip <sha> 可重复），区间取 base..head 逐提交判定：三路归票（票 351）——
+#        路一标题票号（ticket/<id>、「票 <id>」、前缀括号 chore(<id>): 与前缀冒号后裸号
+#        chore(ticket): <id>）；路二审查收据区间（head 树内资格收据——schema_version=1、
+#        receipt_kind=review、票 id 已在索引登记——的 base_sha..head_sha 含该提交）；
+#        路三账本微维护行（head 树内 facts/project/changes.jsonl 的 kind=change 行，日期在
+#        该提交前后一天内，scope 元素为路径前缀或已登记票 id——后者覆盖该票自己的票面/
+#        收据文件与共享记录投影，与 P04 记录层口径同源）；三路皆无才判
+#        nonconformant 并指名缺哪一路。merge 提交仍先查 head 树内 *.review-evidence.json
+#        的 head_sha 是否绑定该提交；单亲提交标题票号命中的按 head 树内 index.json 的票
+#        status 兜底；收据格式合同＝../references/schemas/receipt.schema.json，证据定位经
+#        git ls-tree／rev-parse／hash-object／merge-base／diff 只读事实。
 # Output: 单票面：逐谓词一行（PASS/FAIL/UNKNOWN＋谓词号与名＋文件:行号＋原因）、证据位置
 #         追溯行（路径@提交:blob）、操作面允许/拒绝行与三值判定行（conformant/
 #         nonconformant/unknown）；退出码 0＝conformant 或 unknown 下的读/分析，1＝
 #         nonconformant 或 unknown 下的 merge/push，2＝用法或环境错误。
 #         批量面：逐提交一行 `ticket-audit: 批量 <短 sha> <conformant|nonconformant|
-#         unknown|skip> <依据>` 与批量判定汇总行；退出码 0＝全部 conformant（含空区间），
+#         unknown|skip> <依据>`（conformant 依据指名命中哪一路：标题票号／审查收据区间／
+#         账本微维护行；nonconformant 依据含「三路皆缺（标题票号：…；审查收据区间：无；
+#         账本微维护行：无）」）与批量判定汇总行；退出码 0＝全部 conformant（含空区间），
 #         1＝任一非 conformant，2＝用法或环境错误。全程只读零写入。
 # Pos: 记录层证据审计引擎（Review 证据绑定 base/diff 的最小 Git 事实判断）：只回答
 #      「证据是否已提交、是否绑定当前产品提交、审查者身份是否可佐证、策略是否适用」，
@@ -28,6 +37,12 @@
 #      失败谓词 P01，ff 合并（单亲提交）按 head 树索引 status 兜底；标题票号只给裸号
 #      时按 head 树索引 ^<NN>- 前缀唯一解析为全 slug（零命中/多命中均指名拒绝）；
 #      不替代、不放宽单票 merge 面证据门，未给 --range 时单票行为逐字不变。
+#      票 351 补三路归票：标题票号扩前缀括号与冒号后裸号形态；新增审查收据区间覆盖
+#      （base_sha..head_sha 双界祖先判定，非单界祖先关系——重绑后区间不越界；收据须过
+#      最低资格核验，伪收据不得充当区间依据）与账本微维护行（kind=change、日期±1 天、
+#      scope 路径覆盖全部改动路径；scope 元素为已登记票 id 时按记录层路径归属）。三路是
+#      并列的证据路，仅加归票面，不放宽任何既有拒收面：标题票号命中的仍须 status=done
+#      兜底，merge 仍须收据绑定或区间覆盖。
 
 # shellcheck disable=SC2034,SC2329  # 分片共享上下文（TICKET_ID/辅助函数由同进程 source 的谓词分片消费），单文件视野误报
 set -eu
@@ -59,7 +74,7 @@ usage() {
 用法: sh ticket-audit.sh [<NN>] [选项]
   <NN>                 任务票编号前缀（≥2 位数字）；单票面必填，定位
                        facts/requirements/tickets/<NN>-*.json 恰一命中；批量面可省略
-                       （逐提交票 id 取自提交标题）
+                       （逐提交按三路归票：标题票号／审查收据区间／账本微维护行）
   --repo <dir>         仓库根（缺省＝git rev-parse --show-toplevel）
   --operation <op>     read | analyze | merge | push（缺省 analyze）
   --range <a>..<b>     批量/推送面：对显式区间逐提交审计（仅与 --operation push 同用；
@@ -75,6 +90,7 @@ usage() {
         merge/push；2＝用法或环境错误。批量面：0＝全部 conformant（含空区间），1＝任一
         非 conformant。
 批量输出行: ticket-audit: 批量 <短 sha> <conformant|nonconformant|unknown|skip> <依据>
+三路归票（reject 时依据行指名三路皆缺）: 标题票号 / 审查收据区间 / 账本微维护行
 谓词: P01 收据可解析 / P02 证据已提交 / P03 base 可溯 / P04 审阅边界干净 /
       P05 diff 指纹绑定 / P06 审查者字段在场 / P07 审查者身份可佐证 /
       P08 审查者非实现者 / P09 审查时间有效 / P10 验收结果完备 / P11 策略适用。
@@ -83,6 +99,7 @@ USAGE
 
 NL='
 '
+TAB=$(printf '\t')
 NN=''
 REPO=''
 OPERATION='analyze'
@@ -230,30 +247,44 @@ if [ "$_noglob" -eq 1 ]; then set -f; fi
 
 _b_batch_die2() { printf 'ticket-audit: %s\n' "$*" >&2; exit 2; }
 
-# 提交标题 → 票 id：优先 ticket/<id>，其次「票 <id>」；提取不到返回 1（不静默放行）
+# 提交标题 → 票 id（票 351 扩两形态）：优先 ticket/<id>，其次「票 <id>」，再次前缀括号
+# chore(<id>)（含全角括号），最后前缀冒号后裸号 chore(ticket): <id>；提取不到返回 1。
+# 新形态都锚定在标题前缀上（type[(scope)]: 或 Merge ...），不在正文散文中捡数字。
 _b_batch_ticket_id() {
-  _bt_id=$(printf '%s\n' "$1" | sed -n 's|.*ticket/\([0-9][0-9]*[-A-Za-z0-9._]*\).*|\1|p' | head -n 1)
+  _bt_sub=$1
+  _bt_id=$(printf '%s\n' "$_bt_sub" | sed -n 's|.*ticket/\([0-9][0-9]*[-A-Za-z0-9._]*\).*|\1|p' | head -n 1)
   if [ -z "$_bt_id" ]; then
-    _bt_id=$(printf '%s\n' "$1" | sed -n 's|.*票[[:space:]]*\([0-9][0-9]*[-A-Za-z0-9._]*\).*|\1|p' | head -n 1)
+    _bt_id=$(printf '%s\n' "$_bt_sub" | sed -n 's|.*票[[:space:]]*\([0-9][0-9]*[-A-Za-z0-9._]*\).*|\1|p' | head -n 1)
+  fi
+  if [ -z "$_bt_id" ]; then
+    _bt_id=$(printf '%s\n' "$_bt_sub" | sed -n 's|^[A-Za-z][A-Za-z0-9_-]*[[:space:]]*(\([0-9][0-9][0-9]*[-A-Za-z0-9._]*\))[[:space:]]*[:：].*|\1|p' | head -n 1)
+  fi
+  if [ -z "$_bt_id" ]; then
+    _bt_id=$(printf '%s\n' "$_bt_sub" | sed -n 's|^[A-Za-z][A-Za-z0-9_-]*[[:space:]]*（[[:space:]]*\([0-9][0-9][0-9]*[-A-Za-z0-9._]*\)[[:space:]]*）[[:space:]]*[:：].*|\1|p' | head -n 1)
+  fi
+  if [ -z "$_bt_id" ]; then
+    _bt_id=$(printf '%s\n' "$_bt_sub" | sed -n 's|^[A-Za-z][A-Za-z0-9_-]*[[:space:]]*([^)]*)[[:space:]]*[:：][[:space:]]*\([0-9][0-9][0-9]*[-A-Za-z0-9._]*\).*|\1|p' | head -n 1)
+  fi
+  if [ -z "$_bt_id" ]; then
+    _bt_id=$(printf '%s\n' "$_bt_sub" | sed -n 's|^[A-Za-z][A-Za-z0-9_-]*[[:space:]]*（[^）]*）[[:space:]]*[:：][[:space:]]*\([0-9][0-9][0-9]*[-A-Za-z0-9._]*\).*|\1|p' | head -n 1)
+  fi
+  if [ -z "$_bt_id" ]; then
+    _bt_id=$(printf '%s\n' "$_bt_sub" | sed -n 's|^[A-Za-z][A-Za-z0-9_-]*[[:space:]]*[:：][[:space:]]*\([0-9][0-9][0-9]*[-A-Za-z0-9._]*\).*|\1|p' | head -n 1)
   fi
   [ -n "$_bt_id" ] || return 1
   printf '%s\n' "$_bt_id"
 }
 
-# 区间 head 树索引 id 全集（按需一次加载，供裸号前缀解析）
+# 区间 head 树索引 id 全集（按需一次加载，供裸号前缀解析）：json rows 一次取全，
+# 不逐条起子进程（索引数百条，逐条 python 会拖慢推送）。失败返回 1 且不置已载标记。
 _b_batch_index_ids=''
 _b_batch_index_ids_loaded=0
 _b_batch_load_ids() {
   if [ "$_b_batch_index_ids_loaded" -eq 1 ]; then
     return 0
   fi
-  _bl_total=$(printf '%s' "$_b_index" | python3 "$JSON_ENGINE" json len - issues 2>/dev/null) || return 1
-  _bl_i=0
-  while [ "$_bl_i" -lt "$_bl_total" ]; do
-    _bl_id=$(printf '%s' "$_b_index" | python3 "$JSON_ENGINE" json get - "issues.${_bl_i}.id" 2>/dev/null) || _bl_id=''
-    [ -z "$_bl_id" ] || _b_batch_index_ids="${_b_batch_index_ids}${NL}${_bl_id}"
-    _bl_i=$((_bl_i + 1))
-  done
+  _b_batch_index_ids=$(printf '%s' "$_b_index" \
+    | python3 "$JSON_ENGINE" json rows - issues id 2>/dev/null) || return 1
   _b_batch_index_ids_loaded=1
   return 0
 }
@@ -291,16 +322,17 @@ _b_batch_resolve_id() {
   return 0
 }
 
-# 区间 head 树内绑定目标提交的审查收据（head_sha 相等；命不中返回 1）
-_b_batch_receipt_for() {
-  printf '%s\n' "$_b_receipts" | while IFS= read -r _br_path; do
-    [ -n "$_br_path" ] || continue
-    _br_head=$(git -C "$REPO" show "$BATCH_HEAD:$_br_path" 2>/dev/null | python3 "$JSON_ENGINE" json get - head_sha 2>/dev/null) || _br_head=''
-    if [ "$_br_head" = "$1" ]; then
-      printf '%s\n' "$_br_path"
-      break
-    fi
-  done
+# 区间 head 树内绑定目标提交的审查收据（head_sha 相等）。直接调用而非命令替换：
+# 命中时置 _b_res_receipt（收据路径）并返回 0——命令替换会起子壳，懒加载缓存随之丢失。
+_b_batch_receipt_bind() {
+  _b_res_receipt=''
+  _b_receipts_meta_load
+  [ -n "$_b_receipt_meta" ] || return 1
+  _brf_hit=$(printf '%s\n' "$_b_receipt_meta" \
+    | LC_ALL=C awk -F '|' -v h="$1" '$5 == h { print $1; exit }')
+  [ -n "$_brf_hit" ] || return 1
+  _b_res_receipt=$_brf_hit
+  return 0
 }
 
 _b_batch_skipped() {
@@ -313,6 +345,306 @@ _b_batch_skipped() {
     fi
   done
   IFS=$_bs_ifs
+  return 1
+}
+
+# ---- 三路归票辅助（票 351）：路一标题票号见 _b_batch_ticket_id；以下为路二收据区间与
+#      路三账本微维护行。两路索引都懒加载——标题票号已命中且兜底成立时不产生额外开销。----
+
+# $1=完整票 id：head 树索引 id 全集精确成员判断
+_b_batch_index_has() {
+  _bih_ifs=$IFS
+  _b_batch_load_ids || { IFS=$_bih_ifs; return 1; }
+  IFS=$NL
+  _bih_rc=1
+  for _bih_id in $_b_batch_index_ids; do
+    if [ "$_bih_id" = "$1" ]; then
+      _bih_rc=0
+      break
+    fi
+  done
+  IFS=$_bih_ifs
+  return "$_bih_rc"
+}
+
+# 收据元数据（懒加载，一次批量解析）：每件收据一行
+# "<路径>|<schema_version>|<receipt_kind>|<base_sha>|<head_sha>|<票 id>"。
+# 收据百件级，逐件起 python 会拖慢推送：全部收据文档拼成一个数组交给唯一 JSON 引擎
+# 一次解析；任一件坏 JSON 时整批解析失败，回退逐件解析（病态仓才走的慢路径）。
+_b_receipt_meta=''
+_b_receipt_meta_loaded=0
+_b_receipts_meta_load() {
+  [ "$_b_receipt_meta_loaded" -eq 1 ] && return 0
+  _b_receipt_meta_loaded=1
+  [ -n "$_b_receipts" ] || return 0
+  _brm_ifs=$IFS
+  IFS=$NL
+  _brm_json='{"rows":['
+  _brm_paths=''
+  _brm_first=1
+  for _brm_path in $_b_receipts; do
+    [ -n "$_brm_path" ] || continue
+    _brm_doc=$(git -C "$REPO" show "${BATCH_HEAD}:${_brm_path}" 2>/dev/null) || continue
+    if [ "$_brm_first" -eq 1 ]; then
+      _brm_first=0
+    else
+      _brm_json="${_brm_json},"
+    fi
+    _brm_json="${_brm_json}${_brm_doc}"
+    _brm_paths="${_brm_paths}${_brm_path}${NL}"
+  done
+  _brm_json="${_brm_json}]}"
+  _brm_rows=''
+  if [ -n "$_brm_paths" ]; then
+    _brm_rows=$(printf '%s' "$_brm_json" \
+      | python3 "$JSON_ENGINE" json rows - rows schema_version receipt_kind base_sha head_sha ticket_id 2>/dev/null) || _brm_rows=''
+  fi
+  if [ -n "$_brm_paths" ] && [ -z "$_brm_rows" ]; then
+    # 批量解析失败（坏 JSON／元素非对象）→ 逐件回退，坏件跳过（与单件语义一致）
+    for _brm_path in $_b_receipts; do
+      [ -n "$_brm_path" ] || continue
+      _brm_doc=$(git -C "$REPO" show "${BATCH_HEAD}:${_brm_path}" 2>/dev/null) || continue
+      _brm_fields=$(printf '%s' "$_brm_doc" \
+        | python3 "$JSON_ENGINE" json fields - schema_version receipt_kind base_sha head_sha ticket_id 2>/dev/null) || continue
+      _brm_fields=$(printf '%s' "$_brm_fields" | LC_ALL=C tr "$TAB" '|')
+      _b_receipt_meta="${_b_receipt_meta}${_brm_path}|${_brm_fields}${NL}"
+    done
+    IFS=$_brm_ifs
+    return 0
+  fi
+  while [ -n "$_brm_paths" ]; do
+    _brm_path=${_brm_paths%%"$NL"*}
+    case $_brm_paths in
+      *"$NL"*) _brm_paths=${_brm_paths#*"$NL"} ;;
+      *) _brm_paths='' ;;
+    esac
+    _brm_row=${_brm_rows%%"$NL"*}
+    case $_brm_rows in
+      *"$NL"*) _brm_rows=${_brm_rows#*"$NL"} ;;
+      *) _brm_rows='' ;;
+    esac
+    _brm_row=$(printf '%s' "$_brm_row" | LC_ALL=C tr '\t' '|')
+    _b_receipt_meta="${_b_receipt_meta}${_brm_path}|${_brm_row}${NL}"
+  done
+  IFS=$_brm_ifs
+  return 0
+}
+
+# 收据区间覆盖索引（懒加载）：任一收据 base_sha..head_sha 内的提交 → 行
+# "<提交号>\t<收据路径>\t<票 id>"。区间包含＝base_sha 为提交祖先且提交为 head_sha
+# 祖先（双界），不按单界祖先关系——复绑后的区间不得把区间外提交算进来。收据须先过
+# 最低资格核验（schema_version=1、receipt_kind=review、票 id 在 head 树索引登记）——
+# 伪收据不得充当区间归属依据；资格核验只收窄新增的路二，不改变 merge head_sha 绑定面。
+_b_interval_cov=''
+_b_interval_loaded=0
+_b_interval_load() {
+  [ "$_b_interval_loaded" -eq 1 ] && return 0
+  _b_interval_loaded=1
+  _b_receipts_meta_load
+  [ -n "$_b_receipt_meta" ] || return 0
+  _bil_ifs=$IFS
+  IFS=$NL
+  for _bil_line in $_b_receipt_meta; do
+    [ -n "$_bil_line" ] || continue
+    _bil_oifs=$IFS
+    IFS='|'
+    # shellcheck disable=SC2086  # 有意按 IFS='|' 分词取六字段，加引号会取消分词
+    set -- $_bil_line
+    IFS=$_bil_oifs
+    [ $# -eq 6 ] || continue
+    _bil_path=$1
+    _bil_schema=$2
+    _bil_rkind=$3
+    _bil_base=$4
+    _bil_head=$5
+    _bil_tid=$6
+    [ "$_bil_schema" = '1' ] || continue
+    [ "$_bil_rkind" = 'review' ] || continue
+    [ -n "$_bil_tid" ] || continue
+    _b_batch_index_has "$_bil_tid" || continue
+    case $_bil_base in ''|*[!0-9a-f]*) continue ;; esac
+    case $_bil_head in ''|*[!0-9a-f]*) continue ;; esac
+    [ "${#_bil_base}" -eq 40 ] || continue
+    [ "${#_bil_head}" -eq 40 ] || continue
+    git -C "$REPO" merge-base --is-ancestor "$_bil_base" "$_bil_head" 2>/dev/null || continue
+    _bil_revs=$(git -C "$REPO" rev-list "$_bil_base..$_bil_head" 2>/dev/null) || continue
+    for _bil_sha in $_bil_revs; do
+      [ -n "$_bil_sha" ] || continue
+      _b_interval_cov="${_b_interval_cov}${_bil_sha}${TAB}${_bil_path}${TAB}${_bil_tid}${NL}"
+    done
+  done
+  IFS=$_bil_ifs
+  return 0
+}
+
+# 区间覆盖索引命中：$1=完整提交号，命中置 _b_res_interval（"<提交号>\t<收据路径>\t<票 id>"）
+# 并返回 0。直接调用而非命令替换：子壳会丢掉 _b_interval_* 懒加载缓存。
+_b_batch_interval_hit() {
+  _b_res_interval=''
+  _b_interval_load || return 1
+  [ -n "$_b_interval_cov" ] || return 1
+  _biv_line=$(printf '%s\n' "$_b_interval_cov" \
+    | LC_ALL=C awk -F "$TAB" -v s="$1" '$1 == s { print; exit }')
+  [ -n "$_biv_line" ] || return 1
+  _b_res_interval=$_biv_line
+  return 0
+}
+
+# 账本行（懒加载）：区间 head 树内 facts/project/changes.jsonl 全文
+_b_ledger=''
+_b_ledger_loaded=0
+_b_ledger_load() {
+  [ "$_b_ledger_loaded" -eq 1 ] && return 0
+  _b_ledger_loaded=1
+  _b_ledger=$(git -C "$REPO" show "${BATCH_HEAD}:facts/project/changes.jsonl" 2>/dev/null) || _b_ledger=''
+  return 0
+}
+
+# YYYY-MM-DD → 民用历日序号（POSIX awk 整数运算；±1 天容差比较用）
+_b_days() {
+  LC_ALL=C awk -v d="$1" 'BEGIN {
+    n = split(d, a, "-")
+    if (n != 3) exit 1
+    y = a[1] + 0; m = a[2] + 0; day = a[3] + 0
+    if (m <= 2) { y--; m += 12 }
+    printf "%d\n", 365*y + int(y/4) - int(y/100) + int(y/400) + int((153*m+3)/5) + day
+  }'
+}
+
+# $1=完整提交号：输出改动路径清单（merge 取第一父 diff；空 diff 输出空行）
+_b_batch_changed_paths() {
+  _bcp_c=$1
+  _bcp_rel=$(git -C "$REPO" rev-list --parents -n 1 "$_bcp_c" 2>/dev/null) || return 1
+  [ -n "$_bcp_rel" ] || return 1
+  _bcp_pn=$(printf '%s\n' "$_bcp_rel" | awk '{print NF - 1; exit}')
+  if [ "$_bcp_pn" -ge 2 ]; then
+    _bcp_p1=$(printf '%s\n' "$_bcp_rel" | awk '{print $2; exit}')
+    git -C "$REPO" diff-tree -r --no-commit-id --name-only "$_bcp_p1" "$_bcp_c" 2>/dev/null \
+      | LC_ALL=C sort -u
+  else
+    git -C "$REPO" diff-tree -r --no-commit-id --name-only --root "$_bcp_c" 2>/dev/null \
+      | LC_ALL=C sort -u
+  fi
+}
+
+# $1=scope 串（逗号分隔元素） $2=改动路径清单（换行分隔）：全部路径均被覆盖返回 0。
+# 元素覆盖面＝仓库根相对路径前缀（尾斜杠可有可无）；元素为已登记票 id（裸号、全 slug、
+# ticket/ 前缀与「票 」前缀写法）时按记录层覆盖——该票自己的 facts/requirements/tickets/
+# <票 id>.json 与 .review-evidence.json，以及全部票共享的记录投影（index.json／README.md／
+# progress-current.md／facts/project/changes.jsonl）。票元素不覆盖别票文件，也不覆盖
+# 任何产品路径（与 P04 记录层口径同源）。
+_b_batch_scope_covers() {
+  _bcs_ifs=$IFS
+  # 元素预处理一次（去空白、解析票 id）：命中索引的票元素记 "t<TAB><票 id>"，其余按
+  # 路径前缀记 "p<TAB><前缀>"；路径循环内只做纯 shell 匹配，不再起子进程。
+  _bcs_elems=''
+  _bcs_raw=$(printf '%s\n' "$1" | LC_ALL=C tr ',' '\n')
+  IFS=$NL
+  for _bcs_e in $_bcs_raw; do
+    [ -n "$_bcs_e" ] || continue
+    _bcs_e=$(printf '%s' "$_bcs_e" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    [ -n "$_bcs_e" ] || continue
+    _bcs_ref=''
+    case $_bcs_e in
+      ticket/*) _bcs_ref=${_bcs_e#ticket/} ;;
+      票*) _bcs_ref=$(printf '%s' "$_bcs_e" | sed 's/^票[[:space:]]*//') ;;
+      */*) ;;
+      *[!A-Za-z0-9._-]*) ;;
+      *) _bcs_ref=$_bcs_e ;;
+    esac
+    if [ -n "$_bcs_ref" ]; then
+      _b_batch_resolve_id "$_bcs_ref" || :
+      if [ -n "$_b_resolve_id" ] && _b_batch_index_has "$_b_resolve_id"; then
+        _bcs_elems="${_bcs_elems}t${TAB}${_b_resolve_id}${NL}"
+        IFS=$NL
+        continue
+      fi
+    fi
+    _bcs_elems="${_bcs_elems}p${TAB}${_bcs_e%/}${NL}"
+    IFS=$NL
+  done
+  _bcs_all=0
+  for _bcs_path in $2; do
+    [ -n "$_bcs_path" ] || continue
+    _bcs_all=1
+    _bcs_hit=0
+    for _bcs_item in $_bcs_elems; do
+      [ -n "$_bcs_item" ] || continue
+      _bcs_kind=${_bcs_item%%"$TAB"*}
+      _bcs_val=${_bcs_item#*"$TAB"}
+      if [ "$_bcs_kind" = 't' ]; then
+        case $_bcs_path in
+          "facts/requirements/tickets/${_bcs_val}.json"|"facts/requirements/tickets/${_bcs_val}.review-evidence.json") _bcs_hit=1 ;;
+          facts/requirements/tickets/index.json|facts/requirements/tickets/README.md|facts/requirements/tickets/progress-current.md|facts/project/changes.jsonl) _bcs_hit=1 ;;
+        esac
+      else
+        case $_bcs_path in
+          "$_bcs_val"|"$_bcs_val"/*) _bcs_hit=1 ;;
+        esac
+      fi
+      [ "$_bcs_hit" -eq 1 ] && break
+    done
+    if [ "$_bcs_hit" -eq 0 ]; then
+      _bcs_all=0
+      break
+    fi
+  done
+  IFS=$_bcs_ifs
+  [ "$_bcs_all" -eq 1 ]
+}
+
+# 某日历日前后一天内的账本候选行，一次批量解析成 "<日期>\t<kind>\t<scope>"（懒加载，
+# 按提交日期缓存——同一日多个提交复用）。日期预筛在 awk 内完成（账本千行级），候选行
+# 拼成数组交给唯一 JSON 引擎一次解析，不在逐行上起子进程。
+_b_ledger_cache_date=''
+_b_ledger_cache_rows=''
+_b_ledger_rows_around() {
+  [ "$_b_ledger_cache_date" = "$1" ] && return 0
+  _blr_days=$(_b_days "$1") || return 1
+  _blr_cands=$(printf '%s\n' "$_b_ledger" | LC_ALL=C awk -v cd="$_blr_days" '
+    function daynum(d,  a, y, m, day) {
+      split(d, a, "-"); y = a[1] + 0; m = a[2] + 0; day = a[3] + 0
+      if (m <= 2) { y--; m += 12 }
+      return 365*y + int(y/4) - int(y/100) + int(y/400) + int((153*m+3)/5) + day
+    }
+    index($0, "{\"date\":") == 1 && match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) {
+      d = substr($0, RSTART, 10)
+      delta = daynum(d) - cd
+      if (delta < 0) delta = -delta
+      if (delta <= 1) print
+    }')
+  _b_ledger_cache_date=$1
+  _b_ledger_cache_rows=''
+  [ -n "$_blr_cands" ] || return 0
+  _b_ledger_cache_rows=$( { printf '{"rows":['; printf '%s\n' "$_blr_cands" \
+    | LC_ALL=C sed '$!s/$/,/'; printf ']}\n'; } \
+    | python3 "$JSON_ENGINE" json rows - rows date kind scope 2>/dev/null) || _b_ledger_cache_rows=''
+  return 0
+}
+
+# $1=完整提交号：命中置 _b_res_ledger（"<日期>\t<scope>"）并返回 0——只认 kind=change、
+# 日期在提交作者日期前后一天内、scope 覆盖该提交全部改动路径（空 diff 不归票）。
+# 直接调用而非命令替换：子壳会丢掉 _b_ledger_cache_rows 按日缓存。
+_b_batch_ledger_hit() {
+  _b_res_ledger=''
+  _b_ledger_load
+  [ -n "$_b_ledger" ] || return 1
+  _blf_cdate=$(git -C "$REPO" show -s --format=%aI "$1" 2>/dev/null | cut -c1-10) || _blf_cdate=''
+  [ -n "$_blf_cdate" ] || return 1
+  _b_ledger_rows_around "$_blf_cdate" || return 1
+  [ -n "$_b_ledger_cache_rows" ] || return 1
+  _blf_paths=$(_b_batch_changed_paths "$1") || return 1
+  [ -n "$_blf_paths" ] || return 1
+  while IFS=$TAB read -r _blf_rd _blf_kind _blf_scope; do
+    [ "$_blf_kind" = 'change' ] || continue
+    [ -n "$_blf_scope" ] || continue
+    if _b_batch_scope_covers "$_blf_scope" "$_blf_paths"; then
+      _b_res_ledger="${_blf_rd}${TAB}${_blf_scope}"
+      return 0
+    fi
+  done <<EOF
+$_b_ledger_cache_rows
+EOF
   return 1
 }
 
@@ -364,6 +696,7 @@ run_batch() {
     _b_rawid=$(_b_batch_ticket_id "$_b_subject") || _b_rawid=''
     _b_tid=''
     _b_badid=''
+    _b_status=''
     if [ -n "$_b_rawid" ]; then
       _b_batch_resolve_id "$_b_rawid" || :
       _b_tid=$_b_resolve_id
@@ -375,47 +708,103 @@ run_batch() {
         fi
       fi
     fi
+    # 三路皆缺指名段的路一细节（路二/路三未命中时固定写「无」）
+    _b_miss='无'
+    if [ -n "$_b_rawid" ]; then
+      if [ -n "$_b_tid" ]; then
+        _b_miss="票 ${_b_tid}（未获证据兜底）"
+      elif [ "$_b_resolve_n" -gt 1 ]; then
+        _b_miss="裸号 ${_b_rawid} 不唯一"
+      else
+        _b_miss="票 ${_b_rawid} 未登记"
+      fi
+    fi
+    _b_verdict=''
+    _b_reason=''
     if [ -z "$_b_parents" ]; then
       _b_verdict=unknown
       _b_reason='提交父关系不可读，判定无从进行'
     else
       _b_pcount=$(printf '%s\n' "$_b_parents" | awk '{print NF - 1; exit}')
       if [ "$_b_pcount" -ge 2 ]; then
-        _b_receipt=$(_b_batch_receipt_for "$_b_sha")
+        _b_receipt=''
+        if _b_batch_receipt_bind "$_b_sha"; then _b_receipt=$_b_res_receipt; fi
         if [ -n "$_b_receipt" ]; then
           _b_verdict=conformant
           _b_reason="merge：收据 ${_b_receipt} 的 head_sha 绑定本提交"
-        elif [ -n "$_b_tid" ]; then
-          _b_verdict=nonconformant
-          _b_reason="merge：票 ${_b_tid} 无绑定审查收据（失败谓词 P01）"
-        elif [ -n "$_b_badid" ]; then
-          _b_verdict=nonconformant
-          _b_reason="merge：${_b_badid}，无绑定审查收据（失败谓词 P01）"
         else
-          _b_verdict=nonconformant
-          _b_reason='merge：票 id 不可解析，无绑定审查收据（失败谓词 P01）'
-        fi
-      elif [ -z "$_b_rawid" ]; then
-        _b_verdict=nonconformant
-        _b_reason='票 id 不可解析（提交标题无「票 <id>」或 ticket/<id>）'
-      elif [ -z "$_b_tid" ]; then
-        _b_verdict=nonconformant
-        if [ "$_b_resolve_n" -gt 1 ]; then
-          _b_reason="兜底：${_b_badid}，不猜"
-        else
-          _b_reason="兜底：${_b_badid}，status 缺失"
+          _b_iv=''
+          if _b_batch_interval_hit "$_b_sha"; then _b_iv=$_b_res_interval; fi
+          if [ -n "$_b_iv" ]; then
+            _b_iv_rest=${_b_iv#*"$TAB"}
+            _b_iv_path=${_b_iv_rest%%"$TAB"*}
+            _b_iv_tid=${_b_iv_rest#*"$TAB"}
+            _b_verdict=conformant
+            _b_reason="审查收据区间：收据 ${_b_iv_path}（票 ${_b_iv_tid}）的 base_sha..head_sha 覆盖本提交"
+          else
+            _b_led=''
+            if _b_batch_ledger_hit "$_b_sha"; then _b_led=$_b_res_ledger; fi
+            if [ -n "$_b_led" ]; then
+              _b_led_d=${_b_led%%"$TAB"*}
+              _b_led_scope=${_b_led#*"$TAB"}
+              _b_verdict=conformant
+              _b_reason="账本微维护行：${_b_led_d} scope=${_b_led_scope}（kind=change）覆盖本提交改动"
+            else
+              _b_verdict=nonconformant
+              if [ -n "$_b_tid" ]; then
+                _b_reason="merge：票 ${_b_tid} 无绑定审查收据（失败谓词 P01）"
+              elif [ -n "$_b_badid" ]; then
+                _b_reason="merge：${_b_badid}，无绑定审查收据（失败谓词 P01）"
+              else
+                _b_reason='merge：票 id 不可解析，无绑定审查收据（失败谓词 P01）'
+              fi
+              _b_reason="${_b_reason}；三路皆缺（标题票号：${_b_miss}；审查收据区间：无；账本微维护行：无）"
+            fi
+          fi
         fi
       else
-        _b_status=$(printf '%s' "$_b_index" | python3 "$JSON_ENGINE" json pick - issues id "$_b_tid" status 2>/dev/null) || _b_status=''
-        if [ "$_b_status" = 'done' ]; then
-          _b_verdict=conformant
-          _b_reason="兜底：票 ${_b_tid} status=done"
-        elif [ -z "$_b_status" ]; then
-          _b_verdict=nonconformant
-          _b_reason="兜底：票 ${_b_tid} 未登记（索引无该票，status 缺失）"
-        else
-          _b_verdict=nonconformant
-          _b_reason="兜底：票 ${_b_tid} status=${_b_status}（非 done）"
+        if [ -n "$_b_tid" ]; then
+          _b_status=$(printf '%s' "$_b_index" | python3 "$JSON_ENGINE" json pick - issues id "$_b_tid" status 2>/dev/null) || _b_status=''
+          if [ "$_b_status" = 'done' ]; then
+            _b_verdict=conformant
+            _b_reason="兜底：票 ${_b_tid} status=done"
+          fi
+        fi
+        if [ -z "$_b_verdict" ]; then
+          _b_iv=''
+          if _b_batch_interval_hit "$_b_sha"; then _b_iv=$_b_res_interval; fi
+          if [ -n "$_b_iv" ]; then
+            _b_iv_rest=${_b_iv#*"$TAB"}
+            _b_iv_path=${_b_iv_rest%%"$TAB"*}
+            _b_iv_tid=${_b_iv_rest#*"$TAB"}
+            _b_verdict=conformant
+            _b_reason="审查收据区间：收据 ${_b_iv_path}（票 ${_b_iv_tid}）的 base_sha..head_sha 覆盖本提交"
+          else
+            _b_led=''
+            if _b_batch_ledger_hit "$_b_sha"; then _b_led=$_b_res_ledger; fi
+            if [ -n "$_b_led" ]; then
+              _b_led_d=${_b_led%%"$TAB"*}
+              _b_led_scope=${_b_led#*"$TAB"}
+              _b_verdict=conformant
+              _b_reason="账本微维护行：${_b_led_d} scope=${_b_led_scope}（kind=change）覆盖本提交改动"
+            else
+              _b_verdict=nonconformant
+              if [ -z "$_b_rawid" ]; then
+                _b_reason='票 id 不可解析（提交标题无「票 <id>」或 ticket/<id>）'
+              elif [ -z "$_b_tid" ]; then
+                if [ "$_b_resolve_n" -gt 1 ]; then
+                  _b_reason="兜底：${_b_badid}，不猜"
+                else
+                  _b_reason="兜底：${_b_badid}，status 缺失"
+                fi
+              elif [ -z "$_b_status" ]; then
+                _b_reason="兜底：票 ${_b_tid} 未登记（索引无该票，status 缺失）"
+              else
+                _b_reason="兜底：票 ${_b_tid} status=${_b_status}（非 done）"
+              fi
+              _b_reason="${_b_reason}；三路皆缺（标题票号：${_b_miss}；审查收据区间：无；账本微维护行：无）"
+            fi
+          fi
         fi
       fi
     fi
