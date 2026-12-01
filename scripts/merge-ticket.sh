@@ -1,7 +1,7 @@
 #!/bin/sh
 # Input: 主仓根目录、票分支名、票 id；可选 --flip（合并后同锁内翻转至 done）与 --authorize-rebind <授权依据>；主仓须干净。
 # Output: 单票合并收口——证据门三值结论、合并模式与哈希、强制清场；--flip 在合并锁内完成翻转；退出码 0/1/2/3（3＝真冲突停等）。
-# Pos: 合并站独立脚本（ff 失败降级 no-ff，冲突 abort 清现场）；合并前置证据门只认 ticket-audit conformant；审查证据重绑须显式授权。
+# Pos: 合并站独立脚本（ff 失败降级 no-ff，冲突 abort 清现场）；合并前置证据门只认 ticket-audit conformant；快进前比对分支顶端与审查收据 head（head 后仅记录层/允许集）；审查证据重绑须显式授权。
 
 # 用法见同目录 README.md「merge-ticket.sh」节。
 
@@ -42,7 +42,10 @@ usage() {
   且保留 worktree/分支；②主仓不干净即拒绝，不代为提交共享票务记录；③合并前若 main
   已前进（非票分支祖先）→ 须 --authorize-rebind 显式授权，未授权即 exit 1 fail-closed
   （未 rebase 未合并）；授权后在源站自动 rebase 到最新 main（冲突 abort 后 exit 3），
-  并由 evidence-rebind.sh 重绑审查证据（账本留痕）；④git merge --ff-only 失败自动降级 --no-ff；⑤仍失败且存在冲突现场 →
+  并由 evidence-rebind.sh 重绑审查证据（账本留痕）；④快进路径（main 已是票分支祖先）合并前
+  比对票分支顶端与审查收据 head_sha：head 之后提交须全属记录层（facts/requirements/tickets/
+  前缀与 facts/project/changes.jsonl）或显式允许集，越界 exit 1 指名提交与路径（不清场）；
+  git merge --ff-only 失败自动降级 --no-ff；⑤仍失败且存在冲突现场 →
   git merge --abort 清现场后 exit 3 停等（worktree 保留）；⑥--flip 时在同一把锁内调
   ticket-ops flip --status done（失败 exit 1 且不清场）；⑦成功（任一方式）→ 无条件删
   worktree 与分支；⑧输出实际合并模式与合并提交哈希。
@@ -74,6 +77,89 @@ wt_of_branch() {
     $1 == "worktree" { wt = $2 }
     $1 == "branch" && $2 == ENVIRON["WTBR"] { print wt; exit }
   '
+}
+
+# 快进边界：分支顶端相对审查收据 head 的提交须只碰记录层（票表前缀与变更账本）或
+# 显式允许集；越界即 fail-closed 指名提交与路径（不清场）。判据与证据门 P04 同源。
+ff_boundary_guard() {
+  # $1=主仓根 $2=站路径 $3=票 id $4=票分支顶端 $5=换行分隔显式允许集
+  _fb_repo=$1
+  _fb_wt=$2
+  _fb_id=$3
+  _fb_tip=$4
+  _fb_allow=$5
+  _fb_ev="${_fb_wt}/facts/requirements/tickets/${_fb_id}.review-evidence.json"
+  [ -f "${_fb_ev}" ] || \
+    die1 "审查证据文件缺失，无法核对快进边界（未合并；worktree 与分支保留）: ${_fb_ev}"
+  _fb_head=$(python3 "${json_engine}" json get "${_fb_ev}" head_sha 2>/dev/null) || _fb_head=''
+  printf '%s' "${_fb_head}" | grep -Eq '^[0-9a-f]{40}$' || \
+    die1 "审查证据 head_sha 形态不合（须 40 位小写十六进制），无法核对快进边界（未合并；worktree 与分支保留）: ${_fb_ev}"
+  if [ "${_fb_head}" = "${_fb_tip}" ]; then
+    printf 'merge-ticket: 快进边界: 票分支顶端与审查收据 head 一致（%s）\n' "${_fb_tip}"
+    return 0
+  fi
+  git -C "${_fb_repo}" merge-base --is-ancestor "${_fb_head}" "${_fb_tip}" 2>/dev/null || \
+    die1 "审查收据 head 非票分支顶端祖先（${_fb_head}..${_fb_tip}），无法核对快进边界（未合并；worktree 与分支保留）"
+  _fb_out=$(python3 - "${_fb_repo}" "${_fb_head}" "${_fb_tip}" "${_fb_allow}" <<'PY'
+import subprocess
+import sys
+
+repo, head, tip, allow_raw = sys.argv[1:5]
+allow = {p for p in allow_raw.split('\n') if p}
+record_prefix = 'facts/requirements/tickets/'
+record_ledger = 'facts/project/changes.jsonl'
+
+
+def git(*args):
+    return subprocess.run(('git', '-C', repo) + args, capture_output=True, text=True)
+
+
+listed = git('rev-list', '--reverse', '%s..%s' % (head, tip))
+if listed.returncode != 0:
+    print('READ\t')
+    raise SystemExit(0)
+count = 0
+for commit in [c for c in listed.stdout.splitlines() if c]:
+    count += 1
+    parents = git('rev-list', '--parents', '-n', '1', commit)
+    fields = parents.stdout.split()
+    if parents.returncode != 0 or not fields or fields[0] != commit:
+        print('READ\t%s' % commit)
+        raise SystemExit(0)
+    if len(fields) > 2:
+        diff = git('diff', '--name-status', '--find-renames', fields[1], commit)
+    else:
+        diff = git('show', '--name-status', '--find-renames', '--format=', commit)
+    if diff.returncode != 0:
+        print('READ\t%s' % commit)
+        raise SystemExit(0)
+    for line in diff.stdout.splitlines():
+        for path in line.split('\t')[1:]:
+            if not path:
+                continue
+            if path.startswith(record_prefix) or path == record_ledger or path in allow:
+                continue
+            print('VIOLATE\t%s\t%s' % (commit, path))
+            raise SystemExit(0)
+print('OK\t%d' % count)
+PY
+) || die1 "快进边界判定执行失败（python3 异常；未合并；worktree 与分支保留）"
+  _fb_kind=$(printf '%s\n' "${_fb_out}" | cut -f1)
+  case ${_fb_kind} in
+    OK)
+      _fb_n=$(printf '%s\n' "${_fb_out}" | cut -f2)
+      printf 'merge-ticket: 快进边界: head %s 之后 %s 个提交全属记录层或显式允许集\n' "${_fb_head}" "${_fb_n}"
+      ;;
+    VIOLATE)
+      _fb_commit=$(printf '%s\n' "${_fb_out}" | cut -f2)
+      _fb_path=$(printf '%s\n' "${_fb_out}" | cut -f3)
+      _fb_subject=$(git -C "${_fb_repo}" log -1 --format=%s "${_fb_commit}" 2>/dev/null) || _fb_subject=''
+      die1 "decision-required: 快进边界: 审查收据 head ${_fb_head} 之后存在越界提交 ${_fb_commit}（${_fb_subject}）触及路径 ${_fb_path}——head 之后只允许记录层（facts/requirements/tickets/、facts/project/changes.jsonl）或显式允许集；拒绝合并（worktree 与分支保留）"
+      ;;
+    *)
+      die1 "快进边界判定未产出可判读结果（提交改动清单不可读）——拒绝合并（worktree 与分支保留）: ${_fb_out}"
+      ;;
+  esac
 }
 
 # 协作脚本定位（同目录优先、PATH 回退；落位脚本不要求可执行位，恒经 sh 调用，故手动
@@ -294,6 +380,15 @@ _ev_rel="facts/requirements/tickets/${ticket_id}.review-evidence.json"
 _cp_rel="facts/requirements/tickets/${ticket_id}-review-checkpoint.md"
 if git -C "${repo_root}" merge-base --is-ancestor main "${branch}" >/dev/null 2>&1; then
   printf 'merge-ticket: 合并前 rebase: main 已是票分支祖先，无需 rebase（可直接快进）\n'
+  # 快进前补审阅边界：分支顶端相对收据 head 的提交须全属记录层或显式允许集
+  _fb_allow="facts/requirements/tickets/index.json
+facts/requirements/tickets/progress-current.md
+facts/project/changes.jsonl
+facts/requirements/tickets/README.md
+${_gate_ticket_rel}"
+  [ -z "${_audit_cp}" ] || _fb_allow="${_fb_allow}
+${_audit_cp}"
+  ff_boundary_guard "${repo_root}" "${wt}" "${ticket_id}" "${tip}" "${_fb_allow}"
 else
   _ev_file="${wt}/${_ev_rel}"
   [ -f "${_ev_file}" ] || die1 "审查证据文件缺失，无法在 rebase 后重绑（未 rebase、未合并；worktree 与分支保留）: ${_ev_rel}"

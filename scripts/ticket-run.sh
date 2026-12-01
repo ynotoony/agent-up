@@ -1,7 +1,7 @@
 #!/bin/sh
 # Input: <NN> <command>（next/start/contract/record/verify-dispatch/verify-full/repair 与 legacy 三命令）及参数；repo-root 缺省按落位推导。
 # Output: 每子命令只做一步、副作用前写 intent（可恢复重跑收敛）；无法判定返回 decision-required；verify-full 全量运行并落检验记录。
-# Pos: 主 agent 唯一编排入口（可恢复协调器）——只组合 contract-build/worktree-add/ticket-ops 原子层，状态写入唯一经 ticket-ops。
+# Pos: 主 agent 唯一编排入口（可恢复协调器）——只组合 contract-build/worktree-add/ticket-ops 原子层，状态写入唯一经 ticket-ops；next 在 review_pass 打印收尾四步（只打印不执行）。
 
 set -eu
 set -f
@@ -42,7 +42,9 @@ usage() {
                               无副作用、零写入；decision-required 时 exit 1，与「有下一步」
                               的 exit 0 可凭退出码区分。token ∈ open|start|
                               contract implementation|contract review|commit|record|done|
-                              decision-required。planned 计划态（票 328）不进前沿：next
+                              decision-required。review_pass 且站就位时另打印收尾四步
+                              （落收据／全量检验／合并／翻转确认的命令与真实路径，
+                              只打印不执行）。planned 计划态（票 328）不进前沿：next
                               给 decision-required 并指路 authorize。恢复提示先核该命令的
                               索引前置（start 只接受 ready|in_progress；planned 卡须先
                               authorize），前置不满足即 decision-required 并
@@ -519,7 +521,7 @@ compute_next() {
       ;;
     review_pass)
       if worktree_path_valid; then
-        set_next 'commit' 'Review 结论已 pass：进入 commit 门禁'
+        set_next 'commit' 'Review 结论已 pass：进入 commit 门禁（收尾四步如下，只打印不执行）'
       else
         set_next 'decision-required' '票 review_pass 但站缺失，须人工裁决'
       fi
@@ -543,6 +545,35 @@ compute_next() {
   esac
 }
 
+
+closure_next_steps() {
+  # review_pass 收尾四步：只打印命令与真实路径，不执行（落收据→全量检验→合并→翻转确认）
+  _cn_ev="${worktree}/facts/requirements/tickets/${ticket_id}.review-evidence.json"
+  _cn_branch="ticket/${ticket_id}"
+  _cn_index="${repo_root}/facts/requirements/tickets/index.json"
+  if [ -f "$_cn_ev" ]; then
+    printf 'ticket-run: 收尾: 1/4 落收据: 站内已在位 %s（跳过 record）\n' "$_cn_ev"
+  else
+    printf 'ticket-run: 收尾: 1/4 落收据: sh %s/ticket-run.sh %s record <收据文件> %s（目标 %s；收据须以审查者身份提交）\n' \
+      "$script_dir" "$nn" "$repo_root" "$_cn_ev"
+  fi
+  printf 'ticket-run: 收尾: 2/4 全量检验: cd %s && sh %s/ticket-run.sh %s verify-full\n' \
+    "$worktree" "$script_dir" "$nn"
+  _cn_flip=''
+  [ "${_status:-}" = 'done' ] || _cn_flip=' --flip'
+  _cn_main=$(repair_main_ref 2>/dev/null) || _cn_main=''
+  _cn_tip=$(git -C "$repo_root" rev-parse -q --verify "refs/heads/${_cn_branch}" 2>/dev/null) || _cn_tip=''
+  if [ -n "$_cn_main" ] && [ -n "$_cn_tip" ] && \
+    git -C "$repo_root" merge-base --is-ancestor "$_cn_main" "$_cn_tip" 2>/dev/null; then
+    printf 'ticket-run: 收尾: 3/4 合并: sh %s/merge-ticket.sh%s %s %s %s（main 已是票分支祖先，无需 --authorize-rebind）\n' \
+      "$script_dir" "$_cn_flip" "$repo_root" "$_cn_branch" "$ticket_id"
+  else
+    printf 'ticket-run: 收尾: 3/4 合并: sh %s/merge-ticket.sh%s --authorize-rebind <授权依据> %s %s %s（main 已前进：须显式授权 rebase 并重绑审查证据，树变后重跑 2/4）\n' \
+      "$script_dir" "$_cn_flip" "$repo_root" "$_cn_branch" "$ticket_id"
+  fi
+  printf 'ticket-run: 收尾: 4/4 翻转确认: sh %s/ticket-run.sh %s next %s（期望「下一步: done」；索引 %s）\n' \
+    "$script_dir" "$nn" "$repo_root" "$_cn_index"
+}
 
 conveyor_next() {
   compute_next
@@ -603,6 +634,9 @@ conveyor_next() {
 
   printf 'ticket-run: 下一步: %s\n' "$NEXT_STEP"
   printf 'ticket-run: 原因: %s\n' "$NEXT_REASON"
+  if [ "$NEXT_STEP" = 'commit' ] && [ "${_status:-}" = 'review_pass' ] && worktree_path_valid; then
+    closure_next_steps
+  fi
   if [ -n "$_pending" ]; then
     printf 'ticket-run: 恢复: 上次 %s 步骤未完成，重跑收敛\n' "$_pending"
     if [ "$NEXT_STEP" = 'decision-required' ]; then
