@@ -459,10 +459,13 @@ fi
 
 # whitelist 条目与 flips 目标逐一过 lc_in_repo：仓库根内普通相对文件（拒 ..、绝对路径、
 
-for wpath in ${whitelist}; do
+while IFS= read -r wpath; do
+  [ -n "${wpath}" ] || continue
   lc_in_repo "${repo_root}" "${wpath}" 'whitelist 条目' || \
     die1 "whitelist 条目路径边界校验未通过: ${wpath}（票 144：须为仓库根内普通相对文件）"
-done
+done <<EOF_WL
+${whitelist}
+EOF_WL
 
 for flip in ${flips}; do
   f_file=$(lc_flip_field "${flip}" 1)

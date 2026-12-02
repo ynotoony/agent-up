@@ -281,7 +281,15 @@ st_dirty=$(git -C "${repo_root}" status --porcelain -uall)
 
 # 锁＝记录层写锁（common-helpers record_lock_*，与 ticket-ops/ledger-append 同一把）：
 record_lock_init "${repo_root}"
-trap 'record_lock_release' EXIT HUP INT TERM
+_flip_cov=''
+_merge_cleanup() {
+  if [ -n "${_flip_cov}" ]; then
+    rm -f "${_flip_cov}"
+    _flip_cov=''
+  fi
+  record_lock_release
+}
+trap '_merge_cleanup' EXIT HUP INT TERM
 record_lock_acquire
 printf 'merge-ticket: 合并锁: 已取得记录层写锁（%s）——合并/翻转/记录整段串行\n' "${RECORD_LOCK_DIR}"
 
