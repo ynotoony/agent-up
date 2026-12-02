@@ -694,9 +694,15 @@ coverage_gate() {
   [ -n "${_cv_base}" ] || \
     die1 "decision-required: ${_cv_entry} 至 done 覆盖对账不可核（拿不到基线提交）——未产生任何写入"
   _cv_changed=$(mktemp "${TMPDIR:-/tmp}/tix-coverage.XXXXXX") || die1 '覆盖对账临时文件创建失败'
-  # 改动清单＝已提交/未提交的 diff＋未跟踪新文件：新增件同属「改过的文件」，只取 diff
-  # 会让新文件同时逃过覆盖门与越界门（fail-open），故一并列出。
-  (cd "${_cv_top}" && { git diff --name-only "${_cv_base}" -- .; git ls-files --others --exclude-standard -- .; }) > "${_cv_changed}" 2>/dev/null || { rm -f "${_cv_changed}"; die1 "${_cv_entry} 覆盖对账：取改动清单失败（git diff/ls-files exit 非 0）——未产生任何写入"; }
+  if [ -n "${TICKET_OPS_COVERAGE_FILES:-}" ] && [ -f "${TICKET_OPS_COVERAGE_FILES}" ]; then
+    # 合并后翻转语境：真实 diff 已随 merge 落进 main，HEAD 对基线不再是零改动来源；
+    # 由 merge-ticket 在合并前捕获「票分支相对基线」的改动清单经本变量传入。
+    cp "${TICKET_OPS_COVERAGE_FILES}" "${_cv_changed}" || { rm -f "${_cv_changed}"; die1 "${_cv_entry} 覆盖对账：继承改动清单复制失败——未产生任何写入"; }
+  else
+    # 改动清单＝已提交/未提交的 diff＋未跟踪新文件：新增件同属「改过的文件」，只取 diff
+    # 会让新文件同时逃过覆盖门与越界门（fail-open），故一并列出。
+    (cd "${_cv_top}" && { git diff --name-only "${_cv_base}" -- .; git ls-files --others --exclude-standard -- .; }) > "${_cv_changed}" 2>/dev/null || { rm -f "${_cv_changed}"; die1 "${_cv_entry} 覆盖对账：取改动清单失败（git diff/ls-files exit 非 0）——未产生任何写入"; }
+  fi
   if [ ! -s "${_cv_changed}" ]; then
     # 零改动不构成「通过」：AC2 要求按真实 diff 对账，没有 diff 说明没交付或基线取错，
     # 一律 fail-closed 指名，不给出静默放行分支。
@@ -1219,9 +1225,16 @@ else
   fi
   # close/flip/flip-index 三入口至 task 票 done 同一双证门——actual_time 先于
   # 证据门，证据门只认 ticket-audit --operation merge conformant。
+  # 已 done 票重跑同一收口命令＝幂等重放：不再跑三证门（尤其覆盖门会因 main 已含
+  # 改动而判零 diff）；索引/账本/投影仍由后续写链补齐。
+  _done_replay=0
+  if [ "${status}" = 'done' ]; then
+    _dr_state=$(index_entry_state 2>/dev/null) || _dr_state=''
+    [ "${_dr_state}" = 'present done' ] && _done_replay=1
+  fi
   case ${cmd} in
     flip|close)
-      if [ "${status}" = 'done' ]; then
+      if [ "${status}" = 'done' ] && [ "${_done_replay}" -eq 0 ]; then
         actual_time_check || die1 "actual_time 收口校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（票 100 fail-closed）"
         audit_gate "${cmd}"
         verify_contract_gate "${cmd}"
@@ -1229,7 +1242,7 @@ else
       fi
       ;;
     flip-index)
-      if [ "${status}" = 'done' ]; then
+      if [ "${status}" = 'done' ] && [ "${_done_replay}" -eq 0 ]; then
         actual_time_check || die1 "actual_time 收口校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（票 100 fail-closed）"
         audit_gate 'flip-index'
         verify_contract_gate 'flip-index'

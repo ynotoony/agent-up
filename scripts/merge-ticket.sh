@@ -481,12 +481,26 @@ printf '模式: %s\n' "${mode}"
 printf '合并提交: %s\n' "${mhash}"
 
 # 合并成功后立即在同一把锁内调 ticket-ops flip --status done（索引→README→账本→投影）；
+_flip_cov=''
+if [ "${do_flip}" -eq 1 ]; then
+  _flip_cov=$(mktemp "${TMPDIR:-/tmp}/merge-flip-cov.XXXXXX") || die2 '合并翻转改动清单临时文件创建失败'
+  _flip_base=$(git -C "$repo_root" merge-base HEAD "$branch" 2>/dev/null) || _flip_base=''
+  if [ -z "$_flip_base" ]; then
+    rm -f "$_flip_cov"
+    die1 "decision-required: 无法计算票分支相对基线（merge-base 失败）——未合并"
+  fi
+  git -C "$repo_root" diff --name-only "$_flip_base" "$branch" > "$_flip_cov" 2>/dev/null || {
+    rm -f "$_flip_cov"
+    die1 "decision-required: 取票分支改动清单失败——未合并"
+  }
+fi
 if [ "${do_flip}" -eq 1 ]; then
   _flip_date=$(date +%F)
   _flip_line=$(printf '{"date":"%s","kind":"change","scope":"%s","decision":"merge-ticket --flip：票 %s 合并收口（done）","evidence_ref":"facts/requirements/tickets/%s.json"}' "${_flip_date}" "${nn}" "${ticket_id}" "${ticket_id}")
   _flip_rc=0
   RECORD_LOCK_INHERITED=1 RECORD_LOCK_DIR="${RECORD_LOCK_DIR}" RECORD_LOCK_TOKEN="${RECORD_LOCK_TOKEN}" \
-    sh "${ticket_ops}" "${repo_root}" flip --id "${ticket_id}" --status 'done' --ledger-line "${_flip_line}" || _flip_rc=$?
+    TICKET_OPS_COVERAGE_FILES="$_flip_cov" sh "${ticket_ops}" "${repo_root}" flip --id "${ticket_id}" --status 'done' --ledger-line "${_flip_line}" || _flip_rc=$?
+  [ -z "${_flip_cov}" ] || rm -f "${_flip_cov}"
   if [ "${_flip_rc}" -ne 0 ]; then
     printf 'merge-ticket: FAIL: 合并已成功（提交 %s），但收尾翻转失败（ticket-ops flip exit %s）——未清场：worktree 与分支保留；索引/README/账本/投影状态以 ticket-ops 输出为准（如实报告，不静默）\n' "${mhash}" "${_flip_rc}" >&2
     exit 1
