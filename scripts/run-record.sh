@@ -171,7 +171,7 @@ compute_fingerprint() {
   tmp_fp=$(mktemp "${t_dir%/}/runrecord.XXXXXX")
   : > "$tmp_fp"
   fp_list=$(cd "$repo_root" && LC_ALL=C find . \
-    \( -name .git -o -name node_modules -o -name dist -o -name build -o -name coverage \
+    \( -name .git -o -name .worktrees -o -name node_modules -o -name dist -o -name build -o -name coverage \
        -o -name __pycache__ -o -name .venv -o -path "./$RUNS_DIR_REL" \) -prune -o \
     -type f -print \
     | sed 's|^\./||' | LC_ALL=C sort) || fp_list=''

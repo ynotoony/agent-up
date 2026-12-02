@@ -9,7 +9,7 @@ mm_compute_fingerprint() {
 # ---- fp-v1 工作区指纹（R-DP-015 算法；输入排除本图自身，避免自引用漂移）----
 
 fp_list=$(cd "$repo_root" && LC_ALL=C find . \
-  \( -name .git -o -name node_modules -o -name dist -o -name build -o -name coverage \
+  \( -name .git -o -name .worktrees -o -name node_modules -o -name dist -o -name build -o -name coverage \
      -o -name __pycache__ -o -name .venv -o -path "./$RUNS_DIR_REL" \) -prune -o \
   -type f -print \
   | sed 's|^\./||' | LC_ALL=C sort | grep -v -x -F -e "$out_rel") || fp_list=''

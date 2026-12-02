@@ -45,7 +45,7 @@ usage() {
      缺失＝拒跑 exit 2，栅栏未知 fail-closed；锚点在场即已声明，空清单＝裸锚点＋注释
      条目（分发模板预期形态）；解析破坏 exit 2）。
   3. 合同入口派生：自合同抽 TICKET_ID（<NN>-<slug> 形态），分支名 ticket/<TICKET_ID>、
-     站路径 仓库根/../<仓库名>-wt/wt<NN>（NN 自 TICKET_ID 首段、仓库名取仓根 basename）
+     站路径 仓库根/.worktrees/wt<NN>（NN 自 TICKET_ID 首段；旧版仓库根/../<仓库名>-wt/wt<NN> 仅识别不新建）
      均自其派生；站容器目录在防撞闸过后按需自动创建。
   4. git worktree add（--no-checkout）创建；对新区设 sparse-checkout 非锥形模式：
      '/*' 放行全部，再按 dp_mainonly 清单逐条 '!<路径>' 排除，reapply 生效；输出排除
@@ -370,7 +370,7 @@ if [ -n "$contract_mode" ]; then
   _nn=$(printf '%s' "$ticket_id" | sed 's/^\([0-9][0-9]*\)-.*/\1/')
   _repo_name=$(basename "$repo_root")
   _wt_parent=$(CDPATH='' cd "$repo_root/.." && pwd) || die2 "仓库根父目录不可进入: ${repo_root}/.."
-  path="${_wt_parent}/${_repo_name}-wt/wt${_nn}"
+  path="${repo_root}/.worktrees/wt${_nn}"
 fi
 
 # ---- 按票备料（--manifest）：先出单与冲突核验，fail-closed 先于任何文件系统副作用 ----

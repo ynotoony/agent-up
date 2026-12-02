@@ -259,7 +259,7 @@ done
 set -- "$@" ')' -print
 
 src_list=$(cd "$repo_root" && LC_ALL=C find . \
-  \( -name .git -o -name node_modules -o -name dist -o -name build -o -name coverage \
+  \( -name .git -o -name .worktrees -o -name node_modules -o -name dist -o -name build -o -name coverage \
      -o -name __pycache__ -o -name .venv -o -path "./$RUNS_DIR_REL" \) -prune -o \
   -type f "$@" \
   | sed 's|^\./||' | LC_ALL=C sort)

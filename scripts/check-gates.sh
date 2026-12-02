@@ -245,15 +245,15 @@ cg_snapshot() {
   rm -rf "${_tmp}"
   mkdir -p "${_tmp}" || die2 '快照临时目录创建失败（TMPDIR 不可写？）'
 
-  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 -name .git -prune -o -type d -print0 ) > "${_tmp}/dirs.nul" \
+  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 \( -name .git -o -name .worktrees \) -prune -o -type d -print0 ) > "${_tmp}/dirs.nul" \
     || die2 '工作区目录遍历失败'
-  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 -name .git -prune -o -type f -print0 ) > "${_tmp}/files.nul" \
+  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 \( -name .git -o -name .worktrees \) -prune -o -type f -print0 ) > "${_tmp}/files.nul" \
     || die2 '工作区文件遍历失败'
-  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 -name .git -prune -o -type f -perm -u+x -print0 ) > "${_tmp}/exec.nul" \
+  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 \( -name .git -o -name .worktrees \) -prune -o -type f -perm -u+x -print0 ) > "${_tmp}/exec.nul" \
     || die2 '工作区可执行文件遍历失败'
-  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 -name .git -prune -o -type l -print0 ) > "${_tmp}/links.nul" \
+  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 \( -name .git -o -name .worktrees \) -prune -o -type l -print0 ) > "${_tmp}/links.nul" \
     || die2 '工作区符号链接遍历失败'
-  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 -name .git -prune -o ! -type d ! -type f ! -type l -print0 ) > "${_tmp}/others.nul" \
+  ( CDPATH='' cd -- "${repo_root}" && find . -mindepth 1 \( -name .git -o -name .worktrees \) -prune -o ! -type d ! -type f ! -type l -print0 ) > "${_tmp}/others.nul" \
     || die2 '工作区特殊文件遍历失败'
 
   _badchars=$(cat "${_tmp}/dirs.nul" "${_tmp}/files.nul" "${_tmp}/links.nul" "${_tmp}/others.nul" | tr -d -c '\n\t' | wc -c | tr -d ' ')

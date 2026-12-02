@@ -269,7 +269,10 @@ if [ "$cmd" = 'verify-full' ]; then
     *) _vf_common_abs=$(CDPATH='' cd -- "$repo_root/$_vf_common_rel" && pwd -P) || die2 "verify-full 无法归一 git-common-dir: ${_vf_common_rel}" ;;
   esac
   repo_root=$(require_repo_root "$(dirname -- "$_vf_common_abs")") || die2 '主仓根物理路径不可解析'
-  station_path="${repo_root%/*}/$(basename -- "$repo_root")-wt/wt${nn}"
+  station_path="${repo_root}/.worktrees/wt${nn}"
+  if [ ! -d "$station_path" ] && [ -d "${repo_root%/*}/$(basename -- "$repo_root")-wt/wt${nn}" ]; then
+    station_path="${repo_root%/*}/$(basename -- "$repo_root")-wt/wt${nn}"
+  fi
   [ -d "$station_path" ] || die2 "verify-full 站不存在: ${station_path}（先 ticket-run start 建站）"
   _vf_cur_branch=$(git -C "$station_path" symbolic-ref --quiet --short HEAD 2>/dev/null) || \
     die2 "verify-full 站不在票分支（detached 或非 Git worktree）: ${station_path}"
@@ -311,7 +314,10 @@ ticket_id=$(basename "$ticket_file" .json)
 
 repo_parent=$(CDPATH='' cd -- "$repo_root/.." && pwd -P) || die2 '仓库根父目录不可解析'
 repo_name=$(basename "$repo_root")
-worktree="${repo_parent}/${repo_name}-wt/wt${nn}"
+worktree="${repo_root}/.worktrees/wt${nn}"
+if [ ! -e "$worktree" ] && [ -d "${repo_parent}/${repo_name}-wt/wt${nn}" ]; then
+  worktree="${repo_parent}/${repo_name}-wt/wt${nn}"
+fi
 
 # ---- 协调器共享辅助（只读状态推导＋intent 操作记录）----
 
@@ -342,7 +348,11 @@ station_path_for() {
   # $1=票 id（<NN>-<slug>）：打印该票站目录路径（与 worktree 同源派生，不建目录）
   _sp_id=$1
   _sp_nn=${_sp_id%%-*}
-  printf '%s/%s-wt/wt%s' "$repo_parent" "$repo_name" "$_sp_nn"
+  if [ -d "$repo_root/.worktrees/wt${_sp_nn}" ] || [ ! -d "$repo_parent/$repo_name-wt/wt${_sp_nn}" ]; then
+    printf '%s/.worktrees/wt%s' "$repo_root" "$_sp_nn"
+  else
+    printf '%s/%s-wt/wt%s' "$repo_parent" "$repo_name" "$_sp_nn"
+  fi
 }
 
 station_is_valid() {
