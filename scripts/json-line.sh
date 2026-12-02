@@ -4,11 +4,17 @@
 # Pos: 内联 JSON 行解析唯一实现点（吸收触发器与健康摘要同源）；随两消费件同目录定位。
 
 JSON_LINE_AWK='
-function jval(line, key,    i, rest, j) {
+function jval(line, key,    i, rest, j, k, c, esc) {
   i = index(line, "\"" key "\": \"")
   if (i == 0) { i = index(line, "\"" key "\": "); if (i == 0) return ""; rest = substr(line, i + length(key) + 3) }
   else { rest = substr(line, i + length(key) + 5) }
-  j = index(rest, "\"")
+  j = 0; esc = 0
+  for (k = 1; k <= length(rest); k++) {
+    c = substr(rest, k, 1)
+    if (c == "\\") { esc = !esc; continue }
+    if (c == "\"" && !esc) { j = k; break }
+    esc = 0
+  }
   if (j == 0) j = length(rest) + 1
   return substr(rest, 1, j - 1)
 }

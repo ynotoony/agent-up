@@ -26,8 +26,8 @@ def ticket_check_close(ticket_path, tid):
         sys.stderr.write(f"ticket-ops: FAIL: 票 {tid} 收口缺 actual_time：票本体顶层须为 JSON object——票 100\n")
         return 1
 
-    if body.get("kind") != "task":
-        return 0  # request 票不校验
+    if body.get("kind") == "request":
+        return 0  # request 票不校验；缺 kind/未知 kind 按 task 严检（fail-closed）
 
     value = body.get("actual_time")
     if not isinstance(value, str) or not value.strip():
@@ -48,8 +48,8 @@ def ticket_check_deps(ticket_path, index_path, tid):
         sys.stderr.write(f"ticket-ops: FAIL: 票 {tid} 领取预检失败：票本体顶层须为 JSON object——blocked_by 完整性门\n")
         return 1
 
-    if body.get("kind") != "task":
-        return 0  # request 票无 blocked_by，不校验
+    if body.get("kind") == "request":
+        return 0  # request 票无 blocked_by，不校验；缺 kind/未知 kind 按 task 严检
 
     blocked = body.get("blocked_by")
     if not isinstance(blocked, list):
@@ -59,6 +59,9 @@ def ticket_check_deps(ticket_path, index_path, tid):
     index = _load_json_file(index_path, lambda exc: sys.stderr.write(
         f"ticket-ops: FAIL: 票 {tid} 领取预检失败：索引不可读或非合法 JSON: {index_path}（{exc}）——blocked_by 完整性门\n"))
     if index is None:
+        return 1
+    if not isinstance(index, dict):
+        sys.stderr.write(f"ticket-ops: FAIL: 票 {tid} 领取预检失败：索引顶层须为 JSON object（实际 {type(index).__name__}）——blocked_by 完整性门\n")
         return 1
 
     status_by_id = {}
