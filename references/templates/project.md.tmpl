@@ -20,7 +20,9 @@
 
 权威层级：用户决策＞代码/测试/事实＞规格/合同＞流程规则＞Agent Up 模板＞派生；冲突即停（C5）；写入边界见 §12.5。
 
-治理层写前必读：`AGENTS.md`、`rules/` 为包生成路径，直改前先读 `rules/core.md` C1；用户指令须改技能源后升级，不得直改；知情覆盖须提交说明 `Governance-Override:` 尾注与 `facts/project/changes.jsonl` 账本行双证。
+治理层直改前先读 C1；须改包升级，知情覆盖用 `Governance-Override:` 尾注＋账本行双证。
+
+钩子：check-append-only、42-comment-hygiene、check-package、check-artifacts、test-record-layer、hooks 位、角色权限检查、模板漂移 8 门。
 
 ## 3. 仓库与目录边界
 
@@ -48,7 +50,7 @@
 | 跨会话 | 预计需要两次以上会话交接 |
 | 全量验收 | 需运行全量 harness |
 
-验收须在静止树：运行前记 `git status --porcelain` 摘要；指纹变则前结论作废。
+验收须在静止树：先记 `git status` 摘要，指纹变则前结论作废。
 
 ## 5. 产物生命周期
 
