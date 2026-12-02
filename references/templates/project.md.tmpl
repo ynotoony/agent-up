@@ -108,3 +108,9 @@
 | 派生投影 `progress-current.md` 与 issues 状态行 | 生成器独占写 |
 | run record | 所属阶段执行体（C7、C8） |
 | `artifacts.yaml` | 产物 owner |
+
+## 项目自有条款
+
+### 二、Git 钩子与推送门禁
+
+`pre-commit` 按序执行 8 门：1 `check-append-only`（记录只追加）；2 `42-comment-hygiene`（注释卫生，只查 staged 改动行）；3 `check-package`（包完整性）；4 `check-artifacts`（产物登记对账）；5 `test-record-layer`（按 staged 影响面选跑，未命中映射回落 `--suite all`）；6 hooks 可执行位断言；7 `check-role-permissions`（staged 票面过滤）；8 模板漂移检查。软门禁可被 `git commit --no-verify` 绕过，绕过须在当票 Checkpoint 登记理由与补跑安排；门禁清单随共享脚本演进同步并核对 `facts/project/artifacts.yaml` 登记。
