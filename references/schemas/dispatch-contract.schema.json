@@ -6,6 +6,8 @@
   "placeholders": [
     "ACCEPTANCE_CRITERIA",
     "ACTUAL_TIME",
+    "BATCHING",
+    "BUDGET",
     "BUDGET_CHECKPOINTS",
     "COMMIT_MESSAGE",
     "CONSTRAINTS",
@@ -18,6 +20,8 @@
     "GOAL",
     "IMPLEMENTATION_SUMMARY",
     "KEY",
+    "MUTATION_CHECK",
+    "NEGATIVE_CASES",
     "OUT_OF_SCOPE",
     "RECORD_FLIP_AUTHORIZATION",
     "REPOSITORY_PATH",
@@ -50,7 +54,10 @@
       "BUDGET_CHECKPOINTS",
       "ESTIMATED_TIME",
       "ACTUAL_TIME",
-      "TICKET_ID"
+      "TICKET_ID",
+      "BUDGET",
+      "BATCHING",
+      "NEGATIVE_CASES"
     ],
     "review": [
       "REVIEW_SCOPE",
@@ -58,7 +65,10 @@
       "ACCEPTANCE_CRITERIA",
       "DIFF_LOCATION",
       "REVIEW_DIMENSIONS",
-      "TICKET_ID"
+      "TICKET_ID",
+      "BUDGET",
+      "BATCHING",
+      "MUTATION_CHECK"
     ],
     "commit": [
       "REVIEW_PASS_CHECKPOINT",

@@ -42,6 +42,18 @@ Implementation 交付报告摘要：
 
 检查维度：
 {{REVIEW_DIMENSIONS}}
+
+## Budget
+
+{{BUDGET}}
+
+## Batching
+
+{{BATCHING}}
+
+## Mutation Check
+
+{{MUTATION_CHECK}}
 ```
 
 **阶段指派**（派发范围，非新增规则）：只完成 Review 阶段（独立审查 + 结论记录），不做修复或 Commit；完成后写 Independent Review Checkpoint，报告按角色合同 §6 输出格式（唯一权威，本模板不复写）。
