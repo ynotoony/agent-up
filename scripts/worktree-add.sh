@@ -194,6 +194,18 @@ wm_derive() {
     _wm_i=$((_wm_i + 1))
   done
 
+  # 标准稀疏集无条件并入（只取 HEAD 跟踪面；缺失路径跳过，不造伪件）
+  while IFS= read -r _wm_std; do
+    [ -n "$_wm_std" ] || continue
+    if [ -d "$repo_root/$_wm_std" ]; then
+      git -C "$repo_root" ls-files -- "$_wm_std" >> "$wm_tmp" || true
+    elif [ -f "$repo_root/$_wm_std" ]; then
+      printf '%s\n' "$_wm_std" >> "$wm_tmp"
+    fi
+  done <<WM_STD
+$(standard_sparse_paths)
+WM_STD
+
   _wm_closure=0
   _wm_dev=0
   while IFS= read -r _wm_p; do
