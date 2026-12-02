@@ -93,8 +93,9 @@ tmp_enum_auth=$(mktemp "${TMPDIR:-/tmp}/upchk-eauth.XXXXXX")
 tmp_enum_words=$(mktemp "${TMPDIR:-/tmp}/upchk-ewords.XXXXXX")
 tmp_enum_missing=$(mktemp "${TMPDIR:-/tmp}/upchk-emiss.XXXXXX")
 tmp_enum_extra=$(mktemp "${TMPDIR:-/tmp}/upchk-extra.XXXXXX")
+tmp_gov=$(mktemp "${TMPDIR:-/tmp}/upchk-gov.XXXXXX")
 # shellcheck disable=SC2329  # shellcheck 0.11.0 伪影：cleanup 经 trap 引用真实生效（运行期逐字节等价），末行无条件 exit 0 与 trap 组合触发误报——最小复现：trap f EXIT 后接无条件 exit 0
-cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_scaf" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist" "$tmp_lock" "$tmp_enum_groups" "$tmp_enum_rows" "$tmp_enum_auth" "$tmp_enum_words" "$tmp_enum_missing" "$tmp_enum_extra"; }
+cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_scaf" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist" "$tmp_lock" "$tmp_enum_groups" "$tmp_enum_rows" "$tmp_enum_auth" "$tmp_enum_words" "$tmp_enum_missing" "$tmp_enum_extra" "$tmp_gov"; }
 trap cleanup 0 HUP INT TERM
 
 # Keep policy data as data and fail closed on malformed rows relevant to this checker.
@@ -679,6 +680,39 @@ if [ "$layout" = modern ] || [ "$layout" = mixed ]; then
   uc_check_chapters rules/project.md references/templates/project.md.tmpl
 else
   printf '%s:   N/A  rules/ 与 rules/implementation/roles/ 块检查（旧式兼容布局不要求新路径）\n' "$prog"
+fi
+
+# Governance-gates generated block (ticket 380): template and instance blocks are rebuilt
+# from target repo banner rows; missing block or byte drift is a real difference (exit 1).
+uc_gov_gen="$pkg_dir/scripts/generate-governance-gates.sh"
+uc_gov_hook="$repo_root/.githooks/pre-commit"
+printf '%s: 治理门禁生成块（.githooks/pre-commit → project.md 块）:\n' "$prog"
+if [ ! -f "$uc_gov_gen" ]; then
+  printf '%s:   N/A  generate-governance-gates.sh（包基线无生成器：旧包或未随包分发）\n' "$prog"
+elif [ "$layout" = legacy ]; then
+  printf '%s:   N/A  治理门禁生成块（旧式兼容布局无 rules/project.md）\n' "$prog"
+elif [ ! -f "$uc_gov_hook" ]; then
+  printf '%s:   N/A  治理门禁生成块（目标仓无 .githooks/pre-commit 数据源，无法重算）\n' "$prog"
+else
+  for _uc_gov_target in rules/project.md references/templates/project.md.tmpl; do
+    case $_uc_gov_target in
+      rules/project.md) _uc_gov_file="$repo_root/$_uc_gov_target" ;;
+      *) _uc_gov_file="$pkg_dir/$_uc_gov_target" ;;
+    esac
+    if [ ! -f "$_uc_gov_file" ]; then
+      printf '%s:   落后  %s 缺失（生成块无法核对）\n' "$prog" "$_uc_gov_target"
+      uc_behind=$((uc_behind + 1))
+      continue
+    fi
+    if sh "$uc_gov_gen" --check "$_uc_gov_file" --repo-root "$repo_root" > "$tmp_gov" 2>&1; then
+      printf '%s:   同步  %s（生成块与 .githooks/pre-commit 重算一致）\n' "$prog" "$_uc_gov_target"
+      uc_sync=$((uc_sync + 1))
+    else
+      printf '%s:   漂移  %s 生成块（与 .githooks/pre-commit 重算不一致）\n' "$prog" "$_uc_gov_target"
+      sed -n '1,2p' "$tmp_gov" | sed 's/^/    /'
+      uc_drift=$((uc_drift + 1))
+    fi
+  done
 fi
 
 # Controlled-vocabulary parity (ticket 353): authorities extracted from the live sources

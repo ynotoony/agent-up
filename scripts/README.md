@@ -66,6 +66,7 @@
 | `merge-ticket.sh` | 合并站脚本（合并与收尾原子化） | 站分支→main 合并与收尾原子化：持合并锁，ff-only。 |
 | `evidence-rebind.sh` | 审查证据重绑单点实现 | 审查证据复绑：--authorize 必填，锁内改写三 sha 并留痕；见 scripts-manual.md |
 | `upgrade-check.sh` | 落地面升级对账器 | 升级对账：modern/legacy/mixed 识别、门控落位比对与装机指纹滞后分类；见 scripts-manual.md |
+| `generate-governance-gates.sh` | 治理门禁清单生成器 | 由 `.githooks/pre-commit` 的「门禁 N/M」横幅行生成 project.md 块；--write 只改块内、--check 漂移即红。 |
 | `artifacts-fix.sh` | 包检 --fix 写面模块 | check-artifacts --fix：未登记条目骨架生成，--apply 才写。 |
 | `dispatch-contract-modes.sh` | 派发合同四模式实现模块 | 派发合同四模式实现（模板/自查/前置/预算）；CLI 不变。 |
 | `evidence-gate.sh` | 证据门策略模块 | 证据门策略：Review Checkpoint 允许集判定唯一实现。 |

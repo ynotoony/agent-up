@@ -22,7 +22,20 @@
 
 治理层直改前先读 C1；须改包升级，知情覆盖用 `Governance-Override:` 尾注＋账本行双证。
 
-钩子：check-append-only、42-comment-hygiene、check-package、check-artifacts、test-record-layer、hooks 位、角色权限检查、模板漂移 8 门。
+<!-- governance-gates: generated from=.githooks/pre-commit -->
+本清单由 .githooks/pre-commit 的「门禁 N/M」横幅行生成，共 8 门；块由 generate-governance-gates.sh 重建，勿手改。
+
+| 门号 | 门禁 |
+| --- | --- |
+| 1/8 | check-append-only |
+| 2/8 | 42-comment-hygiene |
+| 3/8 | check-package |
+| 4/8 | check-artifacts |
+| 5/8 | test-record-layer |
+| 6/8 | hooks 可执行位断言 |
+| 7/8 | check-role-permissions |
+| 8/8 | 模板漂移检查 |
+<!-- /governance-gates -->
 
 ## 3. 仓库与目录边界
 
