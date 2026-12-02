@@ -855,6 +855,21 @@ patch_id_guard() {
   [ "${_pg_after}" = "$2" ] || die1 "decision-required: patch 写后复核失败——顶层 id 由 ${2} 变为 ${_pg_after:-<缺失>}，拒绝落盘（未产生任何写入）"
 }
 
+transition_guard() {
+  # $1=入口 $2=当前状态（present <s> 或空） $3=目标状态
+  _tg_entry=$1
+  _tg_state=${2#present }
+  _tg_to=$3
+  [ -n "$_tg_state" ] || return 0
+  case ${_tg_state} in
+    done|superseded)
+      [ "$_tg_to" = "$_tg_state" ] && return 0
+      die1 "decision-required: ${_tg_entry} 拒收 ${_tg_state} → ${_tg_to}——done/superseded 属终态历史，无出边（走 superseded 后开新卡）；本次未产生任何写入"
+      ;;
+  esac
+  return 0
+}
+
 index_review_chain_check() {
   # 审查面来源链核验。
   # 只看「该票是否曾进入审查面（review_ready|review_pass|review_fail）」，任一命中即拒收。
@@ -1200,6 +1215,10 @@ elif [ "${cmd}" = 'authorize' ]; then
   fi
 else
   index_check flip || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
+  if [ "${cmd}" != 'flip-index' ]; then
+    _fg_state=$(index_entry_state 2>/dev/null) || _fg_state=''
+    transition_guard "${cmd}" "${_fg_state}" "${status}"
+  fi
   # 回退迁入方向门（flip／flip-index 共用，锁内预检、任何写入之前）。
   # 目标 planned 的合法来源（按来源链判定，而非只看当前状态）：
   if [ "${status}" = 'planned' ]; then
@@ -1241,6 +1260,13 @@ else
   fi
 
   if [ "${cmd}" = 'take' ]; then
+    _tk_state=$(index_entry_state 2>/dev/null) || _tk_state=''
+    _tk_from=${_tk_state#present }
+    case ${_tk_from} in
+      ready|in_progress) ;;
+      '') die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入" ;;
+      *) die1 "decision-required: take 拒收 ${_tk_from} → in_progress——take 仅允许 ready|in_progress 来源；本次未产生任何写入" ;;
+    esac
     blocked_by_check || die1 "blocked_by 领取预检未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（blocked_by 完整性门 fail-closed）"
   fi
   # close/flip/flip-index 三入口至 task 票 done 同一双证门——actual_time 先于
