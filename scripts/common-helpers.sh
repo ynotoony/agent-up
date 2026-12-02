@@ -121,6 +121,13 @@ sha256_of() {
   printf '%s\n' "$_s256_fp"
 }
 
+# 标准稀疏集（标准稀疏集）：任何票站都无条件并入的运行依赖面；目录以尾斜杠登记。
+# 单源供 worktree-add/wm_derive 与 repair 站体检共用，避免各脚本各写一份。
+standard_sparse_paths() {
+  printf '%s\n' '.gitignore' 'facts/requirements/research/' 'tests/fixtures/' \
+    'facts/project/artifacts.yaml' 'dev/package-manifest.rules'
+}
+
 # whitelist_commit <仓库根> <白名单集合> <提交信息> [<空暂存报文>] [<越界报文>]
 # 白名单产品提交唯一实现（ticket-run 与 lane-commit 两条流水线同一实现）：
 whitelist_commit() {
