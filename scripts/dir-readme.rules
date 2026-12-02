@@ -10,3 +10,4 @@ exclude facts/project/architecture/generated/**
 
 # 第三方依赖与 VCS 元数据不属于目录 README 导航面。
 exclude node_modules/**
+exclude .worktrees/**
