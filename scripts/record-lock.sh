@@ -135,9 +135,16 @@ record_lock_assert() {
 # 释放：仅在令牌仍归本进程时删除锁目录（绝不删他人锁）；幂等
 record_lock_release() {
   [ "${RECORD_LOCK_HELD:-0}" -eq 1 ] || return 0
-  _rlock_seen=$(sed -n '1p' "${RECORD_LOCK_DIR}/token" 2>/dev/null) || _rlock_seen=''
-  if [ -n "$RECORD_LOCK_TOKEN" ] && [ "$_rlock_seen" = "$RECORD_LOCK_TOKEN" ]; then
-    rm -rf "${RECORD_LOCK_DIR}"
+  # 原子 mv 后再核 token：先整目录搬离公共锁名，避免 check-then-rm 窗口中新持有者
+  # 刚建锁被本进程误删；令牌不符即尝试原样归还，归还失败保留私有目录供人工核对。
+  _rlock_rel="${RECORD_LOCK_DIR}.release.$$"
+  if mv "${RECORD_LOCK_DIR}" "${_rlock_rel}" 2>/dev/null; then
+    _rlock_seen=$(sed -n '1p' "${_rlock_rel}/token" 2>/dev/null) || _rlock_seen=''
+    if [ -n "$RECORD_LOCK_TOKEN" ] && [ "$_rlock_seen" = "$RECORD_LOCK_TOKEN" ]; then
+      rm -rf "${_rlock_rel}"
+    elif ! mv "${_rlock_rel}" "${RECORD_LOCK_DIR}" 2>/dev/null; then
+      printf 'record-lock: WARN: 释放时令牌不符且无法原样归还（保留 %s 供人工核对，勿当陈旧锁清除）\n' "${_rlock_rel}" >&2
+    fi
   fi
   RECORD_LOCK_HELD=0
 }
