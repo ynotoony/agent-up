@@ -1,6 +1,6 @@
 #!/bin/sh
 # Input: 子命令（new/seal/stats）与机械字段事实源（index.json、Git 只读命令、fp-v1 工作区指纹；stats 读 facts/requirements/runs/*.json）。
-# Output: new＝十三字段骨架自动填机械字段；seal＝校验全过后重写机械字段；stats＝usage 用量聚合报表；坏值 fail-closed exit 1。
+# Output: new＝十三字段骨架自动填机械字段；seal＝校验全过后重写机械字段；stats＝按截止日聚合新卡 usage 报表（列历史卡排除清单）；坏值 fail-closed exit 1。
 # Pos: run record 生成器；十三字段文档参照 run-record.schema.json；fail-closed 校验先于写入，SHA-256 与 stat 双平台探测。
 
 # 用法、检查项清单与退出码见同目录 README.md 专节。
@@ -69,12 +69,17 @@ usage() {
                  pattern。全过后按当前仓库状态重算重写四个机械字段（updated_at/vcs_ref/
                  指纹/modified_files；重算指纹与文件内旧值不同属正常刷新不算 fail），
                  缩进 2 写回。任一校验不过 exit 1（文件保持原字节）。
-  stats          只读聚合 facts/requirements/runs/*.json 的 usage 用量报表（票 71）：输出总卡
-                 数、带 usage 卡数与覆盖率、tokens_total/requests/duration_seconds 三
-                 项合计、缺 usage 卡 run_id 清单与口径说明行。零写入零参数；坏 JSON
-                 卡或 usage 形状坏值（非对象/非 ≥0 整数）fail-closed 报文件名 exit 1
-                 （不静默跳过）；runs 目录或 .json 卡缺失 exit 1。缺 usage 卡不计入
-                 合计、计数并排输出防误读为全量口径。
+  stats [--since YYYY-MM-DD]
+                 只读聚合 facts/requirements/runs/*.json 的 usage 用量报表（票 71／379）：
+                 只统计截止日当日及之后的新卡（缺省截止日 2026-12-02；--since 可覆
+                 盖），报表首段输出被排除历史卡条数与逐条 run_id（原因）。统计段沿用
+                 原结构：总卡数、带 usage 卡数与覆盖率、tokens_total/requests/
+                 duration_seconds 三项合计、缺 usage 卡 run_id 清单与口径说明行。零
+                 写入；历史卡不校验 usage、不参与统计（零改写）。计入的新卡坏 JSON
+                 或 usage 形状坏值（非对象/非 ≥0 整数）仍 fail-closed 报文件名 exit 1
+                 （不静默跳过）；无法判定日期（无 updated_at 且 run_id 无日期前缀）
+                 同样 exit 1；runs 目录缺失 exit 1。缺 usage 卡不计入合计、计数并排
+                 输出防误读为全量口径。
   -h / --help    打印本用法。
 退出码: 0 全部完成；1 fail-closed（校验不过、待填残留、票索引缺失/无该票条目/锚点不唯一/
         状态出枚举、new 目标文件已存在、seal 文件缺失或不可读、指纹输入异常）；2 用法或
@@ -131,7 +136,7 @@ git -C "$repo_root" rev-parse --git-dir >/dev/null 2>&1 || \
 # 使用独立 Python 模块 json-validator.py（run stats 模式）
 
 if [ "$cmd" = stats ]; then
-  rr_cmd_stats
+  rr_cmd_stats "$@"
 fi
 
 # ---- 工具探测：SHA-256 与 stat 方言（缺失即 fail-closed，exit 2）----

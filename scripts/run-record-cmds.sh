@@ -1,12 +1,20 @@
 #!/bin/sh
 # Input: 调用方（run-record.sh）已解析的全局与共享计算函数、die1/die2。
-# Output: rr_cmd_stats／rr_cmd_new／rr_cmd_seal 三子命令实现（JSON 引擎委派）。
+# Output: rr_cmd_stats／rr_cmd_new／rr_cmd_seal 三子命令实现（JSON 引擎委派；stats 支持 --since 截止日）。
 # Pos: run record 三子命令分层模块；主件只做用法、解析、工具探测与机械字段计算。
 
 # shellcheck disable=SC2154  # 跨件共享状态（调用方上下文），单文件视野误报
 
 rr_cmd_stats() {
 if [ "$cmd" = stats ]; then
+  rr_since=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --since) [ $# -ge 2 ] || die2 '--since 缺值'; rr_since=$2; shift 2 ;;
+      *) die2 "未知参数: $1" ;;
+    esac
+  done
+
   [ -d "$repo_root/$RUNS_DIR_REL" ] || \
     die1 "$RUNS_DIR_REL/ 不存在——无卡可聚合（fail-closed）"
 
@@ -15,7 +23,11 @@ if [ "$cmd" = stats ]; then
   [ -f "$validator_script" ] || \
     die2 "json-validator.py 不存在（安装闭包缺失）: ${validator_script}——运行时光依赖只认安装闭包（脚本同目录与 ../references/），不回退包工作树副本；缺失即安装不到位——请按 Agent Up 包 references/upgrade.md 升级或运行 scripts/install.sh 修补安装后重跑"
 
-  python3 "$validator_script" run stats "$repo_root/$RUNS_DIR_REL"
+  if [ -n "$rr_since" ]; then
+    python3 "$validator_script" run stats "$repo_root/$RUNS_DIR_REL" --since "$rr_since"
+  else
+    python3 "$validator_script" run stats "$repo_root/$RUNS_DIR_REL"
+  fi
   exit $?
 fi
 }

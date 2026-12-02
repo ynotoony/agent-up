@@ -15,7 +15,7 @@
 | `json-validator.py` | 唯一 JSON 引擎 | 脚本层唯一 JSON 引擎：ticket/grade/run/json/ticket-check/schema 模式。 |
 | `jv_ticket.py` | JSON 引擎族模块（ticket） | ticket 族模块：票 schema 校验与开票门；薄 CLI 同目录导入。 |
 | `jv_grade.py` | JSON 引擎族模块（grade） | grade 族模块：票复杂度定级建议；薄 CLI 同目录导入。 |
-| `jv_run.py` | JSON 引擎族模块（run） | run 族模块：run record seal 与 stats；薄 CLI 同目录导入。 |
+| `jv_run.py` | JSON 引擎族模块（run） | run 族模块：run record seal 与 stats（按截止日只统计新卡并列出历史卡排除清单）；薄 CLI 同目录导入。 |
 | `jv_json_ops.py` | JSON 引擎族模块（json） | json 族模块：get/type/fields/len/pick/count-key/rows/set。 |
 | `jv_ticket_check.py` | JSON 引擎族模块（ticket-check） | ticket-check 族模块：收口/领取/开票门与 verify-contract 谓词门。 |
 | `jv_contract.py` | JSON 引擎族模块（contract） | contract 族模块：派发合同 TICKET_ID 提取（JSON 键或模板节）。 |
@@ -49,7 +49,7 @@
 | `ledger-append.sh` | 记录层账本写入方 | changes.jsonl 唯一写入方：行型校验＋持锁追加单点。 |
 | `checkpoint-write.sh` | Checkpoint 写入方 | User Review Checkpoint 唯一写入方（md 追加／json 独立件）；见 scripts-manual.md |
 | `record-store.sh` | 记录层写入 module | 记录层写面唯一实现：六类路径＋write/append/set 三动词。 |
-| `run-record.sh` | run record 生成器 | run record 生成与封存：new/seal/stats 三子命令。 |
+| `run-record.sh` | run record 生成器 | run record 生成与封存：new/seal/stats（stats 按截止日只统计新卡）。 |
 | `ticket-grade.sh` | 定级建议器 | 票复杂度定级建议（C0–C3＋车道候选）：只读不裁决。 |
 | `absorption-trigger.sh` | 吸收触发器 | 读 lesson 账本按 scope 出吸收候选，只读提示不裁决；见 scripts-manual.md |
 | `health-summary.sh` | 体系仪表盘 | 四分区只读汇总：打分趋势／吸收候选／扫描报警／对账；见 scripts-manual.md |

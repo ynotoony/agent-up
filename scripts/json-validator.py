@@ -373,9 +373,10 @@ def print_usage():
       环境变量: RR_UPDATED_AT, RR_VCS_REF, RR_FP, RR_MF
       退出码: 0=通过, 1=不合规
 
-  run stats <records-dir>
-      汇总运行记录统计
-      退出码: 0=完成
+  run stats <records-dir> [--since YYYY-MM-DD]
+      汇总运行记录统计（只统计截止日当日及之后的新卡；缺省截止日
+      2026-12-02，--since 覆盖；历史卡列清单排除并注明原因）
+      退出码: 0=完成, 1=计入卡坏 JSON/坏 usage 或无法判定日期, 2=用法或截止日不合口径
 
   json get <src|-> <path> [default] | json type <src|-> <path> |
   json fields <src|-> <field>... | json len <src|-> <path> [default] |
@@ -484,11 +485,27 @@ def main():
             sys.exit(seal_run_record(record_path, env_vars))
 
         elif submode == 'stats':
-            if len(sys.argv) != 4:
-                print("用法: python3 json-validator.py run stats <records-dir>", file=sys.stderr)
+            args = sys.argv[3:]
+            records_dir = None
+            since = None
+            index = 0
+            while index < len(args):
+                if args[index] == '--since':
+                    if index + 1 >= len(args):
+                        print("用法: python3 json-validator.py run stats <records-dir> [--since YYYY-MM-DD]", file=sys.stderr)
+                        sys.exit(2)
+                    since = args[index + 1]
+                    index += 2
+                elif records_dir is None:
+                    records_dir = args[index]
+                    index += 1
+                else:
+                    print("用法: python3 json-validator.py run stats <records-dir> [--since YYYY-MM-DD]", file=sys.stderr)
+                    sys.exit(2)
+            if records_dir is None:
+                print("用法: python3 json-validator.py run stats <records-dir> [--since YYYY-MM-DD]", file=sys.stderr)
                 sys.exit(2)
-            records_dir = sys.argv[3]
-            sys.exit(stats_run_records(records_dir))
+            sys.exit(stats_run_records(records_dir, since))
 
         else:
             print(f"未知 run 子模式: {submode}", file=sys.stderr)
