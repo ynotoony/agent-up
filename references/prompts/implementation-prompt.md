@@ -70,6 +70,18 @@ Risks:
 Budget / Checkpoints:
 {{BUDGET_CHECKPOINTS}}
 
+## Budget
+
+{{BUDGET}}
+
+## Batching
+
+{{BATCHING}}
+
+## Negative Cases
+
+{{NEGATIVE_CASES}}
+
 Estimated Time:
 {{ESTIMATED_TIME}}
 

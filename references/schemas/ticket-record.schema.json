@@ -23,14 +23,22 @@
         "planned": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["required"],
+          "required": [
+            "required"
+          ],
           "properties": {
             "required": {
               "type": "array",
               "minItems": 5,
               "items": {
                 "type": "string",
-                "enum": ["goal", "priority_reason", "scope", "acceptance|verification|intent", "context|origin"]
+                "enum": [
+                  "goal",
+                  "priority_reason",
+                  "scope",
+                  "acceptance|verification|intent",
+                  "context|origin"
+                ]
               },
               "description": "planned 档必填面（五面，'|' 分列＝该组任取其一在场即可）。只断言在场且非空（数组字段非空数组、字符串 strip 后非空），不校验条目格式、不要求等数；缺项即拒开零写入。两段式证据后「完成口径」一面可由 intent 节承载（目标/设计即完成口径），acceptance/verification 不再被强制。"
             }
@@ -39,7 +47,9 @@
         "ready": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["required"],
+          "required": [
+            "required"
+          ],
           "properties": {
             "required": {
               "type": "array",
@@ -479,7 +489,10 @@
             "BUDGET_CHECKPOINTS",
             "ESTIMATED_TIME",
             "ACTUAL_TIME",
-            "TICKET_ID"
+            "TICKET_ID",
+            "BUDGET",
+            "BATCHING",
+            "NEGATIVE_CASES"
           ],
           "description": "implementation 阶段派发合同数据：键集恰为本 required 数组（镜像自 dispatch-contract.schema.json contract_fields.implementation，键集权威在该字典、两处漂移由 tests 套件守卫核对）（值为字符串；逐键非空白完整性归派发阶段 contract-build.sh 校验，收口事实不在开票时预填）。"
         },
@@ -494,7 +507,10 @@
             "ACCEPTANCE_CRITERIA",
             "DIFF_LOCATION",
             "REVIEW_DIMENSIONS",
-            "TICKET_ID"
+            "TICKET_ID",
+            "BUDGET",
+            "BATCHING",
+            "MUTATION_CHECK"
           ],
           "description": "review 阶段派发合同数据：键集恰为本 required 数组（镜像自 dispatch-contract.schema.json contract_fields.review）（值为字符串；逐键非空白完整性归派发阶段 contract-build.sh 校验，收口事实不在开票时预填）。"
         },
@@ -626,7 +642,7 @@
         "covers": {
           "type": "array",
           "minItems": 1,
-          "description": "证据·覆盖：收口对账的最小单元——每条＝一条真实跑过的检查及其覆盖路径（check/ran_at/output 三键必填：未跑不算数）。",
+          "description": "证据·覆盖：收口对账的最小单元——每条＝一条真实跑过的检查及其覆盖路径。",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -668,8 +684,7 @@
               }
             },
             "description": "一条覆盖记录：check（执行的命令）+ paths（其覆盖的路径）+ ran_at（真实执行时间）+ output（输出位置）+ 可选 expect_exit；ran_at/output 必填——未跑不算数。"
-          },
-          "description": "证据·覆盖：收口对账的最小单元——每条＝一条真实跑过的检查及其覆盖路径。"
+          }
         },
         "uncovered_justified": {
           "type": "array",

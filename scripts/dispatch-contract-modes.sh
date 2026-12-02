@@ -318,8 +318,17 @@ if not isinstance(intent, dict) or not isinstance(boundaries, dict):
 decisions = intent.get('decisions') or []
 values = {}
 for key in fields:
+    if key == 'BUDGET':
+        values[key] = flat(boundaries.get('budget')) or '每段工具调用上限 80 次；到线先落盘 Checkpoint 再交接'
+        continue
+    if key == 'BATCHING':
+        values[key] = '每轮合并多操作；单次输出 ≤80 行；不重复跑全量'
+        continue
     if stage != 'implementation':
-        values[key] = ''
+        if key == 'MUTATION_CHECK':
+            values[key] = '至少 1 条变异验证：改动一处应使既有断言转红，再还原复绿'
+        else:
+            values[key] = ''
         continue
     if key == 'GOAL':
         values[key] = flat(intent.get('goal'))
@@ -348,6 +357,8 @@ for key in fields:
         values[key] = flat(boundaries.get('budget')) or '按合同 Budget/Checkpoints 执行'
     elif key == 'ESTIMATED_TIME':
         values[key] = flat(body.get('estimated_time')) or '未估算'
+    elif key == 'NEGATIVE_CASES':
+        values[key] = '至少 1 条负例与预期红：坏输入须 exit 非 0 并指名'
     elif key == 'TICKET_ID':
         values[key] = str(body.get('id', ''))
     else:

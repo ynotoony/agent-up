@@ -107,6 +107,14 @@ def ticket_check_open_body(ticket_path, want_id):
             if not isinstance(val, str) or not val.strip():
                 problems.append(f"{fld} 须为非空字符串（票 79 理由非空断言）: {val!r}")
 
+    verification = body.get("verification")
+    if isinstance(verification, list):
+        for idx, item in enumerate(verification):
+            if isinstance(item, dict) and "--suite all" in str(item.get("check", "")):
+                problems.append(
+                    f"verification[{idx}].check 不得含 --suite all（全量只在收口 verify-full 跑一次；改用 --suite verify 或点名套件）"
+                )
+
     if problems:
         sys.stderr.write("ticket-ops: FAIL: " + "；".join(problems) + "\n")
         return 1
