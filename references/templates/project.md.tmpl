@@ -108,5 +108,3 @@
 | 派生投影 `progress-current.md` 与 issues 状态行 | 生成器独占写 |
 | run record | 所属阶段执行体（C7、C8） |
 | `artifacts.yaml` | 产物 owner |
-
-`pre-commit` 按序执行 8 门：1 `check-append-only`；2 `42-comment-hygiene`；3 `check-package`；4 `check-artifacts`；5 `test-record-layer`（按 staged 影响面选跑，未命中映射回落 `--suite all`）；6 hooks 可执行位断言；7 `check-role-permissions`；8 模板漂移检查。软门禁可被 `git commit --no-verify` 绕过，绕过须在当票 Checkpoint 登记理由与补跑安排。
