@@ -1033,6 +1033,15 @@ planned_tier_check() {
     die1 "json-validator.py 不存在（安装闭包缺失）: ${_engine}——${_closure_hint}"
   python3 "${_engine}" ticket "${schema_file}" "${ticket_file}" "${1:-}" || \
     die1 "票本体 planned 档校验未过（五面：目标/缘由/范围提示/完成口径/依据，详见上方 stderr）"
+  # planned 档同拒 --suite all（成本门从计划卡源头生效；ready/authorize 拦截语义不变）；
+  # 只扫在场 verification 的整串文本，所有合法形态一致拦截，缺省仍放行（零门禁不变）。
+  _pt_v_rc=0
+  _pt_v=$(python3 "${_engine}" json get "${ticket_file}" verification 2>/dev/null) || \
+    _pt_v_rc=$?
+  if [ "${_pt_v_rc}" -eq 0 ] && \
+    printf '%s\n' "${_pt_v}" | grep -qF -- '--suite all'; then
+    die1 "票本体 planned 档校验未过：verification 含 --suite all（全量只在收口 verify-full 跑一次；改用 --suite verify 或点名套件）"
+  fi
 }
 
 ticket_body_check() {
