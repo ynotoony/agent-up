@@ -114,7 +114,9 @@ record_store_index_scan() {
         exit 0
       }
       rc = 0
-      if (n == 0) { printf "%s: FAIL: 索引中未找到条目行（\"id\": 锚点零命中）\n", prefix > "/dev/stderr"; rc = 1 }
+      # open 语义＝断言 id 尚未存在：空索引正是合法首票场景，零条目不是错误；
+      # state/flip 仍要求至少一条锚点行（索引结构损坏即拒）。
+      if (n == 0 && mode != "open") { printf "%s: FAIL: 索引中未找到条目行（\"id\": 锚点零命中）\n", prefix > "/dev/stderr"; rc = 1 }
       if (mode == "open") {
         if (hits != 0) { printf "%s: FAIL: 索引条目 id 已存在（open 非幂等，命中 %d 行）: %s\n", prefix, hits, id > "/dev/stderr"; rc = 1 }
       } else {
