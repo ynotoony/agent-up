@@ -674,7 +674,7 @@ coverage_gate() {
       return 0
       ;;
     *)
-      die1 "票 ${id} 覆盖对账门：票本体不可读、非合法 JSON 或缺引擎（ticket file=${ticket_file}）——未产生任何写入"
+      die1 "decision-required: 票 ${id} 覆盖对账门：票本体不可读、非合法 JSON 或缺引擎（ticket file=${ticket_file}）——未产生任何写入"
       ;;
   esac
   [ -n "${verify_cmd}" ] || \
@@ -890,7 +890,21 @@ ${_h}"
   _ir_ledger="${repo_root}/$(record_path changes)"
   _ir_row_seen=0
   if [ -f "${_ir_ledger}" ]; then
-    _ir_rows=$(IR_ID=${id} IR_SELF=${ledger_line} awk 'BEGIN { self = ENVIRON["IR_SELF"] } { if (self != "" && $0 == self) next } index($0, "\"" ENVIRON["IR_ID"] "\"") > 0 { print }' "${_ir_ledger}" 2>/dev/null) || _ir_rows=''
+    _ir_rows=$(IR_ID=${id} IR_SELF=${ledger_line} awk '
+      BEGIN { self = ENVIRON["IR_SELF"]; id = ENVIRON["IR_ID"] }
+      function id_hit(line,    off, rest, p, i, pre, post) {
+        rest = line; off = 0
+        while ((i = index(rest, id)) > 0) {
+          p = off + i
+          pre = (p == 1) ? "" : substr(line, p - 1, 1)
+          post = substr(line, p + length(id), 1)
+          if (pre !~ /[0-9A-Za-z-]/ && (post == "" || post ~ /[.\/" ,}]/)) return 1
+          rest = substr(rest, i + 1); off = p
+        }
+        return 0
+      }
+      { if (self != "" && $0 == self) next; if (id_hit($0)) print }
+    ' "${_ir_ledger}" 2>/dev/null) || _ir_rows=''
     [ -n "${_ir_rows}" ] && _ir_row_seen=1
     printf '%s\n' "${_ir_rows}" | grep -Eq 'review_ready|review_pass|review_fail' && { _ir_src='账本'; return 1; }
   fi
