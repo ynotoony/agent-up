@@ -449,6 +449,21 @@ else
   printf 'merge-ticket: 检验门: rebase 后树指纹复核一致（%s）\n' "${_post_tree}"
   printf 'merge-ticket: rebase 完成: %s（票分支已对齐最新 main，审查证据已重绑）\n' "${tip}"
 fi
+# 合并前捕获「票分支相对基线」的改动清单：合并后 main 已含改动，再算 diff 恒空。
+_flip_cov=''
+if [ "${do_flip}" -eq 1 ]; then
+  _flip_cov=$(mktemp "${TMPDIR:-/tmp}/merge-flip-cov.XXXXXX") || die2 '合并翻转改动清单临时文件创建失败'
+  _flip_base=$(git -C "$repo_root" merge-base HEAD "$branch" 2>/dev/null) || _flip_base=''
+  if [ -z "$_flip_base" ]; then
+    rm -f "$_flip_cov"
+    die1 "decision-required: 无法计算票分支相对基线（merge-base 失败）——未合并"
+  fi
+  git -C "$repo_root" diff --name-only "$_flip_base" "$branch" > "$_flip_cov" 2>/dev/null || {
+    rm -f "$_flip_cov"
+    die1 "decision-required: 取票分支改动清单失败——未合并"
+  }
+fi
+
 # ---- 合并：ff → 降级 --no-ff → 冲突 abort 停等 ----
 
 rc_ff=0
@@ -481,19 +496,6 @@ printf '模式: %s\n' "${mode}"
 printf '合并提交: %s\n' "${mhash}"
 
 # 合并成功后立即在同一把锁内调 ticket-ops flip --status done（索引→README→账本→投影）；
-_flip_cov=''
-if [ "${do_flip}" -eq 1 ]; then
-  _flip_cov=$(mktemp "${TMPDIR:-/tmp}/merge-flip-cov.XXXXXX") || die2 '合并翻转改动清单临时文件创建失败'
-  _flip_base=$(git -C "$repo_root" merge-base HEAD "$branch" 2>/dev/null) || _flip_base=''
-  if [ -z "$_flip_base" ]; then
-    rm -f "$_flip_cov"
-    die1 "decision-required: 无法计算票分支相对基线（merge-base 失败）——未合并"
-  fi
-  git -C "$repo_root" diff --name-only "$_flip_base" "$branch" > "$_flip_cov" 2>/dev/null || {
-    rm -f "$_flip_cov"
-    die1 "decision-required: 取票分支改动清单失败——未合并"
-  }
-fi
 if [ "${do_flip}" -eq 1 ]; then
   _flip_date=$(date +%F)
   _flip_line=$(printf '{"date":"%s","kind":"change","scope":"%s","decision":"merge-ticket --flip：票 %s 合并收口（done）","evidence_ref":"facts/requirements/tickets/%s.json"}' "${_flip_date}" "${nn}" "${ticket_id}" "${ticket_id}")

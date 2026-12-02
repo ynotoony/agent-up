@@ -939,6 +939,11 @@ conveyor_add_file() {
     [ -e "$_af_wt/$add_path" ] || die1 "补料后仍不在场: ${add_path}"
   elif [ ! -e "$_af_wt/$add_path" ]; then
     die1 "路径既不在 HEAD 跟踪面、也不在站内: ${add_path}（新增件请先在站内创建再补料登记）"
+  else
+    if ! grep -qxF -- "/${add_path}" "$_af_gd/info/sparse-checkout" 2>/dev/null; then
+      printf '/%s\n' "$add_path" >> "$_af_gd/info/sparse-checkout" || \
+        die1 "稀疏放行追加失败: ${_af_gd}/info/sparse-checkout"
+    fi
   fi
   if [ "$_af_listed" -eq 0 ]; then
     printf '%s\n' "$add_path" >> "$_af_manifest" || die1 "备料单追加失败: ${_af_manifest}"
@@ -1180,6 +1185,38 @@ conveyor_repair() {
     esac
   fi
 
+  if [ "$_rp_station_ok" -eq 1 ]; then
+    _rp_gd=$(git -C "$worktree" rev-parse --absolute-git-dir 2>/dev/null) || _rp_gd=''
+    if [ -n "$_rp_gd" ] && [ -f "$_rp_gd/info/material-manifest" ]; then
+      _rp_missing=''
+      while IFS= read -r _rp_std; do
+        [ -n "$_rp_std" ] || continue
+        case $_rp_std in
+          */)
+            _rp_files=$(git -C "$worktree" ls-files -- "$_rp_std" 2>/dev/null) || _rp_files=''
+            while IFS= read -r _rp_f; do
+              [ -n "$_rp_f" ] || continue
+              grep -qxF -- "/$_rp_f" "$_rp_gd/info/sparse-checkout" 2>/dev/null || _rp_missing="${_rp_missing}${_rp_missing:+, }${_rp_f}"
+            done <<RP_FILES
+$_rp_files
+RP_FILES
+            ;;
+          *)
+            grep -qxF -- "/$_rp_std" "$_rp_gd/info/sparse-checkout" 2>/dev/null || _rp_missing="${_rp_missing}${_rp_missing:+, }${_rp_std}"
+            ;;
+        esac
+      done <<RP_STD
+$(standard_sparse_paths)
+RP_STD
+      if [ -n "$_rp_missing" ]; then
+        printf 'ticket-run: repair: 站体检: 缺标准稀疏: %s\n' "$_rp_missing"
+        _rp_outcome='decision-required'
+        _rp_reason="站缺标准稀疏放行: ${_rp_missing}——经 ticket-run add-file 补料或重建站后重跑"
+      else
+        printf 'ticket-run: repair: 站体检: 标准稀疏 ok\n'
+      fi
+    fi
+  fi
   printf 'ticket-run: repair: 站: %s\n' "$_rp_station"
   printf 'ticket-run: repair: 派生投影: %s\n' "$_rp_projection"
   printf 'ticket-run: repair: Review: %s\n' "$_rp_review"

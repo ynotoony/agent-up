@@ -1216,10 +1216,8 @@ elif [ "${cmd}" = 'authorize' ]; then
   fi
 else
   index_check flip || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
-  if [ "${cmd}" != 'flip-index' ]; then
-    _fg_state=$(index_entry_state 2>/dev/null) || _fg_state=''
-    transition_guard "${cmd}" "${_fg_state}" "${status}"
-  fi
+  _fg_state=$(index_entry_state 2>/dev/null) || _fg_state=''
+  transition_guard "${cmd}" "${_fg_state}" "${status}"
   # 回退迁入方向门（flip／flip-index 共用，锁内预检、任何写入之前）。
   # 目标 planned 的合法来源（按来源链判定，而非只看当前状态）：
   if [ "${status}" = 'planned' ]; then
@@ -1270,10 +1268,8 @@ else
     esac
     blocked_by_check || die1 "blocked_by 领取预检未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（blocked_by 完整性门 fail-closed）"
   fi
-  # close/flip/flip-index 三入口至 task 票 done 同一双证门——actual_time 先于
-  # 证据门，证据门只认 ticket-audit --operation merge conformant。
-  # 已 done 票重跑同一收口命令＝幂等重放：不再跑三证门（尤其覆盖门会因 main 已含
-  # 改动而判零 diff）；索引/账本/投影仍由后续写链补齐。
+  # close/flip/flip-index 至 done 同一双证门；已 done 重跑＝幂等重放，跳过三证门
+  # （覆盖门会因 main 已含改动判零 diff），索引/账本/投影仍由写链补齐。
   _done_replay=0
   if [ "${status}" = 'done' ]; then
     _dr_state=$(index_entry_state 2>/dev/null) || _dr_state=''
@@ -1281,19 +1277,19 @@ else
   fi
   case ${cmd} in
     flip|close)
-      if [ "${status}" = 'done' ] && [ "${_done_replay}" -eq 0 ]; then
+      if [ "${status}" = 'done' ]; then
         actual_time_check || die1 "actual_time 收口校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（票 100 fail-closed）"
         audit_gate "${cmd}"
         verify_contract_gate "${cmd}"
-        coverage_gate "${cmd}"
+        [ "${_done_replay}" -eq 1 ] || coverage_gate "${cmd}"
       fi
       ;;
     flip-index)
-      if [ "${status}" = 'done' ] && [ "${_done_replay}" -eq 0 ]; then
+      if [ "${status}" = 'done' ]; then
         actual_time_check || die1 "actual_time 收口校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入（票 100 fail-closed）"
         audit_gate 'flip-index'
         verify_contract_gate 'flip-index'
-        coverage_gate 'flip-index'
+        [ "${_done_replay}" -eq 1 ] || coverage_gate 'flip-index'
       fi
       ;;
   esac
