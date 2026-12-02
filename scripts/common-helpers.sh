@@ -1,6 +1,6 @@
 #!/bin/sh
 # Input: 调用方脚本环境（set -eu）与锁超时等运行开关。
-# Output: 错误报文、仓库根推导、公共小件（模块装载、状态判定、trim、白名单提交、代理定位）、账本前缀语义、记录层写锁原语与证据门允许集判定；本库不直接写业务载体。
+# Output: 错误报文、仓库根推导、公共小件（模块装载、状态判定、trim、白名单提交、代理定位）、账本前缀语义、标准边界清单、记录层写锁原语与证据门允许集判定；本库不直接写业务载体。
 # Pos: agent-up 脚本共享库——锁原语、前缀语义、Review Checkpoint 允许集与公共小件全仓唯一实现点；调用方只调用不复制；更新须同步镜像与 README。
 
 _script_name() {
@@ -126,6 +126,24 @@ sha256_of() {
 standard_sparse_paths() {
   printf '%s\n' '.gitignore' 'facts/requirements/research/' 'tests/fixtures/' \
     'facts/project/artifacts.yaml' 'dev/package-manifest.rules'
+}
+
+# 标准边界清单：ready 路径（open --status ready / authorize）核 boundaries.may_change 标准项，
+# 单源供 ticket-ops 与套件共用；$1=票 id（缺省打印 `<id>` 占位，供测试点名与报文展示）。
+standard_boundary_paths() {
+  _sbp_id=${1:-<id>}
+  printf '%s\n' \
+    'facts/project/changes.jsonl' \
+    'facts/requirements/tickets/README.md' \
+    'facts/requirements/tickets/index.json' \
+    'facts/requirements/tickets/progress-current.md' \
+    "facts/requirements/tickets/${_sbp_id}.json" \
+    "facts/requirements/tickets/${_sbp_id}.review-evidence.json" \
+    'facts/requirements/runs/' \
+    'facts/project/artifacts.yaml' \
+    '.gitignore' \
+    'tests/fixtures/' \
+    'dev/package-manifest.rules'
 }
 
 # whitelist_commit <仓库根> <白名单集合> <提交信息> [<空暂存报文>] [<越界报文>]

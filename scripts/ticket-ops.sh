@@ -163,12 +163,17 @@ usage() {
                    [--blocked-by <id,id>]    逗号分隔 blocker id（缺省空数组）
                    [--status planned|ready]  open 目标档（缺省 planned＝计划路径；ready＝
                               授权路径，重门口径同 authorize 的 ready 档）
+                   [--fill-standard-boundaries]  ready 路径专用：票本体已有 boundaries 对象时
+                              核标准边界，缺项默认 exit 1 零写入并逐项指名；带本开关则把
+                              缺失项并入 boundaries.may_change（去重保序）后继续
   authorize      授权开工（票 328）：--id --status ready --ledger-line 三项必选，--status
                  须为 ready；索引现状态须为 planned（否则 exit 1 冲突，零写入）。planned
                  档五面为就地门槛（缺项或全空即 exit 1 并保持 planned），ready 档重门与
                  open 授权路径同口径（schema 全量＋七维 profile reason＋user_stories＋
-                 verification 约等），任一不过即 exit 1 且索引保持 planned、零写入；通过
-                 即索引 planned→ready＋账本追加行＋投影再生＋--check＋--check-readme。
+                 verification 约等），任一不过即 exit 1 且索引保持 planned、零写入；带
+                 boundaries 对象的两段式票另核标准边界（缺项逐项指名并零写入；可加
+                 --fill-standard-boundaries 并入 may_change 后继续）；通过即索引
+                 planned→ready＋账本追加行＋投影再生＋--check＋--check-readme。
   patch          就地补齐/修订票本体字段（升格前重档字段的唯一写入入口，也是计划记忆面修订入口）：
                  --id <NN-slug> --field <dotted.path>=<json-value>（可重复，至少一项）。
                  前置：索引条目须为 planned（ready 及以上已授权，码面修改归开票前审阅）。
@@ -325,6 +330,7 @@ blocked_by=''
 status=''
 updated_at=''
 field_specs=''
+fill_standard_boundaries=0
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -339,6 +345,7 @@ while [ $# -gt 0 ]; do
       shift 2 ;;
     --status) [ $# -ge 2 ] || die2 '--status 缺值'; status=$2; shift 2 ;;
     --updated-at) [ $# -ge 2 ] || die2 '--updated-at 缺值'; updated_at=$2; shift 2 ;;
+    --fill-standard-boundaries) fill_standard_boundaries=1; shift ;;
     --break-stale-lock)
       RECORD_LOCK_BREAK_STALE=1
       export RECORD_LOCK_BREAK_STALE
@@ -424,6 +431,9 @@ case ${cmd} in
       planned|ready) ;;
       *) die1 "open 的 --status 只接受 planned|ready（其余状态不可经开票设置）: ${status}" ;;
     esac
+    if [ "${fill_standard_boundaries}" -eq 1 ] && [ "${status}" != 'ready' ]; then
+      die2 '--fill-standard-boundaries 只在 open --status ready / authorize 上生效（planned 档零门禁不补边界）'
+    fi
     [ -z "${updated_at}" ] || die2 'open 不得携带 --updated-at（开票 updated_at 由本件生成）'
     ;;
   authorize)
@@ -497,6 +507,11 @@ case ${cmd} in
     [ -z "${title}" ] || die2 'ledger 不得携带 --title'
     [ -z "${blocked_by}" ] || die2 'ledger 不得携带 --blocked-by'
     ;;
+esac
+case ${cmd} in
+  open|authorize) ;;
+  *) [ "${fill_standard_boundaries}" -eq 0 ] || \
+       die2 '--fill-standard-boundaries 只在 open --status ready / authorize 上生效' ;;
 esac
 
 index_file="${repo_root}/${issues_index_rel}"
@@ -1069,6 +1084,104 @@ ticket_body_check() {
 }
 
 
+_boundary_norm_list() {
+  # $1=JSON 数组紧凑串 → 逐行字符串（边界清单元素均为路径字符串；空数组零行）
+  printf '%s\n' "$1" | sed -e 's/^[[:space:]]*\[[[:space:]]*//' \
+    -e 's/[[:space:]]*\][[:space:]]*$//' -e 's/",[[:space:]]*"/\n/g' \
+    -e 's/^"//' -e 's/"$//' | sed '/^$/d'
+}
+
+_boundary_covered() {
+  # $1=标准项；stdin＝boundaries.may_change（逐行）。0＝精确命中（标准项按 id 已展开）。
+  _bc_item=$1
+  while IFS= read -r _bc_have; do
+    [ -n "${_bc_have}" ] || continue
+    [ "${_bc_have}" = "${_bc_item}" ] && return 0
+  done
+  return 1
+}
+
+standard_boundary_gate() {
+  # ready 路径标准边界门：仅票本体已有 boundaries 对象时执行（存量无对象跳过登记，不回扫；
+  # 核对面＝may_change；缺项逐项指名 exit 1 零写入，--fill-standard-boundaries 补齐后继续)。
+  [ -r "${ticket_file}" ] || return 0
+  _sb_kind=$(python3 "${_engine}" json type "${ticket_file}" boundaries 2>/dev/null) || _sb_kind=''
+  if [ "${_sb_kind}" != 'object' ]; then
+    printf 'ticket-ops: 标准边界核对: 票 %s 无 boundaries 对象（存量/夹具形态）——跳过并登记，不回扫\n' "${id}"
+    return 0
+  fi
+  _sb_may=$(python3 "${_engine}" json get "${ticket_file}" boundaries.may_change '[]' 2>/dev/null) || _sb_may='[]'
+  _sb_have=$(_boundary_norm_list "${_sb_may}")
+  _sb_std_all=$(standard_boundary_paths "${id}")
+  _sb_missing=''
+  while IFS= read -r _sb_std; do
+    [ -n "${_sb_std}" ] || continue
+    if ! printf '%s\n' "${_sb_have}" | _boundary_covered "${_sb_std}"; then
+      _sb_missing="${_sb_missing}${_sb_std}${NL}"
+    fi
+  done <<EOF
+${_sb_std_all}
+EOF
+  if [ -z "${_sb_missing}" ]; then
+    printf 'ticket-ops: 标准边界核对: 票 %s 标准边界齐备\n' "${id}"
+    return 0
+  fi
+  if [ "${fill_standard_boundaries}" -ne 1 ]; then
+    printf 'ticket-ops: FAIL: 票 %s 缺标准边界（逐项，路径已按 id 展开）:\n' "${id}" >&2
+    while IFS= read -r _sb_miss; do
+      [ -n "${_sb_miss}" ] || continue
+      printf '  缺: %s\n' "${_sb_miss}" >&2
+    done <<EOF
+${_sb_missing}
+EOF
+    printf 'ticket-ops: 补齐提示: 加 --fill-standard-boundaries 把上述缺失项并入 boundaries.may_change 后重跑（只并 may_change，不改 must_change/wont_do/forbidden）——本次未产生任何写入\n' >&2
+    return 1
+  fi
+  # 合并：may_change 原序去重在前，缺失项按标准清单顺序追加，逐项去重（精确值，保首次）。
+  _sb_merged=''
+  while IFS= read -r _sb_keep; do
+    [ -n "${_sb_keep}" ] || continue
+    case "${NL}${_sb_merged}${NL}" in
+      *"${NL}${_sb_keep}${NL}"*) ;;
+      *) if [ -n "${_sb_merged}" ]; then _sb_merged="${_sb_merged}${NL}${_sb_keep}"; else _sb_merged=${_sb_keep}; fi ;;
+    esac
+  done <<EOF
+$(_boundary_norm_list "${_sb_may}")
+EOF
+  while IFS= read -r _sb_miss; do
+    [ -n "${_sb_miss}" ] || continue
+    case "${NL}${_sb_merged}${NL}" in
+      *"${NL}${_sb_miss}${NL}"*) ;;
+      *) if [ -n "${_sb_merged}" ]; then _sb_merged="${_sb_merged}${NL}${_sb_miss}"; else _sb_merged=${_sb_miss}; fi ;;
+    esac
+  done <<EOF
+${_sb_missing}
+EOF
+  _sb_json=''
+  while IFS= read -r _sb_item; do
+    [ -n "${_sb_item}" ] || continue
+    if [ -n "${_sb_json}" ]; then _sb_json="${_sb_json}, "; fi
+    _sb_json="${_sb_json}\"${_sb_item}\""
+  done <<EOF
+${_sb_merged}
+EOF
+  _sb_json="[${_sb_json}]"
+  _sb_tmp=$(mktemp "${ticket_dir}/.tix-tmp.boundary.XXXXXX") || \
+    die1 '标准边界补齐临时件创建失败——未产生任何写入'
+  _sb_next=$(python3 "${_engine}" json set "${ticket_file}" boundaries.may_change "${_sb_json}") || {
+    rm -f "${_sb_tmp}"
+    die1 '标准边界补齐写入未过（JSON 引擎拒绝）——未产生任何写入'
+  }
+  printf '%s\n' "${_sb_next}" > "${_sb_tmp}" || {
+    rm -f "${_sb_tmp}"
+    die1 '标准边界补齐临时件写入失败——未产生任何写入'
+  }
+  record_write "${repo_root}" "ticket:${id}" "${_sb_tmp}"
+  rm -f "${_sb_tmp}"
+  printf 'ticket-ops: 标准边界已补齐: %s（缺失项并入 boundaries.may_change，去重保序）\n' "${id}"
+}
+
+
 # 生成器定位（收尾投影再生必需；同目录优先，PATH 回退（lc_locate）；缺失即预检停止）
 # ledger不触投影面，不要求生成器在位。
 gen_cmd=''
@@ -1156,6 +1269,7 @@ if [ "${cmd}" = 'open' ]; then
         planned_tier_check --plan-ticket || die1 "新票本体 planned 档校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入"
       else
         ticket_body_check || die1 "新票本体校验未通过: ${issues_dir_rel}/${id}.json——未产生任何写入"
+        standard_boundary_gate || exit 1
       fi
       index_nn_check || die1 "NN 段预检未通过: ${issues_index_rel}——未产生任何写入"
       ;;
@@ -1222,6 +1336,7 @@ elif [ "${cmd}" = 'authorize' ]; then
   if [ "${replay}" -eq 0 ]; then
     planned_tier_check --five-face || die1 "authorize 前置未满足：票 ${id} planned 档五面不全——未产生任何写入（索引保持 planned）"
     ticket_body_check || die1 "authorize 拒收：票 ${id} ready 档校验未通过（详见上方 stderr）——未产生任何写入，索引保持 planned"
+    standard_boundary_gate || exit 1
   fi
 else
   index_check flip || die1 "索引预检未通过: ${issues_index_rel}（${id}）——未产生任何写入"
