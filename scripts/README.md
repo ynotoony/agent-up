@@ -41,7 +41,7 @@
 | `artifacts-index.sh` | artifacts 索引共享解析器 | artifacts.yaml 解析唯一实现（strict 对账／brief 素材投影）。 |
 | `dir-readme.rules` | 目录 README 范围规则表 | 目录 README 范围规则：include/exclude 模式，fail-closed。 |
 | `module-map.rules` | 模块地图语言规则表 | 模块地图语言提取规则表：mm_rule 每语言一行，表驱动。 |
-| `install-policy.rules` | 安装政策数据表 | 安装政策唯一承载：ip_gate/ip_file/ip_data/ip_scaffold 门控与落位；脚手架件缺失才补位、存在即跳过。 |
+| `install-policy.rules` | 安装政策数据表 | 安装政策唯一承载：ip_gate/ip_file/ip_data/ip_scaffold 门控与落位、ip_ignore 目标忽略项补缺；脚手架件缺失才补位、存在即跳过。 |
 | `retired-files.rules` | 退役件墓碑数据表 | 退役分发件唯一登记面：rf_file 行表（件名＋退役波次＋去向）；upgrade-check 查表，缺件 N/A、坏行 fail-closed。 |
 | `enum-parity.rules` | 受控词表对照数据表 | 四组受控词表（票状态/提交类型/车道/定级）权威源与载体登记：ep_group/ep_source/ep_carrier 行表；upgrade-check 抽取后双向比对，抽取失败 fail-closed。 |
 | `project-dashboard.html` | 本地项目仪表盘 | 单文件只读仪表盘：零网络零依赖，读模块图、索引与卡片。 |

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Input: 命令行参数（--target、门控开关）与同目录 install-policy.rules（门控集合与复制基线唯一承载点）。
-# Output: 按门控复制脚本件、数据件与脚手架件并逐件 cmp 核验；装机指纹锁合并写；升级备份到 .install-backup 并落变更清单；首装打印固定七行提示。
+# Output: 按门控复制脚本件、数据件与脚手架件并逐件 cmp 核验；政策忽略项缺失才追加（原内容保留）；装机指纹锁合并写；升级备份到 .install-backup 并落变更清单；首装打印固定七行提示。
 # Pos: 安装脚本（单源化＋默认全装与保留/备份语义）；fail-closed 预检先于复制零半套；包内误运行与链接 worktree 自拒。
 
 # 用法、安装政策数据格式与退出码见同目录 README.md 专节。
@@ -102,6 +102,8 @@ tmp_gates=''
 tmp_rows=''
 tmp_data=''
 tmp_scaffold=''
+tmp_ignore=''
+tmp_ignore_need=''
 tmp_copied=''
 tmp_data_copied=''
 tmp_changes=''
@@ -115,7 +117,7 @@ lock_stage=''
 script_dir=''
 # shellcheck disable=SC2329  # cleanup 经 trap EXIT/HUP/INT/TERM 引用真实生效（shellcheck 单文件视野误报）
 cleanup() {
-  rm -f "$tmp_gates" "$tmp_rows" "$tmp_data" "$tmp_scaffold" "$tmp_copied" "$tmp_data_copied" \
+  rm -f "$tmp_gates" "$tmp_rows" "$tmp_data" "$tmp_scaffold" "$tmp_ignore" "$tmp_ignore_need" "$tmp_copied" "$tmp_data_copied" \
     "$tmp_changes" "$tmp_created" "$tmp_replaced" "$install_rules_tmp" "$tmp_lag" \
     "$tmp_lock_new" "$tmp_lock_old" "$lock_stage"
 }
@@ -124,6 +126,8 @@ tmp_gates=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_rows=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_data=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_scaffold=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
+tmp_ignore=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
+tmp_ignore_need=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_copied=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_data_copied=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_changes=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
@@ -207,7 +211,7 @@ rules_path="$script_dir/install-policy.rules"
 install_dispatch_awk='
 {
   if (!lex_line($0)) next
-  ar = L_cmd == "ip_gate" ? 3 : L_cmd == "ip_file" ? 4 : L_cmd == "ip_data" ? 5 : L_cmd == "ip_scaffold" ? 4 : -1
+  ar = L_cmd == "ip_gate" ? 3 : L_cmd == "ip_file" ? 4 : L_cmd == "ip_data" ? 5 : L_cmd == "ip_scaffold" ? 4 : L_cmd == "ip_ignore" ? 3 : -1
   if (ar < 0) { lex_bad("未知指令或非指令行: " substr(L_raw, 1, 40)); next }
   if (L_nf != ar) { lex_bad("参数数量不合预期（" L_cmd " 须恰 " ar " 个参数）: " L_nf); next }
   print L_cmd "\t" substr(L_out, 1, length(L_out) - 1)
@@ -236,6 +240,7 @@ while IFS= read -r install_row; do
     ip_file) printf '%s\n' "$install_rest" >> "$tmp_rows" ;;
     ip_data) printf '%s\n' "$install_rest" >> "$tmp_data" ;;
     ip_scaffold) printf '%s\n' "$install_rest" >> "$tmp_scaffold" ;;
+    ip_ignore) printf '%s\n' "$install_rest" >> "$tmp_ignore" ;;
   esac
 done < "$install_rules_tmp"
 rm -f "$install_rules_tmp"
@@ -342,6 +347,35 @@ if [ -n "$ip_scaf_bad" ]; then
   printf '%s\n' "$ip_scaf_bad" >&2
   exit 2
 fi
+# 忽略段校验：目标根相对路径、非空无空白且非注释/否定的模式、(目标,模式) 跨行唯一。
+ip_ignore_bad=$(LC_ALL=C awk -F'\t' '
+  function bad(msg) { printf "忽略段第 %d 行: %s\n", FNR, msg; badn++ }
+  function pathok(p,   n, i, arr) {
+    if (p ~ /^\// || p ~ /\/$/ || p ~ /\/\//) return 0
+    n = split(p, arr, "/")
+    if (n < 1) return 0
+    for (i = 1; i <= n; i++) {
+      if (arr[i] == "." || arr[i] == "..") return 0
+      if (arr[i] !~ /^[A-Za-z0-9._][A-Za-z0-9._-]*$/) return 0
+    }
+    return 1
+  }
+  {
+    if (NF != 3) { bad("ip_ignore 字段数 " NF "（预期 3）"); next }
+    if (!pathok($1)) { bad("目标文件路径不合预期（目标根相对多段路径，禁前导斜杠、.. 段与斜杠异常）: " $1); next }
+    if ($2 == "" || $2 ~ /[[:space:]]/ || $2 ~ /^[!#]/) { bad("忽略模式不合预期（非空、无空白、非注释或否定前缀）: " $2); next }
+    if ($3 == "") { bad("ip_ignore 缺说明"); next }
+    key = $1 SUBSEP $2
+    if (key in iseen) { bad("(忽略目标,模式) 跨行重复: " $1 " " $2) } else { iseen[key] = 1 }
+  }
+  END { if (badn > 0) exit 1 }
+' "$tmp_ignore") || true
+if [ -n "$ip_ignore_bad" ]; then
+  printf 'install: FAIL: 安装政策规则表忽略段不合预期: %s\n' "$rules_path" >&2
+  printf '%s\n' "$ip_ignore_bad" >&2
+  exit 2
+fi
+plan_ignore=$(cat "$tmp_ignore")
 
 # ---- 参数解析（门控 flag 自规则表读取，引擎零门控专名）----
 
@@ -529,6 +563,22 @@ sep='
 if [ "$follow_lag" -eq 1 ] && [ -f "$lock_path" ]; then
   install_lock_state=$(install_parse_lock "$lock_path" "$tmp_lock_old")
 fi
+# install_ignore_present <文件> <模式>：该文件是否已有等价忽略行（去注释、首斜杠、尾 /*、尾 / 后比较）。
+install_ignore_present() {
+  LC_ALL=C awk -v p="$2" '
+    BEGIN { q = p; sub(/^\//, "", q); sub(/\/\*$/, "", q); sub(/\/$/, "", q) }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line)
+      if (line == "" || line ~ /^#/) next
+      sub(/^\//, "", line); sub(/\/\*$/, "", line); sub(/\/$/, "", line)
+      if (line == q) found = 1
+    }
+    END { exit(found ? 0 : 1) }
+  ' "$1"
+}
+
 # 记录需要写入的目标目录（dir<TAB>样件相对路径），供写探测去重。
 writedirs=''
 install_need_dir() {
@@ -616,6 +666,25 @@ for row in $plan_scaffold; do
   elif [ -e "$dst" ]; then
     pre_existing=1
   else
+    install_need_dir "$(dirname "$dst")" "$tgt"
+  fi
+done
+IFS=$NL
+for row in $plan_ignore; do
+  IFS=$oldifs
+  tgt=${row%%"$TAB"*}
+  pat=${row#*"$TAB"}
+  pat=${pat%%"$TAB"*}
+  dst="$target_abs/$tgt"
+  if [ -L "$dst" ] || { [ -e "$dst" ] && [ ! -f "$dst" ]; }; then
+    nonfile="$nonfile$sep  - ${tgt}（目标同名路径不是普通文件；处置建议：移走该路径后重跑，本次零写入）"
+  elif [ -e "$dst" ]; then
+    if ! install_ignore_present "$dst" "$pat"; then
+      printf '%s\t%s\n' "$tgt" "$pat" >> "$tmp_ignore_need"
+      install_need_dir "$(dirname "$dst")" "$tgt"
+    fi
+  else
+    printf '%s\t%s\n' "$tgt" "$pat" >> "$tmp_ignore_need"
     install_need_dir "$(dirname "$dst")" "$tgt"
   fi
 done
@@ -908,9 +977,50 @@ for row in $plan_scaffold; do
 done
 IFS=$oldifs
 
+# 忽略项补缺：先写同目录临时件再原子替换；新建文件与追加文件都保持原内容字节。
+ignore_written=0
+while IFS="$TAB" read -r tgt pat; do
+  dst="$target_abs/$tgt"
+  _ig_new=0
+  if [ -f "$dst" ]; then
+    if install_ignore_present "$dst" "$pat"; then
+      continue
+    fi
+  else
+    _ig_new=1
+  fi
+  _ig_tmp=$(mktemp "$(dirname "$dst")/.install-ignore.XXXXXX" 2>/dev/null) || install_fail "$tgt" '忽略项临时件创建失败'
+  if [ -f "$dst" ] && ! cp -p "$dst" "$_ig_tmp"; then
+    rm -f "$_ig_tmp"
+    install_fail "$tgt" '忽略项原文件复制失败'
+  fi
+  if [ -s "$_ig_tmp" ] && [ -n "$(tail -c 1 "$_ig_tmp")" ]; then
+    if ! printf '\n' >> "$_ig_tmp"; then
+      rm -f "$_ig_tmp"
+      install_fail "$tgt" '忽略项结尾换行补齐失败'
+    fi
+  fi
+  if ! printf '%s\n' "$pat" >> "$_ig_tmp"; then
+    rm -f "$_ig_tmp"
+    install_fail "$tgt" '忽略项追加失败'
+  fi
+  if [ "$_ig_new" -eq 1 ]; then
+    chmod 644 "$_ig_tmp" 2>/dev/null || :
+  fi
+  if ! mv -f "$_ig_tmp" "$dst"; then
+    rm -f "$_ig_tmp"
+    install_fail "$tgt" '忽略项原子落盘失败'
+  fi
+  if [ "$_ig_new" -eq 1 ]; then
+    printf '%s\n' "$tgt" >> "$tmp_created"
+  fi
+  printf 'install: 忽略项: %s 追加 %s（只追加，既有内容逐字节保留）\n' "$tgt" "$pat"
+  ignore_written=$((ignore_written + 1))
+done < "$tmp_ignore_need"
+
 # 脚手架段全部被跳过时，若 dh 目录先前不存在，不额外创建（零写入语义）。
 
-if [ $((copied + copied_data + updated + preserved + scaffold_copied)) -eq 0 ]; then
+if [ $((copied + copied_data + updated + preserved + scaffold_copied + ignore_written)) -eq 0 ]; then
   printf 'install: 无变化：%s 件均已在位（能力件与包内基线一致，脚手架件存在即跳过），未写入任何文件。\n' "$n_total"
   exit 0
 fi

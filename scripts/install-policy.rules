@@ -1,5 +1,5 @@
 # Input: 安装政策事实——门控集合、每文件复制基线路径、数据件落位路径与 lifecycle 登记（唯一承载点）。
-# Output: install.sh 非执行式解析——ip_gate/ip_file/ip_data/ip_scaffold 指令；结构校验不合 exit 2 fail-closed 不写任何文件。
+# Output: install.sh 非执行式解析——ip_gate/ip_file/ip_data/ip_scaffold/ip_ignore 指令；结构校验不合 exit 2 fail-closed 不写任何文件。
 # Pos: 安装政策数据文件（外置数据＋引擎零专名）；加门控＝加行零引擎改动；与 install.sh 引擎、README 专节三处登记同步。
 
 # ---- 门控定义（启用判定是用户决策，脚本只承接已确认的复制动作）----
@@ -149,6 +149,9 @@ ip_file agent-up/scripts/run-record-cmds.sh Conditional ticket-ops 'run record �
 ip_file agent-up/scripts/dispatch-contract-modes.sh Conditional ticket-ops '派发合同四模式实现模块：check-dispatch-contract 运行依赖（同目录定位，安装闭包）'
 ip_file agent-up/scripts/governance-guard.sh Conditional ticket-ops '治理层写前守卫：票务体系项目在治理层写入前判定待写路径（拦截面 exit 3／放行面 exit 0；同目录定位清单，安装闭包）'
 ip_file agent-up/scripts/governance-paths.rules Conditional ticket-ops '治理层拦截路径清单单源：governance-guard.sh 同目录非执行式解析（缺件即 exit 2 fail-closed，安装闭包）'
+
+# ---- 忽略项供给（目标文件缺失则创建；已存在只追加缺失模式，原内容逐字节保留）----
+ip_ignore .gitignore .worktrees/ '消费项目站目录忽略项：未忽略 .worktrees/ 会使建站后主检出变脏并拒合并'
 
 # ---- 脚手架件（静态模板→目标目录 README；缺失才补位，存在即跳过，绝不重写不合并）----
 # 语义：目标文件已存在（无论内容）即跳过——脚手架件是用户可改写的目录索引，不做内容比较、

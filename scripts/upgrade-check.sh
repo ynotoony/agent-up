@@ -118,7 +118,7 @@ LC_ALL=C awk -v data="$tmp_data" -v scaf="$tmp_scaf" '
     print $2 "\t" $3 "\t" $4 "\t" $5 > scaf
     next
   }
-  $1 == "ip_gate" { next }
+  $1 == "ip_gate" || $1 == "ip_ignore" { next }
   { bad = 1 }
   END {
     if (n == 0) bad = 1
