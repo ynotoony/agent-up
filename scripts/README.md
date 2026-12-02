@@ -26,7 +26,6 @@
 | `host-config.sh` | 宿主配置对账器 | 宿主用户级配置对账：dry-run 缺省，--write --confirm 才写并备份；见 scripts-manual.md |
 | `check-stale-claims.sh` | 易腐断言扫描器 | 登记表驱动 S1–S8 易腐状态句扫描（STALE/WARN，只读）；见 scripts-manual.md |
 | `check-gates.sh` | 快道门禁核对器 | 快道门禁：改动 ⊆ 白名单＋verify 前后完整快照零容忍；见 scripts-manual.md |
-> 白名单路径含空格时用换行分隔（`whitelist_commit` 按行迭代）；`check-gates` 的 verify 行仍按单行命令解析，不支持含空格路径（设计限制）。
 | `lane-commit.sh` | 快道收尾脚本 | 快道合同收尾：门禁→产品提交→索引翻转→记录提交两段式；见 scripts-manual.md |
 | `record-commit.sh` | 记录提交单点实现（全仓唯一提交 plumbing） | --record-commit 兼容入口：白名单、零提交、首个违规行号、CAS；见 scripts-manual.md |
 | `ticket-split.sh` | 拆票批量入口 | 批量开票＋一次性记录提交；任一失败零提交并指名票；见 scripts-manual.md | |
@@ -96,6 +95,8 @@
 | `stale-s8-lesson-pointer.sh` | 易腐断言组分片 S8 | 复盘沉淀指针；check_s8 只报 STALE/WARN 与计数。 |
 
 旧项目已有 `<target>/scripts/` 副本属于兼容布局，安装器不搬迁、覆盖或删除。
+
+> 白名单路径含空格时用换行分隔（`whitelist_commit` 按行迭代）；`check-gates` 的 verify 行仍按单行命令解析，不支持含空格路径（设计限制）。
 
 成员表第三列「见 scripts-manual.md」指向源仓参考件 `reference/scripts-manual.md`（非载荷），包内 README 不再复述逐脚本专节。
 
