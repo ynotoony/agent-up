@@ -133,7 +133,10 @@ whitelist_commit() {
 '
   [ -n "$_wc_empty" ] || _wc_empty='白名单内无实际改动，不创建空提交'
   [ -n "$_wc_overflow" ] || _wc_overflow='暂存内容越出白名单'
+  _wc_oldifs=$IFS
+  IFS=$_wc_nl
   for _wc_path in $_wc_set; do
+    [ -n "$_wc_path" ] || continue
     git -C "$_wc_root" add -- "$_wc_path" || die1 "git add 失败: ${_wc_path}"
   done
   _wc_staged=$(git -c core.quotePath=false -C "$_wc_root" diff --cached --name-only)
@@ -141,9 +144,10 @@ whitelist_commit() {
   for _wc_path in $_wc_staged; do
     case "${_wc_nl}${_wc_set}${_wc_nl}" in
       *"${_wc_nl}${_wc_path}${_wc_nl}"*) ;;
-      *) die1 "${_wc_overflow}: ${_wc_path}" ;;
+      *) IFS=$_wc_oldifs; die1 "${_wc_overflow}: ${_wc_path}" ;;
     esac
   done
+  IFS=$_wc_oldifs
   git -C "$_wc_root" commit -m "$_wc_message" || die1 '产品提交创建失败'
 }
 

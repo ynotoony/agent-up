@@ -101,8 +101,9 @@ dp_load_rules() {
         if (v ~ /(^|\/)\.\.(\/|$)/) { bad("路径含 .. 段: " v); next }
       }
       if (d == "dp_stale_lit" && v != "S1" && v != "S2") { bad("枚举违（dp_stale_lit ∈ {S1,S2}）: " v); next }
-      if (v in seenval) bad("值跨行重复: " v)
-      else seenval[v] = 1
+      # 重复判据按「指令＋值」：同一值出现在不同指令是合法配置，只有同一指令重复才报。
+      if ((d SUBSEP v) in seenval) bad("同一指令值重复: " d " " v)
+      else seenval[d SUBSEP v] = 1
       if (d ~ /^dp_payload_/) cnt[d]++
       if (d == "dp_mainonly") cntmo++
       printf "%s\t%s\n", d, v >> out

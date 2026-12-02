@@ -96,6 +96,8 @@
 
 旧项目已有 `<target>/scripts/` 副本属于兼容布局，安装器不搬迁、覆盖或删除。
 
+> 白名单路径含空格时用换行分隔（`whitelist_commit` 按行迭代）；`check-gates` 的 verify 行仍按单行命令解析，不支持含空格路径（设计限制）。
+
 成员表第三列「见 scripts-manual.md」指向源仓参考件 `reference/scripts-manual.md`（非载荷），包内 README 不再复述逐脚本专节。
 
 ## 用途与用法
