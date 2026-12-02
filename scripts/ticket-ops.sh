@@ -643,8 +643,14 @@ verify_contract_gate() {
 coverage_scope_ticket() {
   # $1=票本体：0＝新形态（须对账）；1＝存量形态（跳过并如实登记）；2＝判读失败（不可读）
   [ -r "$1" ] || return 2
-  _cs_kind=$(python3 "${_engine}" json type "$1" 'evidence' 2>/dev/null) || _cs_kind=''
-  _cs_bd=$(python3 "${_engine}" json type "$1" 'boundaries' 2>/dev/null) || _cs_bd=''
+  _cs_kind_rc=0
+  _cs_kind=$(python3 "${_engine}" json type "$1" 'evidence' 2>/dev/null) || _cs_kind_rc=$?
+  _cs_bd_rc=0
+  _cs_bd=$(python3 "${_engine}" json type "$1" 'boundaries' 2>/dev/null) || _cs_bd_rc=$?
+  # 引擎读失败不得落成「存量形态」静默跳过（fail-closed）：rc 3＝路径不存在（两面皆缺＝
+  # 存量形态，合法跳过）；其余非零＝票本体不可读/解析失败，返回 2。
+  case ${_cs_kind_rc} in 0|3) ;; *) return 2 ;; esac
+  case ${_cs_bd_rc} in 0|3) ;; *) return 2 ;; esac
   # 任一面在场（object）即新形态；两面皆缺（引擎对缺失路径报 none/SM）即存量形态
   case ${_cs_kind} in
     object) return 0 ;;
@@ -884,7 +890,7 @@ ${_h}"
   _ir_ledger="${repo_root}/$(record_path changes)"
   _ir_row_seen=0
   if [ -f "${_ir_ledger}" ]; then
-    _ir_rows=$(IR_ID=${id} IR_SELF=${ledger_line} awk 'BEGIN { self = ENVIRON["IR_SELF"] } { if (self != "" && $0 == self) next } index($0, ENVIRON["IR_ID"]) > 0 { print }' "${_ir_ledger}" 2>/dev/null) || _ir_rows=''
+    _ir_rows=$(IR_ID=${id} IR_SELF=${ledger_line} awk 'BEGIN { self = ENVIRON["IR_SELF"] } { if (self != "" && $0 == self) next } index($0, "\"" ENVIRON["IR_ID"] "\"") > 0 { print }' "${_ir_ledger}" 2>/dev/null) || _ir_rows=''
     [ -n "${_ir_rows}" ] && _ir_row_seen=1
     printf '%s\n' "${_ir_rows}" | grep -Eq 'review_ready|review_pass|review_fail' && { _ir_src='账本'; return 1; }
   fi
