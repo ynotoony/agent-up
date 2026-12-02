@@ -934,8 +934,10 @@ ${_h}"
         while ((i = index(rest, id)) > 0) {
           p = off + i
           pre = (p == 1) ? "" : substr(line, p - 1, 1)
-          post = substr(line, p + length(id), 1)
-          if (pre !~ /[0-9A-Za-z-]/ && (post == "" || post ~ /[.\/" ,}]/)) return 1
+          post = substr(line, p + length(id))
+          # 边界按 id 组成字符判定：冒号/括号/全角标点等分隔符合法，紧跟 id 组成
+          # 字符（如 12-trap2、12-trapX）仍是别的 id，不得误命中。
+          if (pre !~ /[0-9A-Za-z-]/ && (post == "" || post !~ /^[0-9A-Za-z_-]/)) return 1
           rest = substr(rest, i + 1); off = p
         }
         return 0
