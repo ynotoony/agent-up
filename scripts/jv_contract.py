@@ -23,7 +23,13 @@ def contract_ticket_id(contract_file):
     try:
         data = json.loads(text)
         if isinstance(data, dict):
-            value = str(data.get("TICKET_ID", "")).strip()
+            raw = data.get("TICKET_ID", "")
+            if isinstance(raw, str):
+                value = raw.strip()
+            elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                value = str(raw)
+            else:
+                value = ""
     except Exception:
         pass
     if not value:
