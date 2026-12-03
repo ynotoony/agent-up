@@ -25,7 +25,7 @@ depends_on: rules/implementation/roles/implementation.md（角色合同事实源
 - 票文件：{{TICKET_PATH}}
 - 状态：{{STATUS}}
 
-**委派合同**（16 个固定字段；字段语义见 `rules/implementation/discipline.md` §6，Output Contract 以角色合同 §6 输出格式为唯一权威）：
+**委派合同**（19 个必备字段，按阶段 19/9/6；字段语义见 `rules/implementation/discipline.md` §6，Output Contract 以角色合同 §6 输出格式为唯一权威）：
 
 ```text
 Repository / Absolute Path:
