@@ -1,6 +1,6 @@
 #!/bin/sh
 # Input: 命令行参数（--target、门控开关）与同目录 install-policy.rules（门控集合与复制基线唯一承载点）。
-# Output: 按门控复制脚本件、数据件与脚手架件并逐件 cmp 核验；政策忽略项缺失才追加（原内容保留）；装机指纹锁合并写；升级备份到 .install-backup 并落变更清单；首装打印固定七行提示。
+# Output: 按门控复制脚本件、数据件与脚手架件并逐件 cmp 核验；政策忽略项缺失才追加（原内容与行尾保留、新件权限随 umask、变更入清单）；装机指纹锁合并写；升级备份到 .install-backup 并落变更清单；首装打印固定七行提示。
 # Pos: 安装脚本（单源化＋默认全装与保留/备份语义）；fail-closed 预检先于复制零半套；包内误运行与链接 worktree 自拒。
 
 # 用法、安装政策数据格式与退出码见同目录 README.md 专节。
@@ -579,6 +579,28 @@ install_ignore_present() {
   ' "$1"
 }
 
+# install_ignore_eol <文件>：既有忽略文件的追加行尾；混合时按主流行尾、平票取最后行尾，
+# 结果加 mixed- 前缀供调用方提示。
+install_ignore_eol() {
+  _ie_lf=$(LC_ALL=C tr -cd '\012' < "$1" | wc -c | tr -d ' ')
+  _ie_cr=$(LC_ALL=C tr -cd '\015' < "$1" | wc -c | tr -d ' ')
+  if [ "$_ie_lf" -eq 0 ] || [ "$_ie_cr" -eq 0 ]; then
+    printf 'lf\n'
+  elif [ "$_ie_cr" -ge "$_ie_lf" ]; then
+    printf 'crlf\n'
+  elif [ $((_ie_lf - _ie_cr)) -gt "$_ie_cr" ]; then
+    printf 'mixed-lf\n'
+  elif [ $((_ie_lf - _ie_cr)) -lt "$_ie_cr" ]; then
+    printf 'mixed-crlf\n'
+  else
+    _ie_last=$(LC_ALL=C od -An -v -t x1 "$1" | LC_ALL=C awk '
+      { for (i = 1; i <= NF; i++) { if ($i == "0a") last = (prev == "0d") ? "crlf" : "lf"; prev = $i } }
+      END { print (last == "" ? "lf" : last) }
+    ')
+    printf 'mixed-%s\n' "$_ie_last"
+  fi
+}
+
 # 记录需要写入的目标目录（dir<TAB>样件相对路径），供写探测去重。
 writedirs=''
 install_need_dir() {
@@ -982,30 +1004,49 @@ ignore_written=0
 while IFS="$TAB" read -r tgt pat; do
   dst="$target_abs/$tgt"
   _ig_new=0
+  _ig_eol='lf'
   if [ -f "$dst" ]; then
     if install_ignore_present "$dst" "$pat"; then
       continue
     fi
+    _ig_eol=$(install_ignore_eol "$dst") || _ig_eol='lf'
+    case $_ig_eol in
+      mixed-crlf) printf 'install: NOTE: %s 行尾混合，按主流行尾（平票取末行）CRLF 追加忽略行\n' "$tgt" ;;
+      mixed-lf) printf 'install: NOTE: %s 行尾混合，按主流行尾（平票取末行）LF 追加忽略行\n' "$tgt" ;;
+    esac
   else
     _ig_new=1
   fi
+  _ig_cr=''
+  case $_ig_eol in
+    crlf|mixed-crlf) _ig_cr=$(printf '\r') ;;
+  esac
   _ig_tmp=$(mktemp "$(dirname "$dst")/.install-ignore.XXXXXX" 2>/dev/null) || install_fail "$tgt" '忽略项临时件创建失败'
   if [ -f "$dst" ] && ! cp -p "$dst" "$_ig_tmp"; then
     rm -f "$_ig_tmp"
     install_fail "$tgt" '忽略项原文件复制失败'
   fi
-  if [ -s "$_ig_tmp" ] && [ -n "$(tail -c 1 "$_ig_tmp")" ]; then
-    if ! printf '\n' >> "$_ig_tmp"; then
+  _ig_last=''
+  if [ -s "$_ig_tmp" ]; then
+    _ig_last=$(tail -c 1 "$_ig_tmp")
+  fi
+  if [ -n "$_ig_last" ]; then
+    _ig_fill=''
+    if [ -n "$_ig_cr" ] && [ "$_ig_last" != "$_ig_cr" ]; then
+      _ig_fill=$_ig_cr
+    fi
+    if ! printf '%s\n' "$_ig_fill" >> "$_ig_tmp"; then
       rm -f "$_ig_tmp"
       install_fail "$tgt" '忽略项结尾换行补齐失败'
     fi
   fi
-  if ! printf '%s\n' "$pat" >> "$_ig_tmp"; then
+  if ! printf '%s%s\n' "$pat" "$_ig_cr" >> "$_ig_tmp"; then
     rm -f "$_ig_tmp"
     install_fail "$tgt" '忽略项追加失败'
   fi
   if [ "$_ig_new" -eq 1 ]; then
-    chmod 644 "$_ig_tmp" 2>/dev/null || :
+    _ig_umask=$(umask)
+    chmod "$(printf '%o' "$((0666 & ~(0$_ig_umask)))")" "$_ig_tmp" 2>/dev/null || :
   fi
   if ! mv -f "$_ig_tmp" "$dst"; then
     rm -f "$_ig_tmp"
@@ -1015,6 +1056,7 @@ while IFS="$TAB" read -r tgt pat; do
     printf '%s\n' "$tgt" >> "$tmp_created"
   fi
   printf 'install: 忽略项: %s 追加 %s（只追加，既有内容逐字节保留）\n' "$tgt" "$pat"
+  printf '忽略\t%s\t%s\n' "$tgt" "$pat" >> "$tmp_changes"
   ignore_written=$((ignore_written + 1))
 done < "$tmp_ignore_need"
 
@@ -1034,8 +1076,8 @@ changes_written=0
 if [ "$first_install" -eq 0 ] && [ -s "$tmp_changes" ]; then
   if mkdir -p "$target_abs/$changes_root_rel" 2>/dev/null; then
     {
-      printf '# install 变更清单 %s（新增 %s、跟新 %s、保留 %s；备份目录 %s）\n' \
-        "$stamp" "$((copied + copied_data + scaffold_copied))" "$updated" "$preserved" "$backup_root_rel"
+      printf '# install 变更清单 %s（新增 %s、跟新 %s、保留 %s、忽略 %s；备份目录 %s）\n' \
+        "$stamp" "$((copied + copied_data + scaffold_copied))" "$updated" "$preserved" "$ignore_written" "$backup_root_rel"
       cat "$tmp_changes"
     } > "$changes_file" 2>/dev/null && changes_written=1
   fi
