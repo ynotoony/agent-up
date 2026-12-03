@@ -40,7 +40,7 @@
 | `README.md` | 目录索引 | 本 README | 目录创建 | 无 | 模板 manifest 与短码登记。 |
 | `AGENTS.md.tmpl` | Seed | `AGENTS.md` | always | `AG` | 生成根 Agent 路由入口：核心规则索引（C1–C10）、先读什么、工作类型路由与最小仓库边界；不内嵌可执行条款。 |
 | `assessment.md.tmpl` | Seed | `rules/assessment.md` | always | `DP` | 生成评估规则（决策表）：工作分类与接手、需求工作三道与方案格式（五段固定：结论／现状与证据／改法／代价与风险／拍板点）、分级交付道三车道准入判据、C0–C3 定级判据、复杂度两问、派发选型（难度定模型档位、任务类型定思考等级、无能力记 N/A 并上抬档位）与拆票判据；条款以 C1–C10 引用。 |
-| `discipline.md.tmpl` | Seed | `rules/implementation/discipline.md` | always | `DP` | 生成实现纪律：两层协作与阶段门禁、委派合同 16 字段、验证命令要求、冲突/中断/恢复处置指针；条款以 C1–C10 引用。 |
+| `discipline.md.tmpl` | Seed | `rules/implementation/discipline.md` | always | `DP` | 生成实现纪律：两层协作与阶段门禁、委派合同 32 占位符（implementation 19／review 9／commit 6）、验证命令要求、冲突/中断/恢复处置指针；条款以 C1–C10 引用。 |
 | `project.md.tmpl` | Seed | `rules/project.md` | always | `DP` | 生成项目规则骨架（项目协议与三张表）：读取阶梯与权威层级、目录边界、产物生命周期（五类/触发矩阵/登记）、同步门槛、状态机、会话恢复顺序、写入所有权矩阵；项目自有条款不在此件，另立 `project/rules.md` Seed。 |
 | `project-rules.md.tmpl` | Seed | `project/rules.md` | always | 无 | 生成项目自有条款 Seed（验证安全集与额外门禁/约束占位）；初始化生成、升级只补缺、存在即不覆盖。 |
 | `artifacts-yaml.tmpl` | Seed | `facts/project/artifacts.yaml` | always | 无 | 生成产物机器索引：十三字段说明与 seed 骨架初始登记。 |
