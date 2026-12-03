@@ -1104,12 +1104,12 @@ _boundary_covered() {
 }
 
 standard_boundary_gate() {
-  # ready 路径标准边界门：仅票本体已有 boundaries 对象时执行（存量无对象跳过登记，不回扫；
+  # ready 路径标准边界门：仅票本体已有 boundaries 对象时执行（存量无对象跳过核对，不回扫；
   # 核对面＝may_change；缺项逐项指名 exit 1 零写入，--fill-standard-boundaries 补齐后继续)。
   [ -r "${ticket_file}" ] || return 0
   _sb_kind=$(python3 "${_engine}" json type "${ticket_file}" boundaries 2>/dev/null) || _sb_kind=''
   if [ "${_sb_kind}" != 'object' ]; then
-    printf 'ticket-ops: 标准边界核对: 票 %s 无 boundaries 对象（存量/夹具形态）——跳过并登记，不回扫\n' "${id}"
+    printf 'ticket-ops: 标准边界核对: 票 %s 无 boundaries 对象（存量/夹具形态）——跳过（未写入边界），不回扫\n' "${id}"
     return 0
   fi
   _sb_may=$(python3 "${_engine}" json get "${ticket_file}" boundaries.may_change '[]' 2>/dev/null) || _sb_may='[]'
