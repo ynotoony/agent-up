@@ -7,6 +7,7 @@ ticket-ops 三门（close/deps/open-body）报文为 ticket-ops.sh 合同输出�
 verify-contract 两门（record-only/verification，票 318）静默判读：结果经退出码与
 stdout 裁决令牌/字段值承载，合同报文归调用方 verify-contract.sh 输出。
 """
+import json
 import sys
 
 # 本模块由 json-validator.py（薄 CLI）在同进程内 import；共享严格 JSON 加载
@@ -88,7 +89,11 @@ def ticket_check_deps(ticket_path, index_path, tid):
 
 
 def ticket_check_open_body(ticket_path, want_id):
-    """open gate: body id must match --id; reason fields must be non-empty."""
+    """open gate: body id must match --id; reason fields must be non-empty.
+
+    ready 档 verification 整串拒收 --suite all（字符串/字符串数组/对象数组/对象同口径，
+    对齐 planned 档成本门；只拒该串，不改其他 verification 形态语义）。
+    """
     body = _load_json_file(ticket_path, lambda exc: sys.stderr.write(
         f"ticket-ops: FAIL: 无法读取文件: {exc}\n"))
     if body is None:
@@ -108,12 +113,10 @@ def ticket_check_open_body(ticket_path, want_id):
                 problems.append(f"{fld} 须为非空字符串（票 79 理由非空断言）: {val!r}")
 
     verification = body.get("verification")
-    if isinstance(verification, list):
-        for idx, item in enumerate(verification):
-            if isinstance(item, dict) and "--suite all" in str(item.get("check", "")):
-                problems.append(
-                    f"verification[{idx}].check 不得含 --suite all（全量只在收口 verify-full 跑一次；改用 --suite verify 或点名套件）"
-                )
+    if verification is not None and "--suite all" in json.dumps(verification, ensure_ascii=False):
+        problems.append(
+            "verification 不得含 --suite all（全量只在收口 verify-full 跑一次；改用 --suite verify 或点名套件）"
+        )
 
     if problems:
         sys.stderr.write("ticket-ops: FAIL: " + "；".join(problems) + "\n")
