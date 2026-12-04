@@ -789,7 +789,7 @@ install_mode_of() {
   elif _mo_v=$(stat -f '%Lp' "$1" 2>/dev/null) && [ -n "$_mo_v" ]; then
     :
   else
-    # shellcheck disable=SC2016  # awk 程序刻意单引号形态：程序内 $1 等禁 shell 展开（形态必需非缺陷）
+    # shellcheck disable=SC2016,SC2012  # awk 须单引号防 $1 展开；只取 ls -ld 首行首字段权限位（与文件名形态无关），stat 的 GNU/BSD 两级已覆盖主路径、此为第三级兜底，异常形态一律放弃不猜
     _mo_v=$(LC_ALL=C ls -ld "$1" 2>/dev/null | LC_ALL=C awk '
       function tri(s,   i, c, v, b) {
         v = 0
