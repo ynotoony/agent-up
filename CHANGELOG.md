@@ -8,6 +8,12 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-12-04（用户面输出契约波）
+
+- **对话输出先给结论**（本波）：`references/templates/assessment.md.tmpl` 新增「### 用户面输出」唯一正文——三条约束（摘要先行、术语白话、证据只给路径）与两个形态（汇报四段，全文不超过 15 行；差异清单＝摘要 3 行加可跳过明细，明细逐项一句「这文件管什么」），并给出方案、验收、收尾、阻塞四类样例；`SKILL.md`、`references/templates/AGENTS.md.tmpl`、`references/templates/agents-triage.md.tmpl` 只引用不复制正文；实例经 `install.sh`／升级同步落地，不手改实例。
+- **证据边界只约束对话层**（本波）：收据、run-record 与账本原文照旧完整，不受行数与摘要限制。
+- **要不要跟**：已初始化项目建议跑一次升级对账，把「用户面输出」段同步进实例 `rules/assessment.md`、`AGENTS.md` 与 `rules/implementation/roles/triage.md`；只改对话输出形态，不改脚本行为。
+
 ## 2026-12-02（钩子门数文档校正波）
 
 - **钩子门数文档校正**（本波）：`references/templates/project.md.tmpl` 增项目自有条款示例节，写明 `pre-commit` 实际 8 门与顺序（append-only、注释卫生、包检、产物对账、记录层测试、hooks 可执行位、角色权限、模板漂移）；实例经 `install.sh`／升级同步落地，不手改实例 `rules/project.md`。
