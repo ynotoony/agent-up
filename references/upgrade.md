@@ -66,6 +66,20 @@ depends_on: agent-up/SKILL.md（主流程与模式判定）；reconcile 规则�
   2. **sync（显式修复动作）**：`--sync` 只重建 `<!-- dir-readme: generated dir=<rel> -->` 至 `<!-- /dir-readme -->` 之间的子目录表（新增子目录出行、消失子目录删行），块外逐字节不动；无生成块的旧格式逐件 `SKIP`，不新建、不改写。**`--sync` 会写文件，只在人工确认后显式调用，改后由操作者提交**——收口链不调用它，收口遇漂移只阻断。
   3. **check（结构与生成块新鲜度）**：`--check` 零写入校验四段、行数、成员表、计数/状态句、引用路径与生成块成对；`--freshness` 零写入在内存重算 `--sync` 应产出的生成块并逐行比对，漂移即 exit 1 并逐条 `path:line: 缺失行／多余行: <原文>`（补 `--check` 单独发现不了的「新增子目录未入表」）。两者可连用，失败即停并逐条报 `path:line`；旧格式或块级结构不合规被拦时，先跑 `--migrate-dry-run`（加 `--diff` 看逐件详情）取迁移清单——**只出清单、不自动改写**，按清单人工裁剪确认后才落笔。
 - 收口侧已按只读口径接线：close 与 flip／flip-index 至 done 在取锁与任何写入之前跑 `--check --blocks-only`（只校验含生成块的 README）＋`--freshness`，任一失败即 exit 1、本次零写入并指名 `path:line` 与断言；收口链**不调用 `--sync`**（漂移须按第 2 步显式修复并提交后再重跑）。升级完成后可用同款两检作为验证。
+- **扫描范围收窄与存量子目录表迁移（范围规则跟新后必做）**：新版范围规则把嵌套依赖与前端构建产物（`**/node_modules/**`、`**/.next/**`、`**/.next-gate/**`）加入默认排除，扫描清单改为 Git 感知——取跟踪件＋未忽略未跟踪件（gitignored 构建目录与未跟踪产物不再入范围），无 Git 语境回退 `os.walk` 全树扫描。存量 README 按下面四步迁移，每步都可重复执行：
+  1. **预演（只读）**：`sh <pkg-dir>/scripts/generate-dir-readmes.sh --target <repo-root> --migrate-dry-run --diff` 取迁移清单与逐件详情，零写入。
+  2. **重建生成块**：`sh <pkg-dir>/scripts/generate-dir-readmes.sh --target <repo-root> --sync`——已排除目录（嵌套 node_modules、gitignored 构建目录）的行由生成器整行删除，块外正文逐字节不动；改后由操作者提交。
+  3. **无生成块的旧格式**：`--sync` 逐件 `SKIP`、不新建不改写，收口门禁也不阻断（`--freshness` 只比对生成块）；要纳入新口径时把该 README 的子目录表用 `<!-- dir-readme: generated dir=<rel> -->` 与 `<!-- /dir-readme -->` 两行包住（表头与分隔行原样保留），再跑第 2 步。
+  4. **复核（只读）**：`--check --blocks-only` 与 `--freshness` 两检零输出即迁移完成；任一漂移按 `path:line` 逐条修。
+- **项目级叠加规则（可选 seed 与缺省行为）**：消费仓可在 `<repo-root>/project/dir-readme.rules` 追加自己的排除面，生成器与收口门禁按 `--target` 自动读取：只接受 `exclude <pattern>` 行，**追加**在包默认排除之后、不覆盖包默认；文件缺省即零叠加、不报错；含 `include` 行、行不合规或该路径是目录即 exit 2 fail-closed。seed 内容按项目改路径：
+
+  ```text
+  # 项目级目录 README 范围叠加：只写 exclude 行，追加在包默认排除之后。
+  exclude vendor/**
+  exclude .cache/**
+  ```
+
+  写完跑 `--check --blocks-only` 与 `--freshness` 复核；收口门禁日志打印「项目级叠加规则: 在场／缺省」。
 - 生成器与范围规则表随安装政策（`install-policy.rules` 的 `fast-lane`／`ticket-ops` 两门控）在升级对齐时一并落位到 `rules/implementation/scripts/`，消费者无需手工放置；缺件时收口预检 fail-closed 指名。
 - 解析器升级（共享解析库 `scripts/dp-load-rules.sh`＋载荷消费件 `check-artifacts.sh`／`check-stale-claims.sh`／`worktree-add.sh`；`export-payload.sh` 归仓根 `dev/tools/`，仅源仓语境）整件对齐包新基线：解析版本唯一来源＝解析库 `DP_PARSER_VERSION`，消费件头部 `# dp-parser: N` 为最低要求版注记，报「共享解析器版本漂移」即解析库落后；安装语境下解析库随 fast-lane 门控与消费件同批落位（安装闭包见 `scripts/install-policy.rules`）。文法与版本详见 `delivery-rules.md`。
 - 记录类产物（决策账本、状态索引、运行记录）与用户事实**不在升级范围**：模板升级不得覆盖（核心规则 C9 记录只追加口径），永不触碰。

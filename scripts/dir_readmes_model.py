@@ -9,10 +9,13 @@
 import fnmatch
 import os
 import re
+import subprocess
 import sys
 
 
 MIGRATE_LIMIT = 25
+
+PROJECT_RULES_REL = "project/dir-readme.rules"
 
 PLACEHOLDER_DUTY = "【填写：一句话职责】"
 PLACEHOLDER_MARK = "【填写："
@@ -58,6 +61,41 @@ def in_scope(rel, includes, excludes):
     return not any(fnmatch.fnmatchcase(rel, p) for p in excludes)
 
 
+def load_project_overlay(target):
+    # 项目级叠加只接受 exclude 行并追加在包默认之后；文件缺省即零叠加，include 或坏行 fail-closed。
+    path = os.path.join(target, PROJECT_RULES_REL)
+    if os.path.isdir(path):
+        die("项目级规则路径是目录而非文件: %s" % path)
+    if not os.path.isfile(path):
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = fh.read().splitlines()
+    except OSError:
+        die("项目级规则文件不可读: %s" % path)
+    excludes = []
+    for n, line in enumerate(raw, 1):
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        parts = text.split(None, 1)
+        if len(parts) != 2:
+            die("项目级规则文件损坏（%s:%d）: %s" % (path, n, text))
+        kind, pattern = parts[0], parts[1].strip()
+        if kind != "exclude" or not pattern or len(pattern.split()) != 1:
+            die("项目级规则只接受 exclude 行（%s:%d）: %s" % (path, n, text))
+        excludes.append(pattern)
+        if pattern.endswith("/**"):
+            excludes.append(pattern[:-3])
+    return excludes
+
+
+def resolve_scope(target, rules_path):
+    # 范围唯一解析点：包默认规则表 ＋ 项目级 exclude 叠加（只追加，不覆盖包默认）。
+    includes, excludes = load_rules(rules_path)
+    return includes, excludes + load_project_overlay(target)
+
+
 def join_rel(parent, name):
     return name if not parent else parent + "/" + name
 
@@ -87,7 +125,67 @@ def reject_whitespace(rel, label):
         )
 
 
+_INVENTORY_CACHE = {}
+
+
+def git_inventory(target):
+    # Git 感知清单：跟踪件＋未忽略未跟踪件（目标根相对路径集合）；无 Git 语境返回 None。
+    key = os.path.abspath(target)
+    if key in _INVENTORY_CACHE:
+        return _INVENTORY_CACHE[key]
+    result = None
+    try:
+        prefix_run = subprocess.run(
+            ["git", "-C", key, "rev-parse", "--show-prefix"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        if prefix_run.returncode == 0:
+            prefix = prefix_run.stdout.decode("utf-8", "replace").strip()
+            files_run = subprocess.run(
+                [
+                    "git", "-C", key, "ls-files", "-z", "--cached", "--others",
+                    "--exclude-standard", "--full-name",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+            if files_run.returncode == 0:
+                result = set()
+                for raw in files_run.stdout.split(b"\0"):
+                    if not raw:
+                        continue
+                    entry = raw.decode("utf-8", "surrogateescape")
+                    if prefix:
+                        if not entry.startswith(prefix):
+                            continue
+                        entry = entry[len(prefix):]
+                    if entry:
+                        result.add(entry)
+    except OSError:
+        result = None
+    _INVENTORY_CACHE[key] = result
+    return result
+
+
 def collect_readmes(target, includes, excludes):
+    inventory = git_inventory(target)
+    if inventory is None:
+        return walk_readmes(target, includes, excludes)
+    found = []
+    for rel in inventory:
+        if rel.rsplit("/", 1)[-1] != "README.md":
+            continue
+        if not in_scope(rel, includes, excludes):
+            continue
+        if not os.path.isfile(os.path.join(target, rel)):
+            continue
+        found.append(rel)
+    return sorted(found)
+
+
+def walk_readmes(target, includes, excludes):
+    # 无 Git 语境回退：os.walk 全树扫描，目录级按范围规则剪枝。
     found = []
     for root, dirs, files in os.walk(target):
         rel = os.path.relpath(root, target).replace(os.sep, "/")
@@ -122,6 +220,31 @@ def resolve_candidates(target, only_arg, includes, excludes, rules_path, mode):
 
 
 def list_subdirs(target, rel, includes, excludes):
+    inventory = git_inventory(target)
+    if inventory is None:
+        return walk_subdirs(target, rel, includes, excludes)
+    prefix = rel + "/" if rel else ""
+    names = set()
+    for entry in inventory:
+        if prefix and not entry.startswith(prefix):
+            continue
+        rest = entry[len(prefix):]
+        if not rest:
+            continue
+        name = rest.split("/", 1)[0]
+        if name == ".git" or name in names:
+            continue
+        full = join_rel(rel, name)
+        if not in_scope(full, includes, excludes):
+            continue
+        if not os.path.isdir(os.path.join(target, full)):
+            continue
+        names.add(name)
+    return sorted(names)
+
+
+def walk_subdirs(target, rel, includes, excludes):
+    # 无 Git 语境回退：列目录实况（含空目录），按范围规则过滤。
     base = os.path.join(target, rel) if rel else target
     try:
         names = os.listdir(base)

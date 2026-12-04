@@ -1229,6 +1229,16 @@ if [ "${dir_readme_gate}" -eq 1 ]; then
   [ -n "${dirmap_rules}" ] || \
     die1 "目录 README 范围规则 dir-readme.rules 不可用（安装闭包缺失）: ${_dmdir}/dir-readme.rules 与 ${_dmdir}/../references/dir-readme.rules——${_closure_hint}；预检停止：fail-closed，不按空范围放行"
   printf 'ticket-ops: 目录 README 范围规则: %s\n' "${dirmap_rules}"
+  # 项目级叠加由生成器按 --target 解析（只追加 exclude，缺省不阻断）；此处只报在场与否。
+  _dr_overlay="${repo_root}/project/dir-readme.rules"
+  if [ -d "${_dr_overlay}" ]; then
+    die1 "目录 README 项目级叠加规则路径是目录而非文件: ${_dr_overlay}——收口停止：预检在取锁与写入前完成，本次零写入；改成只含 exclude 行的规则文件后重跑同一命令"
+  fi
+  if [ -f "${_dr_overlay}" ]; then
+    printf 'ticket-ops: 目录 README 项目级叠加规则: %s（只追加 exclude，不覆盖包默认）\n' "${_dr_overlay}"
+  else
+    printf 'ticket-ops: 目录 README 项目级叠加规则: 缺省（仅包默认范围）\n'
+  fi
   # 两检都在取锁与任何写入之前完成，全程只读：结构 --check（仅含生成块的 README）与
   # 生成块 --freshness。任一失败即 exit 1 且本次 close／flip 零写入；收口链不调用
   _dr_rc=0

@@ -11,3 +11,8 @@ exclude facts/project/architecture/generated/**
 # 第三方依赖与 VCS 元数据不属于目录 README 导航面。
 exclude node_modules/**
 exclude .worktrees/**
+
+# 嵌套依赖与前端构建产物在任意层级都不是导航面（monorepo 子包与 gitignored 构建目录）。
+exclude **/node_modules/**
+exclude **/.next/**
+exclude **/.next-gate/**

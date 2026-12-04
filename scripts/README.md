@@ -32,14 +32,14 @@
 | `generate-progress.sh` | 现役状态投影生成器 | 由索引生成 progress-current 与 README 票表块，--check 核对；见 scripts-manual.md |
 | `progress-readme.sh` | README 票表生成块模块 | generate-progress 票表块模块：生成、替换范围、写入与核对。 |
 | `generate-module-map.sh` | 模块地图生成器 | 生成 module-map.json（导入行提取、fp-v1 指纹），规则表驱动；见 scripts-manual.md |
-| `generate-dir-readmes.sh` | 目录 README 校验／同步／骨架生成、迁移预演与素材包 | 目录 README 四段校验/同步/骨架/迁移预演/素材包（只读优先）；见 scripts-manual.md |
-| `dir_readmes_model.py` | 目录 README 公共 markdown 模型模块 | 目录 README 公共模型：范围解析、表格原语、生成块与问题输出。 |
+| `generate-dir-readmes.sh` | 目录 README 校验／同步／骨架生成、迁移预演与素材包 | 目录 README 四段校验/同步/骨架/迁移预演/素材包（只读优先）；扫描清单 Git 感知（跟踪件＋未忽略未跟踪件，无 Git 回退 os.walk）；目标根 project/dir-readme.rules 只追加 exclude 叠加；见 scripts-manual.md |
+| `dir_readmes_model.py` | 目录 README 公共 markdown 模型模块 | 目录 README 公共模型：范围解析（含项目级 exclude 叠加）、Git 感知清单与 os.walk 回退、表格原语、生成块与问题输出。 |
 | `dir_readmes_check.py` | 目录 README check／freshness 模块 | --check 与 --freshness 模块：共用应产出块生成函数。 |
 | `dir_readmes_sync.py` | 目录 README sync／init 模块 | --sync/--init 写面：只重建生成块内表，块外逐字节不动。 |
 | `dir_readmes_migrate.py` | 目录 README 迁移预演模块 | --migrate-dry-run：旧格式判定与迁移预演，零写入。 |
 | `dir_readmes_brief.py` | 目录 README 素材包模块 | --brief：四节素材只读输出；复用 artifacts-index 解析。 |
 | `artifacts-index.sh` | artifacts 索引共享解析器 | artifacts.yaml 解析唯一实现（strict 对账／brief 素材投影）。 |
-| `dir-readme.rules` | 目录 README 范围规则表 | 目录 README 范围规则：include/exclude 模式，fail-closed。 |
+| `dir-readme.rules` | 目录 README 范围规则表 | 目录 README 范围规则：include/exclude 模式（含嵌套 node_modules／.next／.next-gate 默认排除），fail-closed。 |
 | `module-map.rules` | 模块地图语言规则表 | 模块地图语言提取规则表：mm_rule 每语言一行，表驱动。 |
 | `install-policy.rules` | 安装政策数据表 | 安装政策唯一承载：ip_gate/ip_file/ip_data/ip_scaffold 门控与落位、ip_ignore 目标忽略项补缺；脚手架件缺失才补位、存在即跳过。 |
 | `retired-files.rules` | 退役件墓碑数据表 | 退役分发件唯一登记面：rf_file 行表（件名＋退役波次＋去向）；upgrade-check 查表，缺件 N/A、坏行 fail-closed。 |

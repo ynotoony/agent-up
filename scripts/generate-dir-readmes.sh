@@ -31,9 +31,9 @@ try:
         die,
         emit_problems,
         find_blocks,
-        load_rules,
         read_text_exact,
         resolve_candidates,
+        resolve_scope,
         split_raw_lines,
     )
     from dir_readmes_sync import run_init, run_sync
@@ -53,6 +53,10 @@ USAGE = """用法: generate-dir-readmes.sh [--target <repo-root>] [--dir <rel>] 
   --target <repo-root>  目标仓库根目录；缺省取当前目录。
   --dir <rel>           只处理该目录（目标根相对路径）的 README.md；--init 时不可用。
   --rules <path>        范围规则文件；缺省取脚本同目录 dir-readme.rules。
+                        目标根 project/dir-readme.rules 在场时其 exclude 行追加叠加（只追加、
+                        不覆盖包默认；文件缺省不报错；含 include 或坏行 exit 2）。
+                        扫描清单 Git 感知：取跟踪件＋未忽略未跟踪件（gitignored 构建目录与
+                        未跟踪产物不入范围），无 Git 语境回退 os.walk 全树扫描。
   -h / --help           打印本用法。
 模式（互斥，缺省 --check）:
   --check               结构校验，零写入。
@@ -238,7 +242,7 @@ def main(argv):
     if mode == "brief":
         return run_brief(target, brief_arg)
 
-    includes, excludes = load_rules(rules_path)
+    includes, excludes = resolve_scope(target, rules_path)
 
     if mode == "init":
         return run_init(target, init_arg, includes, excludes)
