@@ -1,7 +1,7 @@
 #!/bin/sh
-# Input: 仓库根目录与同目录语言规则表 module-map.rules（语言提取知识唯一承载点）。
+# Input: 仓库根目录、同目录语言规则表 module-map.rules（语言提取知识与默认排除唯一承载点）与可选项目级排除文件 facts/project/architecture/module-map.exclude。
 # Output: <root>/facts/project/architecture/module-map.json——Derived 四标注头部＋workspace_fingerprint（fp-v1）＋nodes/edges；stdout 一行成功摘要。
-# Pos: 模块地图生成器（表驱动通用管线、零语言专名；加语言＝加规则行＋fixture）；只当检索索引不当 Scope 权威；Derived 不手写。
+# Pos: 模块地图生成器（表驱动通用管线、零语言专名；加语言＝加规则行＋fixture）；唯一文件清单实现（生成与指纹共用）；只当检索索引不当 Scope 权威；Derived 不手写。
 
 # 用法、语言规则表说明与退出码见同目录 README.md 专节。
 
@@ -19,7 +19,7 @@ else
 fi
 
 MAP_DIR_REL='facts/project/architecture'
-RUNS_DIR_REL='facts/requirements/runs'
+MM_EXCLUDE_FILE_REL='facts/project/architecture/module-map.exclude'
 TOOL_REL='rules/implementation/scripts/generate-module-map.sh'
 
 usage() {
@@ -31,9 +31,15 @@ usage() {
 输出: <root>/facts/project/architecture/module-map.json（Derived 四标注＋nodes＋edges＋fp-v1 指纹内嵌）。
 语言: 提取规则外置于脚本同目录的 module-map.rules（每语言一行，加语言＝加规则行、零引擎改动）；
       规则表缺失或不合预期即退出码 2（fail-closed）。
-退出码: 0 生成成功（无源码项目生成 nodes/edges 空数组的合法地图）；1 生成条件不满足（路径含控制字符、写入失败等；
-        fail-closed，不写地图）；2 用法或环境错误（非 Git 仓库、仓库根不存在、
-        SHA-256/stat 工具缺失、语言规则表缺失或不合预期）。
+排除: 默认排除＝规则表 mm_exclude 行；项目级排除＝可选 <root>/facts/project/architecture/module-map.exclude
+      （每行一个模式，# 起注释行、空行忽略；文件不存在＝零项目排除，不报错）。
+      模式语义：行首 / ＝锚定仓库根的路径前缀；否则＝任意层级路径段名精确匹配；不支持通配符，
+      含通配符或 .. 段的模式即退出码 2（fail-closed）。
+清单: Git 仓用 git ls-files --cached --others --exclude-standard（跟踪＋未跟踪、忽略项不入）；非 Git 目录回退 find；
+      只收录工作区实际在场的文件；nodes 与 fp-v1 指纹共用这一份清单。
+退出码: 0 生成成功（无源码项目或空清单生成 nodes/edges 空数组的合法地图）；1 生成条件不满足（路径含控制字符、写入失败等；
+        fail-closed，不写地图）；2 用法或环境错误（仓库根不存在、SHA-256/stat 工具缺失、
+        语言规则表或排除模式缺失/不合预期）。
 USAGE
 }
 
@@ -55,7 +61,11 @@ case $# in
 esac
 
 [ -d "$repo_root" ] || die2 "仓库根不存在: $repo_root"
-git -C "$repo_root" rev-parse --git-dir >/dev/null 2>&1 || die2 "仓库根不是 Git 仓库: $repo_root"
+# 清单方言选择：Git 仓走 git ls-files，非 Git 目录回退 find（两者共用同一排除与过滤链）
+mm_vcs='none'
+if git -C "$repo_root" rev-parse --git-dir >/dev/null 2>&1; then
+  mm_vcs='git'
+fi
 
 out_rel="$MAP_DIR_REL/module-map.json"
 out_dir="$repo_root/$MAP_DIR_REL"
@@ -70,10 +80,13 @@ tmp_nodes=''
 tmp_fp=''
 tmp_modf=''
 tmp_rules=''
+tmp_excl=''
+tmp_all=''
+tmp_raw=''
 mm_rules_tmp=''
 probe_file=''
 cleanup() {
-  rm -f "$tmp_out" "$tmp_edges" "$tmp_nodes" "$tmp_fp" "$tmp_modf" "$tmp_rules" "$mm_rules_tmp" "$probe_file"
+  rm -f "$tmp_out" "$tmp_edges" "$tmp_nodes" "$tmp_fp" "$tmp_modf" "$tmp_rules" "$tmp_excl" "$tmp_all" "$tmp_raw" "$mm_rules_tmp" "$probe_file"
 }
 trap cleanup EXIT HUP INT TERM
 tmp_out=$(mktemp "${t_dir%/}/genmodulemap.XXXXXX")
@@ -81,6 +94,9 @@ tmp_edges=$(mktemp "${t_dir%/}/genmodulemap.XXXXXX")
 tmp_nodes=$(mktemp "${t_dir%/}/genmodulemap.XXXXXX")
 tmp_fp=$(mktemp "${t_dir%/}/genmodulemap.XXXXXX")
 tmp_rules=$(mktemp "${t_dir%/}/genmodulemap.XXXXXX")
+tmp_excl=$(mktemp "${t_dir%/}/genmodulemap.XXXXXX")
+tmp_all=$(mktemp "${t_dir%/}/genmodulemap.XXXXXX")
+tmp_raw=$(mktemp "${t_dir%/}/genmodulemap.XXXXXX")
 mm_rules_tmp=$(mktemp "${t_dir%/}/genmodulemap.XXXXXX")
 
 # ---- 工具探测：SHA-256 与 stat 方言（缺失即 fail-closed，exit 2）----
@@ -133,9 +149,14 @@ fi
 mm_dispatch_awk='
 {
   if (!lex_line($0)) next
+  if (L_cmd == "mm_exclude") {
+    if (L_nf != 1) { lex_bad("参数数量不合预期（mm_exclude 须恰 1 个参数）: " L_nf); next }
+    print "E\t" substr(L_out, 1, length(L_out) - 1)
+    next
+  }
   if (L_cmd != "mm_rule") { lex_bad("未知指令或非指令行: " substr(L_raw, 1, 40)); next }
   if (L_nf != 6) { lex_bad("参数数量不合预期（mm_rule 须恰 6 个参数）: " L_nf); next }
-  print substr(L_out, 1, length(L_out) - 1)
+  print "R\t" substr(L_out, 1, length(L_out) - 1)
 }
 END { if (n > 0) exit 1 }
 '
@@ -152,11 +173,45 @@ if [ -n "$mm_rules_bad" ]; then
   rm -f "$mm_rules_tmp"; mm_rules_tmp=''
   exit 2
 fi
-while IFS= read -r mm_rule_row; do
-  printf '%s\n' "$mm_rule_row" >> "$tmp_rules"
-done < "$mm_rules_tmp"
+# shellcheck disable=SC2016  # awk 程序刻意单引号形态：程序内 $1/$0 等禁 shell 展开（形态必需非缺陷）
+LC_ALL=C awk -F'\t' '$1 == "R" { sub(/^R\t/, ""); print }' "$mm_rules_tmp" > "$tmp_rules"
+LC_ALL=C awk -F'\t' '$1 == "E" { sub(/^E\t/, ""); print }' "$mm_rules_tmp" > "$tmp_excl"
 rm -f "$mm_rules_tmp"; mm_rules_tmp=''
 [ -s "$tmp_rules" ] || die2 "语言规则表未登记任何语言行: $mm_rules_path"
+
+# ---- 项目级排除文件（可选；缺省不存在＝零项目排除，不报错）----
+
+mm_excl_file="$repo_root/$MM_EXCLUDE_FILE_REL"
+if [ -f "$mm_excl_file" ]; then
+  mm_cr=$(printf '\r')
+  while IFS= read -r mm_line || [ -n "$mm_line" ]; do
+    case $mm_line in
+      *"$mm_cr") mm_line=${mm_line%"$mm_cr"} ;;
+    esac
+    case $mm_line in
+      ''|'#'*) continue ;;
+    esac
+    printf '%s\n' "$mm_line" >> "$tmp_excl"
+  done < "$mm_excl_file"
+fi
+
+# ---- 排除模式结构校验（fail-closed）：空模式、控制字符、通配符、.. 段与裸锚点一律 exit 2 ----
+
+mm_excl_bad=$(LC_ALL=C awk '
+  {
+    if ($0 == "") { printf "行 %d: 空排除模式\n", NR; badn++; next }
+    if ($0 ~ /[[:cntrl:]]/) { printf "行 %d: 排除模式含控制字符\n", NR; badn++; next }
+    if ($0 ~ /[*?\[\]]/) { printf "行 %d: 排除模式不支持通配符: %s\n", NR, $0; badn++; next }
+    if ($0 ~ /(^|\/)\.\.(\/|$)/) { printf "行 %d: 排除模式含 .. 段: %s\n", NR, $0; badn++; next }
+    if ($0 ~ /^[[:space:]]|[[:space:]]$/) { printf "行 %d: 排除模式首尾含空白: %s\n", NR, $0; badn++; next }
+    if ($0 == "/") { printf "行 %d: 锚定排除模式缺路径\n", NR; badn++; next }
+  }
+  END { if (badn > 0) exit 1 }
+' "$tmp_excl") || true
+if [ -n "$mm_excl_bad" ]; then
+  printf 'generate-module-map: FAIL: 排除模式不合预期（fail-closed）: %s\n' "$mm_excl_bad" >&2
+  exit 2
+fi
 
 # 结构校验（fail-closed）：字段数、op 编码、规则形态、selector/strategy 枚举、label 字符集、
 # 扩展名形态与跨行重复；任何不合预期即 exit 2，不带病运行（避免边集静默漂移）。
@@ -243,26 +298,69 @@ fi
 MM_ROWS=$(cat "$tmp_rules")
 export MM_ROWS
 
-# ---- 源码文件发现（扩展名自规则表；prune 排除 .git、依赖与构建产物目录、facts/requirements/runs）----
+# ---- 唯一文件清单实现（生成与指纹共用；清单方言二选一，排除与在场过滤统一后置）----
 
 mm_exts_all=$(LC_ALL=C awk -F'\t' '{ printf "%s ", $2 }' "$tmp_rules")
-set --
-mm_first=1
-for mm_e in $mm_exts_all; do
-  if [ "$mm_first" -eq 1 ]; then
-    set -- "$@" '(' -name "$mm_e"
-    mm_first=0
-  else
-    set -- "$@" -o -name "$mm_e"
-  fi
-done
-set -- "$@" ')' -print
 
-src_list=$(cd "$repo_root" && LC_ALL=C find . \
-  \( -name .git -o -name .worktrees -o -name node_modules -o -name dist -o -name build -o -name coverage \
-     -o -name __pycache__ -o -name .venv -o -path "./$RUNS_DIR_REL" \) -prune -o \
-  -type f "$@" \
-  | sed 's|^\./||' | LC_ALL=C sort)
+mm_workspace_files() {
+  if [ "$mm_vcs" = 'git' ]; then
+    git -C "$repo_root" -c core.quotePath=false ls-files --cached --others --exclude-standard -z > "$tmp_all" \
+      || die2 "git ls-files 取文件清单失败: $repo_root"
+    tr '\0' '\n' < "$tmp_all" | sed 's|^\./||' > "$tmp_raw"
+  else
+    (cd "$repo_root" && LC_ALL=C find . -type f -print) | sed 's|^\./||' > "$tmp_raw"
+  fi
+}
+
+mm_workspace_files
+
+# 在场过滤：只收录工作区实际存在的文件（稀疏检出未物化件与已删除件不入清单，stat 不因此失败）
+mm_all_files=$(LC_ALL=C sort -u "$tmp_raw" | while IFS= read -r mm_rel; do
+  [ -n "$mm_rel" ] || continue
+  [ -f "$repo_root/$mm_rel" ] || continue
+  printf '%s\n' "$mm_rel"
+done)
+
+# 排除过滤：规则表默认排除与项目级排除同构（/ 前缀＝仓库根锚定前缀，否则＝任意层级路径段名）
+MM_EXCLUDES=$(cat "$tmp_excl")
+export MM_EXCLUDES
+mm_all_files=$(printf '%s\n' "$mm_all_files" | LC_ALL=C awk '
+  function excluded(p,   i, j, n, seg, pat, a) {
+    for (i = 1; i <= npat; i++) {
+      pat = pats[i]
+      if (substr(pat, 1, 1) == "/") {
+        a = substr(pat, 2)
+        if (p == a || substr(p, 1, length(a) + 1) == a "/") return 1
+      } else {
+        n = split(p, seg, "/")
+        for (j = 1; j <= n; j++) if (seg[j] == pat) return 1
+      }
+    }
+    return 0
+  }
+  BEGIN {
+    np = split(ENVIRON["MM_EXCLUDES"], pv, "\n")
+    for (i = 1; i <= np; i++) if (pv[i] != "") pats[++npat] = pv[i]
+  }
+  $0 == "" { next }
+  { if (!excluded($0)) print }
+')
+unset MM_EXCLUDES
+
+# 源码子集＝唯一清单按规则表扩展名过滤（无第二套发现实现）
+src_list=$(printf '%s\n' "$mm_all_files" | LC_ALL=C awk -v exts="$mm_exts_all" '
+  BEGIN {
+    n = split(exts, ev, " ")
+    for (i = 1; i <= n; i++) sfx[i] = substr(ev[i], 2)
+  }
+  $0 == "" { next }
+  {
+    for (i = 1; i <= n; i++) {
+      ln = length(sfx[i])
+      if (ln > 0 && length($0) >= ln && substr($0, length($0) - ln + 1, ln) == sfx[i]) { print; break }
+    }
+  }
+')
 
 # 无源码项目（纯文档/治理仓）不阻断：空清单下 nodes/edges 落空数组，仍生成合法地图
 

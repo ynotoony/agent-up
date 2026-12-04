@@ -31,7 +31,7 @@
 | `ticket-split.sh` | 拆票批量入口 | 批量开票＋一次性记录提交；任一失败零提交并指名票；见 scripts-manual.md | |
 | `generate-progress.sh` | 现役状态投影生成器 | 由索引生成 progress-current 与 README 票表块，--check 核对；见 scripts-manual.md |
 | `progress-readme.sh` | README 票表生成块模块 | generate-progress 票表块模块：生成、替换范围、写入与核对。 |
-| `generate-module-map.sh` | 模块地图生成器 | 生成 module-map.json（导入行提取、fp-v1 指纹），规则表驱动；见 scripts-manual.md |
+| `generate-module-map.sh` | 模块地图生成器 | 生成 module-map.json（导入行提取、fp-v1 指纹），规则表驱动；唯一文件清单实现（git ls-files --cached --others --exclude-standard，非 Git 目录回退 find），nodes 与指纹共用；见 scripts-manual.md |
 | `generate-dir-readmes.sh` | 目录 README 校验／同步／骨架生成、迁移预演与素材包 | 目录 README 四段校验/同步/骨架/迁移预演/素材包（只读优先）；扫描清单 Git 感知（跟踪件＋未忽略未跟踪件，无 Git 回退 os.walk）；目标根 project/dir-readme.rules 只追加 exclude 叠加；见 scripts-manual.md |
 | `dir_readmes_model.py` | 目录 README 公共 markdown 模型模块 | 目录 README 公共模型：范围解析（含项目级 exclude 叠加）、Git 感知清单与 os.walk 回退、表格原语、生成块与问题输出。 |
 | `dir_readmes_check.py` | 目录 README check／freshness 模块 | --check 与 --freshness 模块：共用应产出块生成函数。 |
@@ -40,7 +40,7 @@
 | `dir_readmes_brief.py` | 目录 README 素材包模块 | --brief：四节素材只读输出；复用 artifacts-index 解析。 |
 | `artifacts-index.sh` | artifacts 索引共享解析器 | artifacts.yaml 解析唯一实现（strict 对账／brief 素材投影）。 |
 | `dir-readme.rules` | 目录 README 范围规则表 | 目录 README 范围规则：include/exclude 模式（含嵌套 node_modules／.next／.next-gate 默认排除），fail-closed。 |
-| `module-map.rules` | 模块地图语言规则表 | 模块地图语言提取规则表：mm_rule 每语言一行，表驱动。 |
+| `module-map.rules` | 模块地图语言规则表 | 模块地图语言提取与默认排除规则表：mm_rule 每语言一行、mm_exclude 每排除一行，表驱动。 |
 | `install-policy.rules` | 安装政策数据表 | 安装政策唯一承载：ip_gate/ip_file/ip_data/ip_scaffold 门控与落位、ip_ignore 目标忽略项补缺；脚手架件缺失才补位、存在即跳过。 |
 | `retired-files.rules` | 退役件墓碑数据表 | 退役分发件唯一登记面：rf_file 行表（件名＋退役波次＋去向）；upgrade-check 查表，缺件 N/A、坏行 fail-closed。 |
 | `enum-parity.rules` | 受控词表对照数据表 | 四组受控词表（票状态/提交类型/车道/定级）权威源与载体登记：ep_group/ep_source/ep_carrier 行表；upgrade-check 抽取后双向比对，抽取失败 fail-closed。 |
@@ -71,7 +71,7 @@
 | `dispatch-contract-modes.sh` | 派发合同四模式实现模块 | 派发合同四模式实现（模板/自查/前置/预算）；CLI 不变。 |
 | `evidence-gate.sh` | 证据门策略模块 | 证据门策略：Review Checkpoint 允许集判定唯一实现。 |
 | `record-lock.sh` | 记录层写锁原语模块 | 记录层写锁原语：取锁/等待/夺锁/归属/释放唯一实现。 |
-| `module-map-fingerprint.sh` | 模块地图指纹算法模块 | module-map fp-v1 指纹算法：字节+mtime，SHA-256 前 16 位。 |
+| `module-map-fingerprint.sh` | 模块地图指纹算法模块 | module-map fp-v1 指纹算法：输入集取调用方唯一文件清单，字节+mtime，SHA-256 前 16 位。 |
 | `run-record-cmds.sh` | run record 子命令模块 | run record 三子命令实现：stats/new/seal 分层模块。 |
 | `audit-predicates.rules` | 证据审计谓词注册表 | 审计谓词注册表：pr 行定执行顺序与分片，fail-closed。 |
 | `audit-p01-receipt-parseable.sh` | 证据审计谓词分片 P01 | 收据可解析（halt 门）；check_p01 只报判定与行号，不出汇总。 |

@@ -1,6 +1,6 @@
-# Input: 十一语言静态导入提取知识（mm_rule <lang> <exts> <pre_ops> <rules> <coverage> <limits> 行）。
-# Output: generate-module-map.sh 引擎启动时 source 本表——语言覆盖与提取策略单源。
-# Pos: 定稿语言规则表（引擎通用管线零语言专名；加语言＝加一行＋fixture）；与引擎解析器、README 专节三处登记同步。
+# Input: 十一语言静态导入提取知识（mm_rule <lang> <exts> <pre_ops> <rules> <coverage> <limits> 行）与默认排除清单（mm_exclude <模式> 行）。
+# Output: generate-module-map.sh 引擎启动时非执行式解析本表——语言覆盖、提取策略与默认排除单源。
+# Pos: 定稿语言规则表（引擎通用管线零语言专名；加语言＝加一行＋fixture，加默认排除＝加一行）；与引擎解析器、README 专节三处登记同步。
 
 # 字段编码（@ ~ && = 及行内制表符为保留分隔字面量，各字段值不得包含）：
 #   <exts>    空格分隔的文件名 glob（如 *.py），形态＝单个前导 * 加字面后缀；顺序即文件→
@@ -48,3 +48,20 @@ mm_rule 'swift' '*.swift' 's=//.*' \
 mm_rule 'kotlin' '*.kt *.kts' 's=//.*' \
 'scan~^[[:space:]]*import[[:space:]]~s=^[[:space:]]*import[[:space:]]+&&s=[[:space:]]+as[[:space:]].*&&s=[[:space:]]*;.*&&s=\.\*[[:space:]]*$&&s=[[:space:]]+$~emit~^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$~~kotlin-import~module-path' \
 'import（.kt .kts）' '未覆盖反引号引用标识符段与块注释内文本；as 别名剥离；on-demand 星号导入剥尾取包路径；分号可选'
+
+# ---- 默认排除（mm_exclude <模式>）：行首 / ＝仓库根锚定路径前缀，否则＝任意层级路径段名；无通配符 ----
+# 与项目级排除文件 facts/project/architecture/module-map.exclude 同构；加排除＝加一行，引擎零改动。
+
+mm_exclude '.git'
+mm_exclude '.worktrees'
+mm_exclude 'node_modules'
+mm_exclude 'dist'
+mm_exclude 'build'
+mm_exclude 'coverage'
+mm_exclude '__pycache__'
+mm_exclude '.venv'
+mm_exclude '.next'
+mm_exclude '.next-gate'
+mm_exclude '.install-backup'
+mm_exclude '/data'
+mm_exclude '/facts/requirements/runs'

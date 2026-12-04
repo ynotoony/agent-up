@@ -141,10 +141,11 @@ ip_file agent-up/scripts/governance-paths.rules Conditional fast-lane '治理层
 # ---- module-map 门控（用户拍板：地图是可选能力，用到再装，不并入 fast-lane）----
 
 ip_file agent-up/scripts/generate-module-map.sh Conditional module-map '模块地图生成器：静态导入行提取生成 facts/project/architecture/module-map.json（templates/scripts-README.md.tmpl 落位承诺的兑现件；同目录定位，安装闭包）'
-ip_file agent-up/scripts/module-map.rules Conditional module-map '语言提取规则数据件：generate-module-map.sh 缺省同目录查找的语言规则表（缺件即引擎 exit 2 fail-closed，安装闭包）'
-ip_file agent-up/scripts/module-map-fingerprint.sh Conditional module-map '指纹算法模块：generate-module-map.sh 同目录 source 的 fp-v1 工作区指纹实现（安装闭包）'
+ip_file agent-up/scripts/module-map.rules Conditional module-map '语言提取与默认排除规则数据件：generate-module-map.sh 缺省同目录查找的规则表（mm_rule 语言行＋mm_exclude 排除行；缺件即引擎 exit 2 fail-closed，安装闭包）'
+ip_file agent-up/scripts/module-map-fingerprint.sh Conditional module-map '指纹算法模块：generate-module-map.sh 同目录 source 的 fp-v1 工作区指纹实现（输入集取调用方唯一文件清单；安装闭包）'
 ip_file agent-up/scripts/rules-lexer.sh Conditional module-map '规则表共享词法器：generate-module-map.sh 同目录 source 的非执行式规则表词法唯一实现（安装闭包）'
 ip_file agent-up/scripts/common-helpers.sh Conditional module-map '共享错误处理库：地图生成器运行依赖（同目录定位；跨门控重复登记按文件路径去重选取，安装闭包）'
+# 项目级排除文件 facts/project/architecture/module-map.exclude 属目标项目自有件：安装器不复制不覆盖，缺省不存在即零项目排除
 ip_file agent-up/scripts/run-record-cmds.sh Conditional ticket-ops 'run record 子命令模块：run-record 运行依赖（同目录定位，安装闭包）'
 ip_file agent-up/scripts/dispatch-contract-modes.sh Conditional ticket-ops '派发合同四模式实现模块：check-dispatch-contract 运行依赖（同目录定位，安装闭包）'
 ip_file agent-up/scripts/governance-guard.sh Conditional ticket-ops '治理层写前守卫：票务体系项目在治理层写入前判定待写路径（拦截面 exit 3／放行面 exit 0；同目录定位清单，安装闭包）'
