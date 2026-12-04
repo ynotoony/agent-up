@@ -61,6 +61,7 @@
 | `worktree-deps.sh` | worktree 依赖准备单命令 | worktree 依赖准备：拒 symlink node_modules，逐 workspace 安装。 |
 | `verify-contract.sh` | 结构化验收谓词执行器 | 验收谓词执行器＋--coverage 覆盖/越界对账（fail-closed）。 |
 | `check-dispatch-contract.sh` | 派发合同校验器 | 派发合同五模式校验：模板/自查/前置/预算/派生；见 scripts-manual.md |
+| `impact-scan.sh` | 派发前影响扫描入口 | 只读扫描：解析提交门禁映射源的路径分支块（不另存映射表），输出受影响套件／登记文档／既有夹具；映射未命中写「未识别」；零写入。 |
 | `contract-build.sh` | 派发合同渲染器 | 按票面 dispatch 渲染派发合同；--derive 两段式派生。 |
 | `ticket-run.sh` | 主 agent 编排入口（可恢复协调器） | 可恢复协调器：含 next、verify-dispatch 与 verify-full（完整副本全量检验台，全量经同目录 check-batch.sh 一次调用）；见 scripts-manual.md |
 | `check-batch.sh` | 批量检查单入口 | `--group` 按规则表行序把一组检查收进一次调用：stdout 恰一行结论＋日志绝对路径，完整输出落仓外日志；任一命令非零即非零退出并指名首条失败；未知组/空组 exit 2；零网络、仓内零写入。 |
@@ -118,6 +119,7 @@
 
 | 子命令 | 行为 | 退出码 |
 | --- | --- | --- |
+| `impact [repo-root]` | 派发前影响扫描（只读零写入）：取票面 `boundaries.must_change` 与 `boundaries.may_change` 逐路径委派同目录 `impact-scan.sh`，输出受影响套件、登记文档与既有夹具；映射未命中写「未识别」并指名映射源回落分支。 | `0` 全部路径映射命中；`1` 存在未识别路径；`2` 用法或环境错误 |
 | `next [--clear-intent]` | 只读推导下一步，打印 `ticket-run: 下一步: <token>` 与 `ticket-run: 原因: …`；token 取值 `open`、`start`、`contract implementation`、`contract review`、`commit`、`record`、`done`、`decision-required`。有未完成 intent 时另打印 `ticket-run: 恢复: …`；给出「重跑 X」前先对照该命令的索引前置（`worktree`／`take` 残留要求 `start` 前置 `ready|in_progress`，`record` 残留要求站有效），前置不满足即 `decision-required` 并打印登记清除路径，不提示一条会被前置拒绝的假下一步（`review_ready`／`review_pass`／`blocked` 等非可领取状态同口径）。零写入、不落 intent。`--clear-intent` 只对**已判不可收敛**的残留开放：清除前先打印将被删除的 intent 原内容再删日志并重算下一步；残留仍可收敛（如索引 `in_progress`／`ready` 时 `take` 残留尚可由 `start` 幂等补齐、站有效时 `record` 残留尚可重跑）即拒绝清除、`exit 1` 并指名须重跑的子命令——避免删掉唯一恢复信号、掩盖 `start` 本应做的账本／投影补齐。 | `0` 有下一步（含清除成功）；`1` `decision-required` 或拒绝清除；`2` 用法或环境错误 |
 | `start` | 索引须为 `ready` 或 `in_progress`；先打印备料单（件数＋逐件 `备料:` 行；票本体有 `scope` 数组时按票面范围＋直接依赖＋验证夹具＋运行依赖闭包推导，无 `scope` 打印「无」并按存量口径整仓建站）；站缺失时经 `worktree-add.sh` 建站（有 `scope` 走 `--manifest` 备料单并对账，无 `scope` 走整仓旧接口），随后经 `ticket-ops.sh take` 领取。站已在位且分支为 `ticket/<id>` 时跳过建站，但须先核验栅栏（`core.sparseCheckout=true`、`git status --porcelain` 无删除记录（`D `／` D`／`DD`；空索引窗口即 `D `）、`git ls-files` 非空（空索引单独判「未物化」））：站内有 `info/material-manifest` 的新口径站在此基础上按清单双向对账（清单件不在场、站内清单外物化件均 `decision-required` 并指名差异项）；存量站（无清单）按 `delivery.rules` main-only 清单逐项物理不在场＋站内 `info/sparse-checkout` 逐条含 `!<路径>` 排除规则（本仓 main-only 零条目）。核验不通过一律 `decision-required` 并停止写入（不写 intent、不碰索引/README/账本/投影），漏料经 `add-file` 补入或按 `worktree-add.sh` 重建站后重跑；核验通过补记 `worktree done`。新建站主路径在 `worktree-add.sh` 返回 0 后走同一核验，失败同样不领取。索引已 `in_progress` 时走 `ticket-ops` 幂等重放补齐 README／账本／投影；账本行日期取本地 `date +%F`（与 `ticket-ops` 的 `updated_at` 同源），索引已 `in_progress` 时取索引 `updated_at` 的日期，避免本地/UTC 跨日或跨午夜重跑重复落行。站路径存在但不是有效 Git worktree、或分支不符即 `decision-required`。 | `0` 收敛；`1` `decision-required`；`2` 用法或环境错误 |
 | `add-file <path>` | 补料：把仓库根相对 `<path>` 补进本站备料单（追加 `info/material-manifest` 一行＋`sort -u`）。已登记且件已在站内＝幂等零写入；已登记但件不在场＝漏料待恢复，仍走物化（`sparse-checkout` 放行＋`read-tree`，已物化又被删的件用 `checkout HEAD --` 还原）；未登记、HEAD 已跟踪或站内已建＝物化后登记；路径形态违（绝对路径／含 `..`）、站内无备料单（存量站）、既不在 HEAD 跟踪面也不在站内即拒。每次补料（含幂等以外的动作）记 intent `add-file done <path>`；禁止手工往站里拖件。 | `0` 补入或幂等；`1` 拒绝（形态／无备料单／不可物化）；`2` 用法或环境错误 |

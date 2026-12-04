@@ -77,6 +77,10 @@ usage() {
                               写目录字面量；intent 记 add-file dir-expand 行与件数）。
                               站内无备料单（存量站）即拒——补料通道只对新口径建站生效，
                               禁止手工拖文件。
+  impact [repo-root]         派发前影响扫描（只读零写入）：取票面 boundaries.must_change
+                              与 boundaries.may_change 逐路径委派同目录 impact-scan.sh，
+                              输出受影响套件、登记文档与既有夹具；映射未命中写「未识别」，
+                              存在未识别路径即 exit 1，透传扫描件退出码。
   record <receipt-file>       收据按 receipt.schema.json 字段合同校验后落位到站内证据路径
                               （review→facts/requirements/tickets/<id>.review-evidence.json；
                               其余→facts/requirements/runs/<id>.<kind>.receipt.json）。
@@ -223,13 +227,17 @@ case $cmd in
     shift
     repo_root=${1:-}
     ;;
+  impact)
+    [ $# -le 1 ] || { usage >&2; die2 'impact 至多接受 [repo-root]'; }
+    repo_root=${1:-}
+    ;;
   implementation|review|commit)
     [ $# -le 1 ] || { usage >&2; die2 'legacy 三阶段至多接受 [repo-root]'; }
     stage=$cmd
     repo_root=${1:-}
     ;;
   *)
-    die2 "命令须为 next|start|contract|record|add-file|verify-dispatch|verify-full|repair 或 legacy implementation|review|commit: ${cmd}"
+    die2 "命令须为 next|start|contract|record|add-file|impact|verify-dispatch|verify-full|repair 或 legacy implementation|review|commit: ${cmd}"
     ;;
 esac
 printf '%s' "$nn" | LC_ALL=C grep -Eq '^[0-9]{2,}$' || die2 "NN 不合口径: ${nn}"
@@ -1426,12 +1434,44 @@ conveyor_verify_dispatch() {
   exit 0
 }
 
+# ---- impact：派发前影响扫描（只读子步；路径取自票面 boundaries.must_change＋may_change）----
+conveyor_impact() {
+  _ci_scan="${script_dir}/impact-scan.sh"
+  [ -r "$_ci_scan" ] || die2 "影响扫描原子层缺失: ${_ci_scan}"
+  _ci_paths=''
+  for _ci_key in boundaries.must_change boundaries.may_change; do
+    _ci_json=$(python3 "$_engine" json get "$ticket_file" "$_ci_key" 2>/dev/null) || \
+      die1 "票面缺字段: ${_ci_key}（派发前影响扫描只认票面 boundaries）"
+    # shellcheck disable=SC2016  # awk 程序必须单引号防 shell 展开 $0，展开即破坏语义——SC2016 为形态必需非缺陷
+    _ci_list=$(printf '%s' "$_ci_json" | LC_ALL=C awk '
+      { s = $0
+        while (match(s, /"[^"]*"/)) {
+          t = substr(s, RSTART + 1, RLENGTH - 2)
+          if (t != "") { print t }
+          s = substr(s, RSTART + RLENGTH)
+        } }')
+    [ -n "$_ci_list" ] || die1 "票面 ${_ci_key} 零路径"
+    _ci_paths="${_ci_paths}${_ci_list}
+"
+  done
+  printf 'ticket-run: impact: 票 %s 派发前影响扫描（路径取自 boundaries.must_change＋may_change）\n' "$ticket_id"
+  _ci_old=$IFS
+  IFS=$NL
+  # shellcheck disable=SC2086  # 路径列表按行切分为独立参数（set -f 已关通配），逐件传给扫描入口
+  set -- $_ci_paths
+  IFS=$_ci_old
+  _ci_rc=0
+  sh "$_ci_scan" --repo-root "$repo_root" "$@" || _ci_rc=$?
+  exit "$_ci_rc"
+}
+
 case $cmd in
   next) conveyor_next ;;
   start) conveyor_start ;;
   contract) conveyor_contract ;;
   record) conveyor_record ;;
   add-file) conveyor_add_file ;;
+  impact) conveyor_impact ;;
   verify-dispatch) conveyor_verify_dispatch ;;
   verify-full) conveyor_verify_full ;;
   repair) conveyor_repair ;;
