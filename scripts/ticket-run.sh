@@ -87,9 +87,9 @@ usage() {
                               合同文件缺失、合同漂移。
   verify-full [--keep] [repo-root]
                               检验台（票 350）：在票站内运行，把站工作树（HEAD＋未提交
-                              改动）做成快照并 clone 出完整副本，副本内跑
-                              dev/tests/test-runner.sh --suite all --require-full 与
-                              dev/check-package.sh；记录绑树指纹落
+                              改动）做成快照并 clone 出完整副本，副本内经
+                              rules/implementation/scripts/check-batch.sh --group verify-full
+                              一次跑完（规则表该组＝runner＋check-package 两条命令）；记录绑树指纹落
                               <git-common-dir>/ticket-run/<NN>.verify-full.json，日志落
                               .../ticket-run/logs/<NN>-<UTC>.log。成功删副本（--keep 保留），
                               失败保留副本与日志并 exit 1；零跳过才算 passed。站内无 .git
@@ -1311,20 +1311,29 @@ conveyor_verify_full() {
     exit 1
   fi
   # 完整文件集断言（clone 不带稀疏配置；仍复核关键件在场，缺即 fail-closed 保留副本）
-  if [ ! -f "$_vf_tmp/facts/README.md" ] || [ ! -f "$_vf_tmp/dev/tests/test-runner.sh" ]; then
-    printf 'ticket-run: FAIL: verify-full 副本文件集不完整（缺 facts/README.md 或 dev/tests/test-runner.sh）——副本保留: %s；日志: %s\n' "$_vf_tmp" "$_vf_log" >&2
+  if [ ! -f "$_vf_tmp/facts/README.md" ] || [ ! -f "$_vf_tmp/dev/tests/test-runner.sh" ] \
+    || [ ! -f "$_vf_tmp/rules/implementation/scripts/check-batch.sh" ]; then
+    printf 'ticket-run: FAIL: verify-full 副本文件集不完整（缺 facts/README.md、dev/tests/test-runner.sh 或 rules/implementation/scripts/check-batch.sh）——副本保留: %s；日志: %s\n' "$_vf_tmp" "$_vf_log" >&2
     exit 1
   fi
 
-  _vf_runner_rc=0
-  (
+  # 全量经副本内批量检查入口一次调用（规则表 verify-full 组＝runner＋check-package）；
+  # 批量件的一行结论并入日志，本命令 stdout 只留进度行，两条命令的 exit 逐条从日志取回。
+  _vf_batch_rc=0
+  _vf_batch_out=$( (
     cd "$_vf_tmp" || exit 2
     TEST_RUNNER_MAX_WALL="${TEST_RUNNER_MAX_WALL:-7200}" \
       TEST_SUITE_TIMEOUT="${TEST_SUITE_TIMEOUT:-1800}" \
-      sh dev/tests/test-runner.sh --suite all --require-full
-  ) >>"$_vf_log" 2>&1 || _vf_runner_rc=$?
-  _vf_cp_rc=0
-  ( cd "$_vf_tmp" && sh dev/check-package.sh ) >>"$_vf_log" 2>&1 || _vf_cp_rc=$?
+      sh rules/implementation/scripts/check-batch.sh --group verify-full --log "$_vf_log"
+  ) 2>&1 ) || _vf_batch_rc=$?
+  [ -z "$_vf_batch_out" ] || printf '%s\n' "$_vf_batch_out" >>"$_vf_log"
+  _vf_runner_rc=$(sed -n 's/^check-batch: 结果: runner exit=\([0-9][0-9]*\)$/\1/p' "$_vf_log" | tail -n 1)
+  _vf_cp_rc=$(sed -n 's/^check-batch: 结果: check-package exit=\([0-9][0-9]*\)$/\1/p' "$_vf_log" | tail -n 1)
+  if [ -z "$_vf_runner_rc" ] || [ -z "$_vf_cp_rc" ]; then
+    printf 'ticket-run: FAIL: verify-full 批量结果行缺失（runner/check-package；批量入口 exit %s）——规则表 verify-full 组须含 runner 与 check-package 两条命令\n' "$_vf_batch_rc" | tee -a "$_vf_log" >&2
+    _vf_runner_rc=${_vf_runner_rc:-1}
+    _vf_cp_rc=${_vf_cp_rc:-1}
+  fi
 
   _vf_finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   _vf_total=$(sed -n 's/^test-runner: RESULT [a-z][a-z]* total=\([0-9][0-9]*\) skip=\([0-9][0-9]*\)$/\1/p' "$_vf_log" | tail -n 1)

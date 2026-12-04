@@ -1,0 +1,11 @@
+# Input: 批量检查分组与命令事实——cb_group 组声明行与 cb_cmd 组内命令行（组名、标签、单引号命令文本）。
+# Output: check-batch.sh 非执行式解析——按 --group 取组、按行序取命令；文法不合（未知指令／缺组声明／命令段非单引号／行内制表符／空命令／同组标签重复）exit 2 fail-closed。
+# Pos: 包侧默认批量检查规则表（脚本同目录缺省查找，缺件即 exit 2）；项目级叠加表＝<repo-root>/rules/implementation/scripts/check-batch.project.rules，叠加行接在默认行之后。
+
+# ---- 组声明（组名即 --group 取值；一行一组）----
+cb_group verify-full
+
+# ---- 组内命令（标签＋单引号命令文本；执行顺序＝行序）----
+# 两条命令属源仓语境件（dev/ 非载荷）：消费项目按需自备规则表（--rules 或项目级叠加表）。
+cb_cmd verify-full runner 'sh dev/tests/test-runner.sh --suite all --require-full'
+cb_cmd verify-full check-package 'sh dev/check-package.sh'

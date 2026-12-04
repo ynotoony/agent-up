@@ -62,7 +62,9 @@
 | `verify-contract.sh` | 结构化验收谓词执行器 | 验收谓词执行器＋--coverage 覆盖/越界对账（fail-closed）。 |
 | `check-dispatch-contract.sh` | 派发合同校验器 | 派发合同五模式校验：模板/自查/前置/预算/派生；见 scripts-manual.md |
 | `contract-build.sh` | 派发合同渲染器 | 按票面 dispatch 渲染派发合同；--derive 两段式派生。 |
-| `ticket-run.sh` | 主 agent 编排入口（可恢复协调器） | 可恢复协调器：含 next、verify-dispatch 与 verify-full（完整副本全量检验台）；见 scripts-manual.md |
+| `ticket-run.sh` | 主 agent 编排入口（可恢复协调器） | 可恢复协调器：含 next、verify-dispatch 与 verify-full（完整副本全量检验台，全量经同目录 check-batch.sh 一次调用）；见 scripts-manual.md |
+| `check-batch.sh` | 批量检查单入口 | `--group` 按规则表行序把一组检查收进一次调用：stdout 恰一行结论＋日志绝对路径，完整输出落仓外日志；任一命令非零即非零退出并指名首条失败；未知组/空组 exit 2；零网络、仓内零写入。 |
+| `check-batch.rules` | 批量检查默认规则表 | `cb_group` 组声明＋`cb_cmd` 组名/标签/单引号命令文本；check-batch.sh 同目录缺省查找（缺件 exit 2），项目级叠加表 `check-batch.project.rules` 接在其后。 |
 | `ticket-audit.sh` | 证据审计引擎 | 审查收据只读审计：P01–P11 逐谓词判定＋操作面裁决；见 scripts-manual.md |
 | `merge-ticket.sh` | 合并站脚本（合并与收尾原子化） | 站分支→main 合并与收尾原子化：持合并锁，ff-only。 |
 | `evidence-rebind.sh` | 审查证据重绑单点实现 | 审查证据复绑：--authorize 必填，锁内改写三 sha 并留痕；见 scripts-manual.md |
@@ -142,6 +144,14 @@ commit 只认「结论位」，取值仅三种：`PASS`、`PASS_WITH_NOTES`、`F
 其余行一律不参与判定，尤其是 `PASS:`、`pass` 这类证据行——它们既不能推翻首行 `fail`，也不能补出缺失的结论。以下情形 fail-closed、exit 1 零提交：无合法结论、标签行多于一条、标签值不可识别、首行与标签结论冲突。审查文件因此须在报告开头单列一行整行结论，或全文件只留一行标签行。
 
 - 存量格式 `评审结论：**pass**` 及其带注记写法（`- 评审结论：**pass**（…）`）经归一化后等价于标签行，兼容读取；新增审查文件仍建议用 `Verdict: PASS` 单行。
+
+## check-batch.sh（批量检查单入口）
+
+`sh check-batch.sh --group <组名> [--rules <规则表>] [--log <日志文件>] [--repo-root <目录>]` 把一组检查收进一次调用：命令按规则表行序逐条执行（全部跑完，不因首条失败中断），每条的完整输出与 `check-batch: 结果: <标签> exit=<码>` 机器行落日志；stdout 恰一行——通过为 `check-batch: PASS: 组 <组名>：<n> 条命令全过；日志 <绝对路径>`，失败为 `check-batch: FAIL: 组 <组名>：首条失败 <标签>（exit <码>）；日志 <绝对路径>`。退出码：0 全部命令 exit 0；1 至少一条命令非零；2 用法或环境错误（未知组、空组、规则表缺件或坏行、日志落点违规，此时 stdout 零输出）。
+
+规则表查找顺序（写定）：① 基础表＝`--rules` 显式路径，缺省为脚本同目录 `check-batch.rules`（包侧默认表，必需，缺件 exit 2）；② 项目级叠加表＝`<repo-root>/rules/implementation/scripts/check-batch.project.rules`（可选，存在即逐行叠加）；③ 组内命令执行顺序＝基础表行序接叠加表行序。文法：每行一指令（`cb_group <组名>`／`cb_cmd <组名> <标签> '<命令文本>'`），字段以单空格分隔、禁行内制表符与行首尾空白，命令文本须为单引号段且内部不含单引号（运行时经 `sh -c` 执行、stdin 接 `/dev/null`），`cb_cmd` 的组须在同一张表内已声明、同组标签须唯一——任一不合即 exit 2 并指名 `文件:行号`。
+
+日志落点与零写入：缺省落 `$TMPDIR`（按组名与 UTC 戳新建），`--log` 追加写且所在目录须已在位；日志路径位于仓内工作树且不在 `.git/` 下即 exit 2（仓内零写入）。全程零网络。包侧默认表的 `verify-full` 组两条命令（`sh dev/tests/test-runner.sh --suite all --require-full` 与 `sh dev/check-package.sh`）属源仓语境件（`dev/` 非载荷），消费项目按需自备规则表。
 
 ## 维护联动
 
