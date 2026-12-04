@@ -82,6 +82,7 @@ depends_on: agent-up/SKILL.md（主流程与模式判定）；reconcile 规则�
   写完跑 `--check --blocks-only` 与 `--freshness` 复核；收口门禁日志打印「项目级叠加规则: 在场／缺省」。
 - 生成器与范围规则表随安装政策（`install-policy.rules` 的 `fast-lane`／`ticket-ops` 两门控）在升级对齐时一并落位到 `rules/implementation/scripts/`，消费者无需手工放置；缺件时收口预检 fail-closed 指名。
 - 解析器升级（共享解析库 `scripts/dp-load-rules.sh`＋载荷消费件 `check-artifacts.sh`／`check-stale-claims.sh`／`worktree-add.sh`；`export-payload.sh` 归仓根 `dev/tools/`，仅源仓语境）整件对齐包新基线：解析版本唯一来源＝解析库 `DP_PARSER_VERSION`，消费件头部 `# dp-parser: N` 为最低要求版注记，报「共享解析器版本漂移」即解析库落后；安装语境下解析库随 fast-lane 门控与消费件同批落位（安装闭包见 `scripts/install-policy.rules`）。文法与版本详见 `delivery-rules.md`。
+- 用量计量器转镜像（`scripts/usage-report.sh`）：该件由历史仓侧专属件转为包侧源＋仓侧镜像，随 `fast-lane`／`ticket-ops` 两门控落位。源仓语境下仓侧同名件是 `dev/tools/generate-mirrors.sh` 的生成物，改动只落包侧源后重跑生成器；消费项目升级时按本节第 1 步 `install.sh` 对齐（已存在且与包内基线不一致的件默认保留并进备份目录，由你裁决保留改／跟包／登记分歧）。四宿主（dsh／opencode／claude／codex）存储落位与去重口径见 `references/adapters/README.md` 用量存储契约节；源不可用一律 `status=unavailable` 且 exit 0，不以 0 值伪装可用。
 - 记录类产物（决策账本、状态索引、运行记录）与用户事实**不在升级范围**：模板升级不得覆盖（核心规则 C9 记录只追加口径），永不触碰。
 
 ## 5. 验证与收尾

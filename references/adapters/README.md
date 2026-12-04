@@ -88,3 +88,18 @@
 五宿主「有没有真 subagent」无法从公共规则推导，且直接决定要不要走无 subagent 降级路径，故单列人登记面：`adapter-diffs.rules` 的 executor-status 节每平台恰一行（`pm_adapter_exec <platform> <status> <anchor>`，status ∈ supported/none/profile-dependent/local-observation），宿主文件 §2.4 的声明句须含该行锚语原文（`grep -F` 口径，不规约化）。数据表是唯一人登记面，漂移由 `check-package.sh` 检查 27 指名宿主；表文修正归人工裁决，不静默互改。
 
 - 迁移注记（2026-11-19）：原 §2.2 能力→宿主工具对照表、§2.3 三角色能力映射表与 §2.5 方言承载模板自本目录五份宿主文件删除，**无替代件**：工具名与方言形态由使用者在自己项目的宿主实例里按官方文档处理，本包不预映射；既有已挂载入口不受影响，公共规则与档位、短上下文别名口径不变。
+
+## 用量存储契约（四宿主）
+
+`../../../scripts/usage-report.sh` 是多宿主用量计量的实现权威（只读宿主存储、零写入、零网络、不输出会话正文）；本节只登记四宿主的存储落位与去重口径，作为该脚本 `-h` 与头注的人读投影，不另立执行契约。
+
+| 宿主 | 存储落位 | 读取口径 | 去重口径 |
+| --- | --- | --- | --- |
+| dsh | `<DSH_HOME>/sessions/--<cwd 编码>--/<id>/session.v4.jsonl.zstd` | `zstd -dc` 后 `type=assistant/message` 记录的 `data.usage` 三键（`inputTokens`／`cacheReadTokens`／`outputTokens`）求和，`calls`＝条数 | 不去重（历史口径不变） |
+| opencode | SQLite 库（`--store` 显式给库文件，或源目录内 `opencode.db`／`*.db`／`*.sqlite`）的 `message` 表 `data` 列 JSON | `tokens` 的 `input`／`output`／`cache.read` 三键求和；`reasoning` 属 output 子集不重复计入，`cache.write` 不计 | 按 `message` 行 `id` 去重；缺表／缺列／不可读／无匹配会话即 `status=unavailable` |
+| claude | `<dir>/<id>.jsonl` 与 `<dir>/<id>/**/*.jsonl`（含 sidechain 文件） | `message.usage` 的 `input_tokens`／`cache_read_input_tokens`／`output_tokens`，无 `usage` 的记录不计 | 按 `message.id`（缺省回落 `uuid`／`requestId`）全局去重；`isSidechain` 记录同命名空间计入一次，不漏算不双算 |
+| codex | 与 claude 同款 jsonl 落位 | 累计快照 `total_token_usage` 的 `input_tokens`／`cached_input_tokens`／`output_tokens`，取最终累计值；只有 `last_token_usage` 时按逐条求和 | 同一累计快照重复上报只计一次 |
+
+- 不可用语义：目录缺失、日志损坏、SQLite 不可读、无匹配会话一律 `status=unavailable` 且 exit 0，不输出 0 值伪装可用；参数错误（缺会话 id、未知参数、非法 id、未知宿主、glob 零命中）仍 exit 2。
+- `--json` 保持 `schema_version=1` 主结构不变、只增字段：逐会话与合计各补逐条峰值 `peak_input`／`peak_cache_read`／`peak_output`／`peak_total`／`peak_at`，并补 `host` 与 `mode`（`sum`｜`cumulative`）；既有五键（`calls`／`input`／`cache_read`／`output`／`total`）语义不变。
+- opencode 不在本包 platform 枚举与适配器注册表内（不新增宿主登记）；本节只登记其会话存储契约，供计量器读取。

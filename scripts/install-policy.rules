@@ -150,6 +150,9 @@ ip_file agent-up/scripts/run-record-cmds.sh Conditional ticket-ops 'run record �
 ip_file agent-up/scripts/dispatch-contract-modes.sh Conditional ticket-ops '派发合同四模式实现模块：check-dispatch-contract 运行依赖（同目录定位，安装闭包）'
 ip_file agent-up/scripts/governance-guard.sh Conditional ticket-ops '治理层写前守卫：票务体系项目在治理层写入前判定待写路径（拦截面 exit 3／放行面 exit 0；同目录定位清单，安装闭包）'
 ip_file agent-up/scripts/governance-paths.rules Conditional ticket-ops '治理层拦截路径清单单源：governance-guard.sh 同目录非执行式解析（缺件即 exit 2 fail-closed，安装闭包）'
+# 多宿主用量计量器随两门控落位——成本治理「预算到线」计量口，零同目录依赖（只读宿主存储、零写入零网络）
+ip_file agent-up/scripts/usage-report.sh Conditional fast-lane '多宿主用量计量器：成本治理「预算到线」计量口（dsh／opencode／claude／codex 四宿主只读读取与去重；源不可用 status=unavailable 且 exit 0 不伪造数字，参数错误 exit 2；无同目录依赖）'
+ip_file agent-up/scripts/usage-report.sh Conditional ticket-ops '多宿主用量计量器：票务链路同一计量口（与 fast-lane 同一登记件，跨门控重复登记按文件路径去重选取；仓侧同名件为 generate-mirrors 生成的镜像）'
 
 # ---- 忽略项供给（目标文件缺失则创建；已存在只追加缺失模式，原内容逐字节保留）----
 ip_ignore .gitignore .worktrees/ '消费项目站目录忽略项：未忽略 .worktrees/ 会使建站后主检出变脏并拒合并'
