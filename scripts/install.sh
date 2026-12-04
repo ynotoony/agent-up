@@ -1,6 +1,6 @@
 #!/bin/sh
 # Input: 命令行参数（--target、门控开关）与同目录 install-policy.rules（门控集合与复制基线唯一承载点）。
-# Output: 按门控复制脚本件、数据件与脚手架件并逐件 cmp 核验；政策忽略项缺失才追加（原内容与行尾保留、新件权限随 umask、变更入清单）；装机指纹锁合并写；升级备份到 .install-backup 并落变更清单；首装打印固定七行提示。
+# Output: 按门控复制脚本件、数据件与脚手架件并逐件 cmp 核验（落位件权限位随源件，umask 不参与；内容一致的存量件按源件对齐权限位）；政策忽略项缺失才追加（原内容与行尾保留、忽略项新件权限随 umask、变更入清单）；装机指纹锁合并写；升级备份到 .install-backup 并落变更清单；首装打印固定七行提示。
 # Pos: 安装脚本（单源化＋默认全装与保留/备份语义）；fail-closed 预检先于复制零半套；包内误运行与链接 worktree 自拒。
 
 # 用法、安装政策数据格式与退出码见同目录 README.md 专节。
@@ -85,7 +85,9 @@ usage() {
       专名），脚本件与数据件逐件复制并 cmp 核验；脚手架件存在即跳过、绝不重写或合并。目标
       已有装机件或锁＝升级运行：不一致件原文件备份到
       rules/implementation/scripts/.install-backup/<UTC>/，本次新增/跟新/保留逐条写入
-      .install-changes/<UTC>.txt。全部复制与核验通过后合并写装机指纹锁（行式四字段 TAB
+      .install-changes/<UTC>.txt。落位件权限位一律随包内源件（可执行位不被 umask 或临时件
+      0600 抹掉）；内容一致但权限位与源件不同的存量件按源件对齐并逐条出 MODE-FIX 行（只改
+      权限位，不动内容、不写锁）。全部复制与核验通过后合并写装机指纹锁（行式四字段 TAB
       分隔；仅实际装入或跟新内容时写）。首装（目标无任何装机件且无锁）末尾打印固定七行
       提示：收需求、查进度、升级三条可复制命令与记录位置。零变化重装只打一行无变化提示，
       不写任何件。
@@ -109,6 +111,7 @@ tmp_data_copied=''
 tmp_changes=''
 tmp_created=''
 tmp_replaced=''
+tmp_modes=''
 install_rules_tmp=''
 tmp_lag=''
 tmp_lock_new=''
@@ -118,7 +121,7 @@ script_dir=''
 # shellcheck disable=SC2329  # cleanup 经 trap EXIT/HUP/INT/TERM 引用真实生效（shellcheck 单文件视野误报）
 cleanup() {
   rm -f "$tmp_gates" "$tmp_rows" "$tmp_data" "$tmp_scaffold" "$tmp_ignore" "$tmp_ignore_need" "$tmp_copied" "$tmp_data_copied" \
-    "$tmp_changes" "$tmp_created" "$tmp_replaced" "$install_rules_tmp" "$tmp_lag" \
+    "$tmp_changes" "$tmp_created" "$tmp_replaced" "$tmp_modes" "$install_rules_tmp" "$tmp_lag" \
     "$tmp_lock_new" "$tmp_lock_old" "$lock_stage"
 }
 trap cleanup EXIT HUP INT TERM
@@ -133,6 +136,7 @@ tmp_data_copied=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_changes=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_created=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_replaced=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
+tmp_modes=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_lag=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_lock_new=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
 tmp_lock_old=$(mktemp "${t_dir%/}/installpolicy.XXXXXX")
@@ -767,6 +771,7 @@ updated=0
 preserved=0
 scaffold_copied=0
 scaffold_skipped=0
+mode_fixed=0
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 backup_root_rel="${scripts_dir_rel}/.install-backup/${stamp}"
 backup_dir="$target_abs/$backup_root_rel"
@@ -775,11 +780,80 @@ changes_file="$target_abs/$changes_root_rel/${stamp}.txt"
 changes_file_rel="${changes_root_rel}/${stamp}.txt"
 backup_used=0
 
+# ---- 权限位：install_mode_of <件> 打印八进制权限位（3/4 位），探测不出返回 1（调用方按「不动」处理）----
+# 探测序：GNU stat -c → BSD stat -f → ls -ld 逐位折算（遇 setuid/setgid/sticky 即放弃；临时件 0600 不外泄）
+install_mode_of() {
+  _mo_v=''
+  if _mo_v=$(stat -c '%a' "$1" 2>/dev/null) && [ -n "$_mo_v" ]; then
+    :
+  elif _mo_v=$(stat -f '%Lp' "$1" 2>/dev/null) && [ -n "$_mo_v" ]; then
+    :
+  else
+    # shellcheck disable=SC2016  # awk 程序刻意单引号形态：程序内 $1 等禁 shell 展开（形态必需非缺陷）
+    _mo_v=$(LC_ALL=C ls -ld "$1" 2>/dev/null | LC_ALL=C awk '
+      function tri(s,   i, c, v, b) {
+        v = 0
+        for (i = 1; i <= 3; i++) {
+          c = substr(s, i, 1)
+          if (c == "r") b = 4
+          else if (c == "w") b = 2
+          else if (c == "x") b = 1
+          else if (c == "-") b = 0
+          else return -1
+          v = v * 8 + b
+        }
+        return v
+      }
+      NR == 1 {
+        p = substr($1, 2, 9)
+        if (length(p) != 9) exit 1
+        u = tri(substr(p, 1, 3)); g = tri(substr(p, 4, 3)); o = tri(substr(p, 7, 3))
+        if (u < 0 || g < 0 || o < 0) exit 1
+        printf "%d%d%d\n", u, g, o
+      }
+    ') || return 1
+  fi
+  case $_mo_v in
+    ''|*[!0-7]*) return 1 ;;
+  esac
+  [ "${#_mo_v}" -ge 3 ] && [ "${#_mo_v}" -le 4 ] || return 1
+  printf '%s\n' "$_mo_v"
+}
+
+# install_sync_mode <源件> <目标件> <目标相对键>：内容一致件权限位按源件对齐（存量 0600
+# 修复点：install_put 够不到 cmp 相同的 skip 分支）。返回 0 已对齐／1 不动／2 chmod 被拒。
+install_sync_mode() {
+  if ! _sm_want=$(install_mode_of "$1"); then
+    printf 'install: NOTE: 源件权限位不可判定（%s）——该件权限位保持现状，未按源件对齐\n' "$3"
+    return 1
+  fi
+  _sm_have=$(install_mode_of "$2") || return 1
+  if [ "$_sm_want" = "$_sm_have" ]; then
+    return 1
+  fi
+  chmod "$_sm_want" "$2" 2>/dev/null || return 2
+  _sm_from=$_sm_have
+  _sm_to=$_sm_want
+  printf '%s|%s|%s\n' "$3" "$_sm_have" "$_sm_want" >> "$tmp_modes"
+  return 0
+}
+
 install_put() {
   _ip_d=$(dirname "$2")
   _ip_t=$(mktemp "$_ip_d/.install-copy.XXXXXX" 2>/dev/null) || return 1
-  if cp "$1" "$_ip_t" && cmp -s "$1" "$_ip_t" && mv -f "$_ip_t" "$2"; then
-    return 0
+  if cp "$1" "$_ip_t" && cmp -s "$1" "$_ip_t"; then
+    # 临时件由 mktemp 建为 0600：落位前按源件权限位对齐（umask 077 亦成立）。
+    if _ip_m=$(install_mode_of "$1"); then
+      if ! chmod "$_ip_m" "$_ip_t" 2>/dev/null; then
+        rm -f "$_ip_t"
+        return 1
+      fi
+    else
+      printf 'install: NOTE: 源件权限位不可判定（%s）——该件落位权限位未按源件对齐\n' "$1"
+    fi
+    if mv -f "$_ip_t" "$2"; then
+      return 0
+    fi
   fi
   rm -f "$_ip_t"
   return 1
@@ -803,6 +877,11 @@ install_rollback() {
     while IFS='|' read -r _rbr _rbk; do
       [ -n "$_rbr" ] && cp -p "$_rbk" "$target_abs/$_rbr" 2>/dev/null || :
     done < "$tmp_replaced"
+  fi
+  if [ -s "$tmp_modes" ]; then
+    while IFS='|' read -r _rbm _rbo _rbn; do
+      [ -n "$_rbm" ] && chmod "$_rbo" "$target_abs/$_rbm" 2>/dev/null || :
+    done < "$tmp_modes"
   fi
 }
 
@@ -832,6 +911,16 @@ for row in $plan; do
   if [ -e "$dst" ]; then
     if cmp -s "$src" "$dst"; then
       skipped=$((skipped + 1))
+      # 内容一致的存量件：权限位按源件对齐（存量 0600 修复点；只改权限位，不动内容）。
+      _sm_rc=0
+      install_sync_mode "$src" "$dst" "$rel" || _sm_rc=$?
+      if [ "$_sm_rc" -eq 0 ]; then
+        mode_fixed=$((mode_fixed + 1))
+        printf 'install: MODE-FIX: %s（内容一致；权限位 %s -> %s 按源件对齐）\n' "$rel" "$_sm_from" "$_sm_to"
+        printf '权限\t%s\t%s -> %s\n' "$rel" "$_sm_from" "$_sm_to" >> "$tmp_changes"
+      elif [ "$_sm_rc" -eq 2 ]; then
+        install_fail "$rel" "权限位按源件对齐失败（chmod 被拒；包内基线 $p）"
+      fi
       # 幂等跳过件在「本次确有写入」的锁写轮次中一并记指纹（锁丢失/损坏时可借任一
       # 变更轮重建全集记录；零变化轮次不进锁写段，见下方零变化提前返回）。
       if [ "$lock_enabled" -eq 1 ]; then
@@ -912,6 +1001,16 @@ for row in $plan_data; do
   if [ -e "$dst" ]; then
     if cmp -s "$src" "$dst"; then
       skipped_data=$((skipped_data + 1))
+      # 数据件同款：内容一致的存量件权限位按源件对齐（只改权限位，不动内容）。
+      _sm_rc=0
+      install_sync_mode "$src" "$dst" "$tgt" || _sm_rc=$?
+      if [ "$_sm_rc" -eq 0 ]; then
+        mode_fixed=$((mode_fixed + 1))
+        printf 'install: MODE-FIX: %s（内容一致；权限位 %s -> %s 按源件对齐）\n' "$tgt" "$_sm_from" "$_sm_to"
+        printf '权限\t%s\t%s -> %s\n' "$tgt" "$_sm_from" "$_sm_to" >> "$tmp_changes"
+      elif [ "$_sm_rc" -eq 2 ]; then
+        install_fail "$tgt" "权限位按源件对齐失败（chmod 被拒；包内基线 $p）"
+      fi
       if [ "$lock_enabled" -eq 1 ]; then
         if _fp=$(sha256_of "$src"); then
           printf '%s\t%s\t%s\t%s\n' 'sha256' "$tgt" "$_fp" "$install_date" >> "$tmp_lock_new"
@@ -1062,7 +1161,7 @@ done < "$tmp_ignore_need"
 
 # 脚手架段全部被跳过时，若 dh 目录先前不存在，不额外创建（零写入语义）。
 
-if [ $((copied + copied_data + updated + preserved + scaffold_copied + ignore_written)) -eq 0 ]; then
+if [ $((copied + copied_data + updated + preserved + scaffold_copied + ignore_written + mode_fixed)) -eq 0 ]; then
   printf 'install: 无变化：%s 件均已在位（能力件与包内基线一致，脚手架件存在即跳过），未写入任何文件。\n' "$n_total"
   exit 0
 fi
@@ -1174,6 +1273,10 @@ fi
 
 printf 'install: DONE: 复制 %s 件（脚本 %s＋数据 %s）、脚手架 %s 件、跟新 %s 件、保留 %s 件、幂等跳过 %s 件 -> %s（集合与登记 lifecycle 值出自 install-policy.rules）\n' \
   "$((copied + copied_data + scaffold_copied))" "$copied" "$copied_data" "$scaffold_copied" "$updated" "$preserved" "$((skipped + skipped_data + scaffold_skipped))" "$dst_dir"
+
+if [ "$mode_fixed" -gt 0 ]; then
+  printf 'install: 权限修复: %s 件内容一致的存量件权限位已按源件对齐（只改权限位；内容与装机指纹锁未动）\n' "$mode_fixed"
+fi
 
 # 升级运行（非首装）由脚本给可核对事实：三数＋备份目录＋变更清单（能力条目由 agent 按
 # references/upgrade.md 固定格式转述，脚本不替它下结论）。

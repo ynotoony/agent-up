@@ -1,5 +1,5 @@
 # Input: 安装政策事实——门控集合、每文件复制基线路径、数据件落位路径与 lifecycle 登记（唯一承载点）。
-# Output: install.sh 非执行式解析——ip_gate/ip_file/ip_data/ip_scaffold/ip_ignore 指令；结构校验不合 exit 2 fail-closed 不写任何文件。
+# Output: install.sh 非执行式解析——ip_gate/ip_file/ip_data/ip_scaffold/ip_ignore 指令；结构校验不合 exit 2 fail-closed 不写任何文件；落位件权限位一律随包内源件（引擎语义，本表不承载权限位；内容一致的存量件由引擎按源件对齐）。
 # Pos: 安装政策数据文件（外置数据＋引擎零专名）；加门控＝加行零引擎改动；与 install.sh 引擎、README 专节三处登记同步。
 
 # ---- 门控定义（启用判定是用户决策，脚本只承接已确认的复制动作）----
