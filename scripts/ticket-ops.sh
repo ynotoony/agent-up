@@ -61,24 +61,33 @@ audit_gate() {
   _ag_cp=$(review_checkpoint_allow_after "${id}" "${_engine}" "${ticket_file}")
   _ag_ticket_rel="${issues_dir_rel}/${id}.json"
   _ag_rc=0
+  _ag_out=''
   if [ -n "${_ag_cp}" ]; then
-    sh "${audit_cmd}" "${nn}" --repo "${repo_root}" --operation merge \
+    _ag_out=$(sh "${audit_cmd}" "${nn}" --repo "${repo_root}" --operation merge \
       --allow-after "${issues_index_rel}" \
       --allow-after "${progress_current_rel}" \
       --allow-after 'facts/project/changes.jsonl' \
       --allow-after 'facts/requirements/tickets/README.md' \
       --allow-after "${_ag_ticket_rel}" \
-      --allow-after "${_ag_cp}" || _ag_rc=$?
+      --allow-after "${_ag_cp}") || _ag_rc=$?
   else
-    sh "${audit_cmd}" "${nn}" --repo "${repo_root}" --operation merge \
+    _ag_out=$(sh "${audit_cmd}" "${nn}" --repo "${repo_root}" --operation merge \
       --allow-after "${issues_index_rel}" \
       --allow-after "${progress_current_rel}" \
       --allow-after 'facts/project/changes.jsonl' \
       --allow-after 'facts/requirements/tickets/README.md' \
-      --allow-after "${_ag_ticket_rel}" || _ag_rc=$?
+      --allow-after "${_ag_ticket_rel}") || _ag_rc=$?
   fi
+  [ -z "${_ag_out}" ] || printf '%s\n' "${_ag_out}"
+  # 四条收口路径同口径：审计输出须带残余门判定行，否则定位到的引擎版本缺 findings 残余硬出口门。
+  _ag_residual=0
+  case ${_ag_out} in
+    *'ticket-audit: 残余门: 放行'*|*'ticket-audit: 残余门: 祖父放行'*) _ag_residual=1 ;;
+  esac
   case ${_ag_rc} in
     0)
+      [ "${_ag_residual}" -eq 1 ] || \
+        die1 "decision-required: ${_ag_entry} 至 done 拒绝——定位到的 ticket-audit.sh 未输出残余门判定行（引擎版本不含 findings 残余硬出口门；close／flip／flip-index／ticket-audit 四条收口路径不得只改其一）；零写入，换用同版本引擎后重跑"
       printf 'ticket-ops: 证据门: %s 放行（ticket-audit --operation merge conformant）\n' "${_ag_entry}"
       ;;
     2)

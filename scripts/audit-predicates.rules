@@ -1,6 +1,6 @@
-# Input: 谓词登记事实（每行 pr <谓词号> <slug> <分片文件名> <halt|->；halt＝该谓词失败即停止后续评估）。
-# Output: ticket-audit.sh 启动期非执行式解析——谓词执行顺序与分片定位单源。
-# Pos: 证据审计引擎谓词注册表（引擎零谓词硬编码）；新增谓词＝加分片＋本表一行；结构不合 exit 2 fail-closed。
+# Input: 谓词登记事实（每行 pr <谓词号> <slug> <分片文件名> <halt|->；halt＝该谓词失败即停止后续评估）与残余门声明（fr <版本> <生效日> <门 slug>，恰一行）。
+# Output: ticket-audit.sh 启动期非执行式解析——谓词执行顺序、分片定位与残余门版本/生效日单源。
+# Pos: 证据审计引擎谓词注册表（引擎零谓词硬编码）；新增谓词＝加分片＋本表一行；结构不合或缺 fr 行 exit 2 fail-closed。
 
 pr P01 receipt-parseable audit-p01-receipt-parseable.sh halt
 pr P02 evidence-committed audit-p02-evidence-committed.sh -
@@ -13,3 +13,6 @@ pr P08 reviewer-distinct-from-implementer audit-p08-reviewer-distinct-from-imple
 pr P09 reviewed-at-valid audit-p09-reviewed-at-valid.sh -
 pr P10 acceptance-results-present audit-p10-acceptance-results-present.sh -
 pr P11 policy-applicable audit-p11-policy-applicable.sh -
+
+# 残余硬出口门（findings v1）：生效日前的收据按祖父态放行；显式 findings_version 或收据日期不早于生效日即启用。
+fr 1 2026-12-04 findings-residual

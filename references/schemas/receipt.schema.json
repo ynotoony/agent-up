@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "agent-up/references/schemas/receipt.schema.json",
   "title": "Agent Up 阶段收据 schema",
-  "description": "三阶段收据（dispatch／implementation／review／commit）的机器格式合同（draft-07）。收据是「已提交、可绑定 base/diff」的证据载体：审查收据至少含 base_sha、diff_sha、reviewer_identity、reviewed_at 与逐条验收结果；自由文本结论不构成证据。收据本身必须作为 Git 提交对象落库，未提交或绑定 diff 已变化即失效——判定归 scripts/ticket-audit.sh（本 schema 只承载格式，不承载判定）。审计策略文件不设独立 schema（策略结构由审计引擎加载段结构化校验）。字段语义：base_sha＝审查起点的提交 sha；head_sha＝被审产品提交 sha；diff_sha＝git diff base..head 的二进制补丁指纹（引擎按固定命令重算比对）；reviewer_identity＝审查者邮箱，须与收据提交的 author email 一致，且不得与实现者身份相同——本机填写的字段不构成独立身份证明，无法核验时审计输出 unknown。JSON 文件以 $id/title/description 承载导航元数据（JSON 不支持 HTML 注释契约头）。",
+  "description": "三阶段收据（dispatch／implementation／review／commit）的机器格式合同（draft-07）。收据是「已提交、可绑定 base/diff」的证据载体：审查收据至少含 base_sha、diff_sha、reviewer_identity、reviewed_at 与逐条验收结果；自由文本结论不构成证据。收据本身必须作为 Git 提交对象落库，未提交或绑定 diff 已变化即失效——判定归 scripts/ticket-audit.sh（本 schema 只承载格式，不承载判定）。审计策略文件不设独立 schema（策略结构由审计引擎加载段结构化校验）。字段语义：base_sha＝审查起点的提交 sha；head_sha＝被审产品提交 sha；diff_sha＝git diff base..head 的二进制补丁指纹（引擎按固定命令重算比对）；reviewer_identity＝审查者邮箱，须与收据提交的 author email 一致，且不得与实现者身份相同——本机填写的字段不构成独立身份证明，无法核验时审计输出 unknown。findings 结构版本化：findings_version 缺省＝祖父态（v0，存量收据零回扫）；findings_version=\"1\" 时启用逐条结构与 PASS_WITH_NOTES 非空约束。JSON 文件以 $id/title/description 承载导航元数据（JSON 不支持 HTML 注释契约头）。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -129,6 +129,123 @@
         }
       }
     },
+    "findings_version": {
+      "type": "string",
+      "enum": [
+        "1"
+      ],
+      "description": "findings 结构显式版本位；缺省＝祖父态（v0，存量收据零回扫、不作残余门判定）。现行唯一值 \"1\"：启用 findings 逐条结构，且 verdict=PASS_WITH_NOTES 时 findings 必须非空。"
+    },
+    "findings": {
+      "type": "array",
+      "description": "逐条审查发现（残余硬出口载体）。findings_version=\"1\" 时启用：P1/P2 的 disposition 必须为 fixed（未标 fixed 即拒收）；P3 的 disposition 必须为 accepted 且带 reason（v1 不接受 planned，planned 形态留待后续票）；verdict=PASS_WITH_NOTES 时本数组必须非空。结构五键＝severity／summary／disposition／ticket／reason。残余门与生效日判定归 scripts/ticket-audit.sh，本 schema 只承载格式。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "summary",
+          "disposition"
+        ],
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3"
+            ],
+            "description": "严重度受控三值：P1 阻断／P2 必修／P3 建议。"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "description": "一句话发现描述。"
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "accepted"
+            ],
+            "description": "处置受控二值：fixed＝本票已修复；accepted＝已接受并给理由。planned 形态不在 v1 枚举内。"
+          },
+          "ticket": {
+            "type": "string",
+            "pattern": "^[0-9]{2,}-[a-z0-9-]+$",
+            "description": "归属票标识（可选）；v1 只记录归属，不作门禁。"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "处置理由；disposition=accepted 时必备。"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "severity": {
+                  "enum": [
+                    "P1",
+                    "P2"
+                  ]
+                }
+              },
+              "required": [
+                "severity"
+              ]
+            },
+            "then": {
+              "properties": {
+                "disposition": {
+                  "const": "fixed"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "severity": {
+                  "const": "P3"
+                }
+              },
+              "required": [
+                "severity"
+              ]
+            },
+            "then": {
+              "properties": {
+                "disposition": {
+                  "const": "accepted"
+                }
+              },
+              "required": [
+                "reason"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "disposition": {
+                  "const": "accepted"
+                }
+              },
+              "required": [
+                "disposition"
+              ]
+            },
+            "then": {
+              "required": [
+                "reason"
+              ]
+            }
+          }
+        ]
+      }
+    },
     "commit_message": {
       "type": "string",
       "minLength": 1,
@@ -218,6 +335,32 @@
           "commit_sha",
           "commit_message"
         ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "findings_version": {
+            "const": "1"
+          },
+          "verdict": {
+            "const": "PASS_WITH_NOTES"
+          }
+        },
+        "required": [
+          "findings_version",
+          "verdict"
+        ]
+      },
+      "then": {
+        "required": [
+          "findings"
+        ],
+        "properties": {
+          "findings": {
+            "minItems": 1
+          }
+        }
       }
     }
   ]

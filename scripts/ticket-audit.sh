@@ -1,7 +1,7 @@
 #!/bin/sh
 # Input: <NN>、仓库根、收据文件、审计策略与 --operation（read/analyze/merge/push）；--range 切批量面（三路归票：标题票号、审查收据区间、账本微维护行）。
 # Output: 逐谓词 PASS/FAIL/UNKNOWN 与三值判定行（conformant/nonconformant/unknown）；批量面逐提交一行与汇总；退出码 0/1/2。
-# Pos: 记录层证据审计引擎——只回答证据是否已提交、绑定当前产品提交、审查者身份可佐证；谓词注册表化分片（audit-predicates.rules）。
+# Pos: 记录层证据审计引擎——只回答证据是否已提交、绑定当前产品提交、审查者身份可佐证；谓词注册表化分片（audit-predicates.rules）；残余硬出口门由注册表 fr 行声明版本与生效日。
 
 # shellcheck disable=SC2034,SC2329  # 分片共享上下文（TICKET_ID/辅助函数由同进程 source 的谓词分片消费），单文件视野误报
 set -eu
@@ -949,8 +949,9 @@ _audit_rows=$(LC_ALL=C awk '
   function bad(msg) { printf "  - 注册表第 %d 行: %s\n", FNR, msg > "/dev/stderr"; n++ }
   /^[[:space:]]*$/ { next }
   /^[[:space:]]*#/ { next }
+  $1 == "fr" { next }
   {
-    if ($1 != "pr") { bad("未知指令: " $1 "（预期 pr）"); next }
+    if ($1 != "pr") { bad("未知指令: " $1 "（预期 pr 或 fr）"); next }
     if (NF != 5) { bad("字段数 " NF "（预期 5：pr、谓词号、slug、分片、halt 标记）"); next }
     if ($2 !~ /^P[0-9][0-9]$/) bad("谓词号须 P 加两位数字: " $2)
     if ($3 !~ /^[a-z][a-z0-9-]*$/) bad("slug 须小写 token: " $3)
@@ -966,6 +967,117 @@ if [ "$_audit_rc" -ne 0 ]; then
   printf 'ticket-audit: 错误：谓词注册表结构不合预期（fail-closed，不产生部分结论）: %s\n' "$_audit_registry" >&2
   exit 2
 fi
+
+# ---- 残余门声明（fr 行）：版本、生效日与门 slug 单源；缺行或结构不合即 exit 2 fail-closed ----
+_residual_rc=0
+_residual_row=$(LC_ALL=C awk '
+  function bad(msg) { printf "  - 注册表第 %d 行: %s\n", FNR, msg > "/dev/stderr"; n++ }
+  /^[[:space:]]*$/ { next }
+  /^[[:space:]]*#/ { next }
+  $1 != "fr" { next }
+  {
+    if (NF != 4) { bad("fr 行字段数 " NF "（预期 4：fr、版本、生效日、门 slug）"); next }
+    if ($2 !~ /^[0-9][0-9]*$/) bad("fr 版本须为数字: " $2)
+    if ($3 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) bad("fr 生效日须 YYYY-MM-DD: " $3)
+    if ($4 !~ /^[a-z][a-z0-9-]*$/) bad("fr 门 slug 须小写 token: " $4)
+    if (n == 0) print $2 "\t" $3 "\t" $4
+  }
+  END { exit (n ? 1 : 0) }
+' "$_audit_registry") || _residual_rc=$?
+if [ "$_residual_rc" -ne 0 ]; then
+  printf 'ticket-audit: 错误：注册表残余门声明结构不合预期（fail-closed，不产生部分结论）: %s\n' "$_audit_registry" >&2
+  exit 2
+fi
+_residual_n=$(printf '%s\n' "$_residual_row" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
+if [ "$_residual_n" -ne 1 ]; then
+  printf 'ticket-audit: 错误：注册表残余门声明须恰一行（实际 %s 行；fail-closed，残余硬出口门不得静默缺位）: %s\n' "$_residual_n" "$_audit_registry" >&2
+  exit 2
+fi
+RESIDUAL_VERSION=$(printf '%s' "$_residual_row" | LC_ALL=C cut -f1)
+RESIDUAL_EFFECTIVE=$(printf '%s' "$_residual_row" | LC_ALL=C cut -f2)
+RESIDUAL_SLUG=$(printf '%s' "$_residual_row" | LC_ALL=C cut -f3)
+
+# 残余硬出口门：适用性＝显式 findings_version 或收据日期不早于生效日（祖父态零回扫）。
+# 判据：PASS_WITH_NOTES 须有非空 findings；P1/P2 须 fixed；P3 须 accepted 且带 reason。
+residual_gate() {
+  _rg_reason=''
+  _rg_why=''
+  _rg_len=$(jlen "$EVIDENCE" findings) || _rg_len=''
+  case $_rg_len in ''|*[!0-9]*) _rg_len='' ;; esac
+  _rg_fv=$(jget "$EVIDENCE" findings_version) || _rg_fv=''
+  _rg_date=''
+  _rg_ra=$(jget "$EVIDENCE" reviewed_at) || _rg_ra=''
+  case $_rg_ra in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*) _rg_date=${_rg_ra%%T*} ;;
+  esac
+  if [ -z "$_rg_date" ]; then
+    _rg_ca=$(jget "$EVIDENCE" created_at) || _rg_ca=''
+    case $_rg_ca in
+      [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*) _rg_date=${_rg_ca%%T*} ;;
+    esac
+  fi
+  _rg_apply=0
+  if [ "$_rg_fv" = "$RESIDUAL_VERSION" ]; then
+    _rg_apply=1
+    _rg_why="显式 findings_version=$_rg_fv"
+  elif [ -z "$_rg_date" ] || ! _date_lt "$_rg_date" "$RESIDUAL_EFFECTIVE"; then
+    _rg_apply=1
+    _rg_why="收据日期 ${_rg_date:-不可解析} 不早于生效日 $RESIDUAL_EFFECTIVE"
+  fi
+  if [ "$_rg_apply" -eq 0 ]; then
+    printf 'ticket-audit: 残余门: 祖父放行（%s v%s 生效日 %s；收据日期 %s 早于生效日且未声明 findings_version）\n' \
+      "$RESIDUAL_SLUG" "$RESIDUAL_VERSION" "$RESIDUAL_EFFECTIVE" "$_rg_date"
+    return 0
+  fi
+  if [ "$R_VERDICT" = 'PASS_WITH_NOTES' ] && { [ -z "$_rg_len" ] || [ "$_rg_len" -eq 0 ]; }; then
+    _rg_reason='verdict=PASS_WITH_NOTES 但 findings 缺失或为空（残余须逐条登记）'
+  fi
+  if [ -z "$_rg_reason" ] && [ -n "$_rg_len" ]; then
+    _rg_i=0
+    while [ "$_rg_i" -lt "$_rg_len" ]; do
+      _rg_sev=$(jget "$EVIDENCE" "findings.$_rg_i.severity") || _rg_sev=''
+      _rg_sum=$(jget "$EVIDENCE" "findings.$_rg_i.summary") || _rg_sum=''
+      _rg_dis=$(jget "$EVIDENCE" "findings.$_rg_i.disposition") || _rg_dis=''
+      _rg_rea=$(jget "$EVIDENCE" "findings.$_rg_i.reason") || _rg_rea=''
+      if [ -z "$_rg_sum" ]; then
+        _rg_reason="findings[$_rg_i] summary 缺失或为空"
+        break
+      fi
+      case $_rg_sev in
+        P1|P2)
+          if [ "$_rg_dis" != 'fixed' ]; then
+            _rg_reason="findings[$_rg_i] severity=$_rg_sev 但 disposition=${_rg_dis:-缺失}（P1/P2 须 fixed）"
+            break
+          fi
+          ;;
+        P3)
+          if [ "$_rg_dis" != 'accepted' ]; then
+            _rg_reason="findings[$_rg_i] severity=P3 但 disposition=${_rg_dis:-缺失}（P3 须 accepted）"
+            break
+          fi
+          ;;
+        *)
+          _rg_reason="findings[$_rg_i] severity 非受控三值（实际: ${_rg_sev:-缺失}）"
+          break
+          ;;
+      esac
+      if [ "$_rg_dis" = 'accepted' ] && [ -z "$_rg_rea" ]; then
+        _rg_reason="findings[$_rg_i] disposition=accepted 但 reason 缺失或为空"
+        break
+      fi
+      _rg_i=$((_rg_i + 1))
+    done
+  fi
+  if [ -n "$_rg_reason" ]; then
+    printf 'ticket-audit: 残余门: 拒收（%s v%s；%s）——%s\n' \
+      "$RESIDUAL_SLUG" "$RESIDUAL_VERSION" "$_rg_why" "$_rg_reason"
+    FAILS=$((FAILS + 1))
+    return 0
+  fi
+  printf 'ticket-audit: 残余门: 放行（%s v%s；%s；findings %s 条全部合规）\n' \
+    "$RESIDUAL_SLUG" "$RESIDUAL_VERSION" "$_rg_why" "${_rg_len:-0}"
+  return 0
+}
 
 # 先载入校验后分派（两段式）：载入段逐谓词 source 分片并核对统一 interface，缺件/
 # 载入失败/函数缺失即 exit 2 fail-closed——此段在输出任何谓词判定行之前完成，故缺件
@@ -995,6 +1107,8 @@ while IFS="$(printf '\t')" read -r _pr_id _pr_slug _pr_file _pr_halt; do
 done <<EOF
 $_audit_rows
 EOF
+
+residual_gate
 
 # ---- 证据位置、操作面与三值判定 ----
 
@@ -1027,5 +1141,5 @@ if [ "$UNKNOWNS" -gt 0 ]; then
   exit 1
 fi
 printf 'ticket-audit: 操作面: %s 允许（证据 conformant）\n' "$OPERATION"
-printf 'ticket-audit: 判定: conformant（十一谓词全过）\n'
+printf 'ticket-audit: 判定: conformant（十一谓词全过，残余门放行）\n'
 exit 0
