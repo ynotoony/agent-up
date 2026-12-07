@@ -1,6 +1,6 @@
 #!/bin/sh
 # Input: 包基线目录 <pkg-dir> 与目标项目根 <repo-root>（升级意图由调用者确认）。
-# Output: 只读核对布局、已启用脚本、脚手架件、delivery.rules 锚点、规则块 ID 集与受控词表全集；末尾一行升级事实。
+# Output: 只读核对布局、已启用脚本、脚手架件、delivery.rules 锚点、规则块 ID 集（标题与粗体两形态）、章节结构分叉与登记面、受控词表全集；末尾一行升级事实。
 # Pos: Agent Up 已治理仓升级对账器；模糊布局与包基线缺件返回 2；受控词表比对数据件 enum-parity.rules。
 
 set -eu
@@ -36,6 +36,11 @@ usage() {
   enum-parity.rules（在场时）按组抽取权威源受控词表，与各载体抽取集双向比对：缺词报
   落后、未登记词报漂移，均指名组与文件；任一抽取失败（标记缺失/源不可读/空集）
   exit 2 指名，不把空集当一致；数据件缺件按 N/A 退化、结构坏即 fail-closed。
+  分叉登记面（包内 references/upgrade.md 登记块与仓侧 rules/implementation/instance-divergence.rules，
+  任一在场即生效）：章节结构单元（编号键与去全角括注的标题键）逐对双向差集——实例独有未登记＝
+  漂移、模板独有未登记＝落后（均 exit 1 并指名）；已登记项只报「登记分歧」不计差距；规则块 ID 集
+  （标题形态与粗体形态）双向全等是硬要求、不设登记豁免；两侧均无规则块 ID 时报 N/A 而不判同步。
+  登记面缺场（两处皆无）时章节差集判定跳过并报 N/A，维持单向章节口径。
   delivery.rules 仅在快道有证据时要求（证据＝delivery.rules 在场，或快道专属脚本已装；
   多门控共享脚本不构成快道证据）；规则块只核 ID 集；README、artifacts 与 Derived
   Conditional README emits 从 references/templates/README.md manifest 读取；目录存在时检查，
@@ -94,8 +99,16 @@ tmp_enum_words=$(mktemp "${TMPDIR:-/tmp}/upchk-ewords.XXXXXX")
 tmp_enum_missing=$(mktemp "${TMPDIR:-/tmp}/upchk-emiss.XXXXXX")
 tmp_enum_extra=$(mktemp "${TMPDIR:-/tmp}/upchk-extra.XXXXXX")
 tmp_gov=$(mktemp "${TMPDIR:-/tmp}/upchk-gov.XXXXXX")
+tmp_div=$(mktemp "${TMPDIR:-/tmp}/upchk-div.XXXXXX")
+tmp_u_inst=$(mktemp "${TMPDIR:-/tmp}/upchk-ui.XXXXXX")
+tmp_u_tmpl=$(mktemp "${TMPDIR:-/tmp}/upchk-ut.XXXXXX")
+tmp_u_reg=$(mktemp "${TMPDIR:-/tmp}/upchk-ur.XXXXXX")
+tmp_u_io=$(mktemp "${TMPDIR:-/tmp}/upchk-uio.XXXXXX")
+tmp_u_to=$(mktemp "${TMPDIR:-/tmp}/upchk-uto.XXXXXX")
+tmp_u_iok=$(mktemp "${TMPDIR:-/tmp}/upchk-uiok.XXXXXX")
+tmp_u_tok=$(mktemp "${TMPDIR:-/tmp}/upchk-utok.XXXXXX")
 # shellcheck disable=SC2329  # shellcheck 0.11.0 伪影：cleanup 经 trap 引用真实生效（运行期逐字节等价），末行无条件 exit 0 与 trap 组合触发误报——最小复现：trap f EXIT 后接无条件 exit 0
-cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_scaf" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist" "$tmp_lock" "$tmp_enum_groups" "$tmp_enum_rows" "$tmp_enum_auth" "$tmp_enum_words" "$tmp_enum_missing" "$tmp_enum_extra" "$tmp_gov"; }
+cleanup() { rm -f "$tmp_files" "$tmp_data" "$tmp_scaf" "$tmp_anchors" "$tmp_readmes" "$tmp_retired" "$tmp_dist" "$tmp_lock" "$tmp_enum_groups" "$tmp_enum_rows" "$tmp_enum_auth" "$tmp_enum_words" "$tmp_enum_missing" "$tmp_enum_extra" "$tmp_gov" "$tmp_div" "$tmp_u_inst" "$tmp_u_tmpl" "$tmp_u_reg" "$tmp_u_io" "$tmp_u_to" "$tmp_u_iok" "$tmp_u_tok"; }
 trap cleanup 0 HUP INT TERM
 
 # Keep policy data as data and fail closed on malformed rows relevant to this checker.
@@ -214,6 +227,7 @@ uc_conflict=0
 uc_manual=0
 uc_new=0
 uc_keep=0
+uc_diverged=0
 
 # ---- 装机指纹锁读面（唯一路径＝<repo-root>/rules/implementation/scripts/.install-state，
 #      唯一写入者＝install.sh；读面 fail-soft——坏行逐行丢弃、对应件退现口径；锁整体不可解析
@@ -510,6 +524,126 @@ else
   fi
 fi
 
+# 结构分叉登记面（两处来源，可同时在场）：包内 references/upgrade.md 的登记块与仓侧数据件。
+# 行式 div <实例路径> <模板相对路径> <方向> <单元类> <单元>；任一行不合式即 fail-closed。
+uc_div_load() {
+  # $1=登记文件 $2=是否要求标记块（1＝包内手册；0＝仓侧独立数据件）
+  LC_ALL=C awk -v need="$2" '
+    BEGIN { inblk = (need == 0) }
+    need == 1 && index($0, "<!-- agent-up:divergence-registry:begin -->") == 1 { inblk = 1; opened = 1; next }
+    need == 1 && index($0, "<!-- agent-up:divergence-registry:end -->") == 1 { inblk = 0; closed = 1; next }
+    !inblk { next }
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    {
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      n = split(line, f, /[[:space:]]+/)
+      if (n < 6 || f[1] != "div") { bad = 1; next }
+      if (f[2] ~ /^\// || f[2] ~ /(^|\/)\.\.(\/|$)/ || f[2] ~ /\/\//) { bad = 1; next }
+      if (f[3] ~ /^\// || f[3] ~ /(^|\/)\.\.(\/|$)/ || f[3] ~ /\/\//) { bad = 1; next }
+      if (f[4] != "instance-only" && f[4] != "template-only") { bad = 1; next }
+      if (f[5] != "chapter") { bad = 1; next }
+      unit = f[6]
+      for (i = 7; i <= n; i++) unit = unit " " f[i]
+      print f[2] "\t" f[3] "\t" f[4] "\t" unit
+    }
+    END {
+      if (need == 1 && opened && !closed) bad = 1
+      if (bad) exit 1
+    }
+  ' "$1"
+}
+
+uc_div_rows=$tmp_div
+uc_have_div=0
+uc_div_src=''
+: > "$uc_div_rows"
+if [ -f "$pkg_dir/references/upgrade.md" ] \
+  && LC_ALL=C grep -qF '<!-- agent-up:divergence-registry:begin -->' "$pkg_dir/references/upgrade.md"; then
+  uc_div_load "$pkg_dir/references/upgrade.md" 1 >> "$uc_div_rows" \
+    || die2 "分叉登记块结构无效: $pkg_dir/references/upgrade.md"
+  uc_have_div=1
+  uc_div_src='pkg:references/upgrade.md'
+fi
+if [ -f "$repo_root/rules/implementation/instance-divergence.rules" ]; then
+  uc_div_load "$repo_root/rules/implementation/instance-divergence.rules" 0 >> "$uc_div_rows" \
+    || die2 "分叉登记数据件结构无效: $repo_root/rules/implementation/instance-divergence.rules"
+  uc_have_div=1
+  uc_div_src="${uc_div_src:+$uc_div_src + }repo:rules/implementation/instance-divergence.rules"
+fi
+
+# 章节结构单元：编号键与去全角括注的标题键各出一行（块 ID 由 uc_check_blocks 承担）。
+# 括注用 index 逐个定位全角字面量，不用字符类——C 局域下字符类按字节排除会漏配多字节字。
+uc_struct_units() {
+  LC_ALL=C awk -v lp='（' -v rp='）' '
+    function strip_paren(s,   out, il, ir) {
+      out = ""
+      while (1) {
+        il = index(s, lp)
+        ir = index(s, rp)
+        if (il == 0 && ir == 0) { out = out s; break }
+        if (il > 0 && (ir == 0 || il < ir)) {
+          out = out substr(s, 1, il - 1)
+          s = substr(s, il + length(lp))
+        } else {
+          s = substr(s, ir + length(rp))
+        }
+      }
+      return out
+    }
+    /^###? / {
+      h = $0
+      sub(/^###? /, "", h)
+      if (h ~ /^[0-9]+(\.[0-9]+)*\.? /) {
+        n = h
+        sub(/ .*/, "", n)
+        sub(/\.$/, "", n)
+        print n
+      }
+      t = strip_paren(h)
+      sub(/[[:space:]]+$/, "", t)
+      if (t != "") print t
+    }
+  ' "$1" | LC_ALL=C sort -u
+}
+
+# 结构分叉判定：章节单元双向差集；已登记项只报不计差距，未登记项分别计入漂移与落后。
+uc_check_divergence() {
+  # $1=实例路径（仓根相对） $2=模板路径（包根相对）
+  _dv_target=$1
+  _dv_tmpl=$2
+  [ -f "$repo_root/$_dv_target" ] || return 0
+  [ -f "$pkg_dir/$_dv_tmpl" ] || return 0
+  uc_struct_units "$repo_root/$_dv_target" > "$tmp_u_inst"
+  uc_struct_units "$pkg_dir/$_dv_tmpl" > "$tmp_u_tmpl"
+  LC_ALL=C awk -F'\t' -v t="$_dv_target" -v m="$_dv_tmpl" \
+    '$1 == t && $2 == m { print $3 "\t" $4 }' "$uc_div_rows" | LC_ALL=C sort -u > "$tmp_u_reg"
+  LC_ALL=C comm -23 "$tmp_u_inst" "$tmp_u_tmpl" > "$tmp_u_io"
+  LC_ALL=C comm -13 "$tmp_u_inst" "$tmp_u_tmpl" > "$tmp_u_to"
+  LC_ALL=C awk '{ print "instance-only\t" $0 }' "$tmp_u_io" > "$tmp_u_iok"
+  LC_ALL=C awk '{ print "template-only\t" $0 }' "$tmp_u_to" > "$tmp_u_tok"
+  _dv_reg_n=$(LC_ALL=C comm -12 "$tmp_u_iok" "$tmp_u_reg" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
+  _dv_reg_m=$(LC_ALL=C comm -12 "$tmp_u_tok" "$tmp_u_reg" | LC_ALL=C awk 'NF { n++ } END { print n + 0 }')
+  _dv_bad_io=$(LC_ALL=C comm -23 "$tmp_u_iok" "$tmp_u_reg")
+  _dv_bad_to=$(LC_ALL=C comm -23 "$tmp_u_tok" "$tmp_u_reg")
+  if [ "$_dv_reg_n" -gt 0 ] || [ "$_dv_reg_m" -gt 0 ]; then
+    printf '%s:   登记分歧  %s（实例独有 %s、模板独有 %s；已登记，不计差距）\n' \
+      "$prog" "$_dv_target" "$_dv_reg_n" "$_dv_reg_m"
+    uc_diverged=$((uc_diverged + _dv_reg_n + _dv_reg_m))
+  fi
+  if [ -n "$_dv_bad_io" ]; then
+    printf '%s:   漂移  %s 有包模板没有的章节（未登记）:%s\n' "$prog" "$_dv_target" \
+      "$(printf '%s\n' "$_dv_bad_io" | LC_ALL=C awk -F'\t' 'NF { if (n++) printf " "; printf "%s", $2 }')"
+    uc_drift=$((uc_drift + 1))
+  fi
+  if [ -n "$_dv_bad_to" ]; then
+    printf '%s:   落后  %s 缺模板章节（未登记）:%s\n' "$prog" "$_dv_target" \
+      "$(printf '%s\n' "$_dv_bad_to" | LC_ALL=C awk -F'\t' 'NF { if (n++) printf " "; printf "%s", $2 }')"
+    uc_behind=$((uc_behind + 1))
+  fi
+}
+
 uc_check_chapters() {
   _target=$1
   _template=$2
@@ -556,8 +690,11 @@ uc_check_blocks() {
     uc_behind=$((uc_behind + 1))
     return
   fi
-  _tmpl_ids=$(LC_ALL=C grep -oE '^#### R-[A-Z]{2}-[0-9]{3}' "$pkg_dir/$_template" | sed 's/^#### //' | LC_ALL=C sort -u) || _tmpl_ids=''
-  _inst_ids=$(LC_ALL=C grep -oE '^#### R-[A-Z]{2}-[0-9]{3}' "$repo_root/$_target" | sed 's/^#### //' | LC_ALL=C sort -u) || _inst_ids=''
+  # 两形态同抽：标题形态与粗体形态（只抽标题形态会把粗体块两侧都抽成空集而假绿）。
+  _tmpl_ids=$(LC_ALL=C grep -oE '^#### R-[A-Z]{2}-[0-9]{3}|\*\*R-[A-Z]{2}-[0-9]{3}\*\*' "$pkg_dir/$_template" \
+    | sed -e 's/^#### //' -e 's/^\*\*//' -e 's/\*\*$//' | LC_ALL=C sort -u) || _tmpl_ids=''
+  _inst_ids=$(LC_ALL=C grep -oE '^#### R-[A-Z]{2}-[0-9]{3}|\*\*R-[A-Z]{2}-[0-9]{3}\*\*' "$repo_root/$_target" \
+    | sed -e 's/^#### //' -e 's/^\*\*//' -e 's/\*\*$//' | LC_ALL=C sort -u) || _inst_ids=''
   _missing=''
   for _bid in $_tmpl_ids; do
     printf '%s\n' "$_inst_ids" | LC_ALL=C grep -qxF "$_bid" || _missing="$_missing $_bid"
@@ -575,8 +712,12 @@ uc_check_blocks() {
     uc_drift=$((uc_drift + 1))
   fi
   if [ -z "$_missing" ] && [ -z "$_extra" ]; then
-    printf '%s:   同步  %s（规则块 ID 集与包内一致；不比较块内语义）\n' "$prog" "$_target"
-    uc_sync=$((uc_sync + 1))
+    if [ -z "$_tmpl_ids" ] && [ -z "$_inst_ids" ] && [ "$uc_have_div" -eq 1 ]; then
+      printf '%s:   N/A   %s（两侧均无规则块 ID；空集不判同步，结构差集见分叉登记面）\n' "$prog" "$_target"
+    else
+      printf '%s:   同步  %s（规则块 ID 集与包内一致；不比较块内语义）\n' "$prog" "$_target"
+      uc_sync=$((uc_sync + 1))
+    fi
   fi
 }
 
@@ -675,11 +816,29 @@ if [ "$layout" = modern ] || [ "$layout" = mixed ]; then
   uc_check_blocks rules/implementation/roles/review.md references/templates/agents-review.md.tmpl
   uc_check_blocks rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl
   uc_check_blocks rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl
-  uc_check_chapters rules/assessment.md references/templates/assessment.md.tmpl
-  uc_check_chapters rules/implementation/discipline.md references/templates/discipline.md.tmpl
-  uc_check_chapters rules/project.md references/templates/project.md.tmpl
 else
   printf '%s:   N/A  rules/ 与 rules/implementation/roles/ 块检查（旧式兼容布局不要求新路径）\n' "$prog"
+fi
+if [ "$uc_have_div" -eq 1 ]; then
+  printf '%s: 结构分叉（章节单元双向差集；登记面 %s；已登记不计差距）:\n' "$prog" "$uc_div_src"
+  uc_check_divergence AGENTS.md references/templates/AGENTS.md.tmpl
+  if [ "$layout" = modern ] || [ "$layout" = mixed ]; then
+    uc_check_divergence rules/core.md references/templates/core.md.tmpl
+    uc_check_divergence rules/assessment.md references/templates/assessment.md.tmpl
+    uc_check_divergence rules/implementation/discipline.md references/templates/discipline.md.tmpl
+    uc_check_divergence rules/project.md references/templates/project.md.tmpl
+    uc_check_divergence rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl
+    uc_check_divergence rules/implementation/roles/review.md references/templates/agents-review.md.tmpl
+    uc_check_divergence rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl
+    uc_check_divergence rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl
+  fi
+else
+  printf '%s: 结构分叉: N/A 无分叉登记面（包内 references/upgrade.md 无登记块且仓侧无登记数据件；章节差集判定跳过，维持单向章节口径）\n' "$prog"
+  if [ "$layout" = modern ] || [ "$layout" = mixed ]; then
+    uc_check_chapters rules/assessment.md references/templates/assessment.md.tmpl
+    uc_check_chapters rules/implementation/discipline.md references/templates/discipline.md.tmpl
+    uc_check_chapters rules/project.md references/templates/project.md.tmpl
+  fi
 fi
 
 # Governance-gates generated block (ticket 380): template and instance blocks are rebuilt
@@ -846,6 +1005,10 @@ printf '%s: Derived 面: 人工回访（本器不验证生成新鲜度；按 ref
 uc_manual=$((uc_manual + 1))
 printf '%s: 汇总: 自动同步 %d，落后 %d，漂移 %d，双布局冲突 %d，人工核对 %d\n' \
   "$prog" "$uc_sync" "$uc_behind" "$uc_drift" "$uc_conflict" "$uc_manual"
+if [ "$uc_have_div" -eq 1 ]; then
+  printf '%s: 结构分叉: 登记分歧 %d 项（已登记不计差距；未登记差集已计入落后/漂移）\n' \
+    "$prog" "$uc_diverged"
+fi
 # 装机指纹汇总行（汇总行字节不变，其后接一行指纹汇总；缺锁＝一行提示；滞后
 # 不计入退出码，退出条件维持 drift/behind/conflict 原样；锁的一切问题不 exit 2）
 uc_lock_n=$(LC_ALL=C awk 'END { print NR }' "$tmp_lock")

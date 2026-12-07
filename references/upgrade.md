@@ -123,3 +123,179 @@ depends_on: agent-up/SKILL.md（主流程与模式判定）；reconcile 规则�
 1. **只引用该区间条目**：能力变化只能来自脚本给出的「更新日志待读」日期区间内的 CHANGELOG 条目，区间外条目一律不提。
 2. **区间无条目须明说**：区间为空时必须明确说「该区间没有条目，本次没有可汇报的能力变化」，不得用沉默或泛泛而谈敷衍。
 3. **不许从文件名倒推**：不得根据新增/变更的文件名猜测能力（如看到 `module-map.rules` 就说"新增模块地图能力"），能力只以区间内 CHANGELOG 的文字为准；脚本没给的结论一律不下。
+
+## 8. 模板与实例的结构分叉（章节单元差集、目标式追加与祖父口径）
+
+本节是对 §2「规则块 ID 集核对」的结构补全。规则块 ID 集只覆盖带 ID 的规则块，而 `AGENTS.md`、
+`rules/implementation/roles/*`、`rules/implementation/discipline.md` 等件两侧都没有规则块 ID
+（或模板用粗体形态），旧口径下两侧空集即报「同步」——那是假绿。本节给出可机械核对的结构口径与合法改法。
+
+### 8.1 结构单元与判定
+
+- **规则块 ID**：标题形态 `#### R-XX-NNN` 与粗体形态 `**R-XX-NNN**` 同抽，双向全等是硬要求，
+  **不设登记豁免**；两侧均无 ID 时报 `N/A`（空集不判同步），不再报「同步」。
+- **章节单元**：H2/H3 各出两个键——编号键（`## 12.1 写入边界` → `12.1`）与去全角括注的标题键
+  （`## 项目自有条款（本仓补充）` → `项目自有条款`）。逐对双向差集：
+  - 实例独有且未登记 → `漂移`（exit 1，指名单元）；
+  - 模板独有且未登记 → `落后`（exit 1，指名单元）；
+  - 已登记 → `登记分歧`（只报、不计差距、exit 0）。
+- **登记面**（两处，任一在场即生效；两处皆无则整节报 `N/A` 并维持单向章节口径）：
+  - 包内 `references/upgrade.md` 的登记块（本节 8.6 的两个标记行之间）；
+  - 仓侧 `rules/implementation/instance-divergence.rules`（消费仓登记自有分叉用，行式同语法）。
+- 行式：`div <实例路径> <模板相对路径> <instance-only|template-only> chapter <单元>`；任一行不合式
+  或标记块未闭合即 exit 2（fail-closed），登记面不会被静默忽略。
+
+### 8.2 逐对结构差异与对齐策略
+
+| 对（实例 ↔ 模板） | 实例独有 | 模板独有 | 对齐策略 |
+| --- | --- | --- | --- |
+| `AGENTS.md` ↔ `references/templates/AGENTS.md.tmpl` | 1（权威来源） | 1（治理层写前硬停） | 登记分歧；模板侧章节应下沉到实例，补齐后删登记行 |
+| `rules/core.md` ↔ `references/templates/core.md.tmpl` | 0 | 0 | 已对齐（唯一两侧都带规则块 ID 的一对） |
+| `rules/assessment.md` ↔ `references/templates/assessment.md.tmpl` | 2（项目自有条款＋一、需求请求目录与 Intake 边界） | 0 | 实例自有槽位，登记分歧；共享章节逐字对齐 |
+| `rules/implementation/discipline.md` ↔ `references/templates/discipline.md.tmpl` | 5（项目自有条款＋四个子节） | 0 | 实例自有槽位，登记分歧；共享章节与规则块 ID 集逐字对齐 |
+| `rules/project.md` ↔ `references/templates/project.md.tmpl` | 4（项目自有条款＋三个子节） | 0 | 同上 |
+| `rules/implementation/roles/implementation.md` ↔ `references/templates/agents-implementation.md.tmpl` | 11 | 4 | 七节合同对四节骨架的已知分叉，登记分歧；收敛走 8.4 源仓例外 |
+| `rules/implementation/roles/review.md` ↔ `references/templates/agents-review.md.tmpl` | 11 | 4 | 同上 |
+| `rules/implementation/roles/commit.md` ↔ `references/templates/agents-commit.md.tmpl` | 11 | 4 | 同上 |
+| `rules/implementation/roles/triage.md` ↔ `references/templates/agents-triage.md.tmpl` | 10 | 4 | 同上 |
+
+两个计数即对账器 `登记分歧` 行打印的数；逐单元清单以 8.6 登记块为准。
+
+### 8.3 目标式追加的合法口径（同时改模板与实例）
+
+适用于任何一对，**尤其 `rules/implementation/discipline.md` ↔
+`agent-up/references/templates/discipline.md.tmpl`**：
+
+1. **允许改哪些区**
+   - 两侧**共享章节**（编号与标题逐字相同的章节）：可同步改写，改后两侧标题仍须逐字一致。
+   - 实例的**项目自有条款槽位**（`项目自有条款` 及其子节）：实例自有，可自由增删改，不进模板。
+   - **新增章节**：必须两侧同时新增且编号与标题逐字相同；只加一侧即未登记分叉（exit 1）。
+   - **规则块**：两侧 ID 集必须双向全等（标题形态与粗体形态都算），不设登记豁免。
+2. **必须同步什么**
+   - 章节标题逐字一致（编号键与标题键都算单元）；新增或删除章节两侧同步；
+   - 规则块 ID 集双向全等；
+   - 受控词表（`enum-parity.rules` 各组；提交类型组以实例 `type ∈` 行为权威源、模板为载体）；
+   - 登记块：新增合法分叉同步加登记行，收敛后删登记行。
+3. **怎么自证没有丢实例自有内容**（两条都要跑，任一不过即停）
+   ```sh
+   # ① 实例侧零删除行：必须真取到 diff；取不到（非仓／git 失败／路径写错）即失败，不得把空输入当 0
+   git diff -U0 -- rules/implementation/discipline.md > /tmp/uc-inst.diff 2>/tmp/uc-inst.err \
+     || { echo '自证①失败：取不到实例 diff'; cat /tmp/uc-inst.err; exit 1; }
+   [ -s /tmp/uc-inst.diff ] || { echo '自证①失败：实例 diff 为空（未改实例或基线写错）'; exit 1; }
+   del=$(grep -c '^-[^-]' /tmp/uc-inst.diff || true)
+   [ "$del" -eq 0 ] && echo '自证①通过' || { echo "自证①失败：实例删除 $del 行"; exit 1; }
+   # ② 对账器全绿：登记分歧只报不计差距；未登记分叉与落后/漂移即 exit 1
+   sh agent-up/scripts/upgrade-check.sh "$PWD/agent-up" "$PWD" > /tmp/uc.out 2>&1 \
+     && echo '自证②通过' || { echo '自证②失败：见 /tmp/uc.out'; grep -E '漂移|落后' /tmp/uc.out; exit 1; }
+   grep -E '登记分歧' /tmp/uc.out
+   ```
+   ①的删除行数必须为 0（除非该删除同时发生在模板侧且登记块同步删行）；②必须打印 `自证②通过`，
+   且 `登记分歧` 的实例独有计数不得小于改前值——丢内容即登记项变少，差额单元会作为未登记分叉转红。
+4. **怎么过 upgrade-check**：②exit 0 即过。源仓跑 `sh dev/check-package.sh` 时，检查 38
+   （实例/模板结构对账）以同一条命令复跑，同源判定。
+5. **不得做的事**：不得只改一侧后靠改登记块掩盖；不得把规则块 ID 分叉写进登记块（登记块只接受
+   `chapter` 单元）；不得为过门禁删改既有登记行以外的内容。
+
+### 8.4 无重生成通路与唯一合法出口
+
+`agent-up/scripts/install-policy.rules` 全文没有 `discipline.md.tmpl`、`agents-implementation.md.tmpl`、
+`agents-review.md.tmpl`、`agents-commit.md.tmpl`、`agents-triage.md.tmpl` 的 `ip_file`／`ip_scaffold`
+落位行（脚手架只有 `scripts-README.md.tmpl` 与 `issues-README.md.tmpl` 两件），因此
+`rules/implementation/discipline.md` 与 `rules/implementation/roles/*.md` **没有模板→实例的重生成通路**：
+`install.sh` 不会重生成它们，§4 步骤 3 的「按新模板重生成 → 回填自有条款」在这几件上无法机械执行。
+
+- **唯一合法出口＝源仓例外先修包**：把实例侧现值翻进包内模板（落点必须先是包），按交付流程推送并
+  同步本机技能，再以消费者身份用本机技能包基线复跑对账器至全同步；顺序不可倒置，禁止绕开修包
+  直接手工搬文件「修仓」。
+- 通路补齐之前，8.3 的**人工双写**是唯一允许的改法：两侧同改＋自证①②＋登记块同步。
+- 补通路（给 `install-policy.rules` 加落位行或补生成器）属包侧结构变更，须另开票授权，本节不代为授权。
+
+### 8.5 祖父口径（已收口票不追溯判红）
+
+- 新判定只对**登记面在场之后新出现的分叉**判红；已收口票留下的现存分叉逐单元登记在 8.6 登记块，
+  判为 `登记分歧`：只报、不计差距、exit 0。**已收口票不因本节判定被追溯判红。**
+- 机械核对：跑对账器时 `登记分歧 N 项` 即现存分叉全集；删掉任一登记行 → 该单元立即转红；
+  在实例新增任一未登记章节 → 立即转红；两侧同加同标题章节 → 不产生分叉。
+- 登记块是待收敛清单而非永久豁免：收敛（模板下沉或实例上收）后必须删掉对应登记行；
+  登记块只接受 `chapter` 单元，规则块 ID 集不设登记豁免。
+
+### 8.6 分叉登记块（机器读；对账器按标记行解析，行式见 8.1）
+
+登记块是**待收敛清单**（祖父口径的机器读载体）：登记项只报不计差距；收敛（模板下沉或实例上收）后
+必须删掉对应行，否则对账器会把已消失的分叉继续计入登记计数。块内 `#` 开头为注释行。
+
+<!-- agent-up:divergence-registry:begin -->
+# div <实例路径> <模板相对路径> <instance-only|template-only> chapter <单元>
+div AGENTS.md references/templates/AGENTS.md.tmpl instance-only chapter 权威来源
+div AGENTS.md references/templates/AGENTS.md.tmpl template-only chapter 治理层写前硬停
+div rules/assessment.md references/templates/assessment.md.tmpl instance-only chapter 一、需求请求目录与 Intake 边界
+div rules/assessment.md references/templates/assessment.md.tmpl instance-only chapter 项目自有条款
+div rules/implementation/discipline.md references/templates/discipline.md.tmpl instance-only chapter 一、子代理模型阶梯与派发模板
+div rules/implementation/discipline.md references/templates/discipline.md.tmpl instance-only chapter 三、成本治理
+div rules/implementation/discipline.md references/templates/discipline.md.tmpl instance-only chapter 二、脚本构建规约
+div rules/implementation/discipline.md references/templates/discipline.md.tmpl instance-only chapter 四、镜像面维护
+div rules/implementation/discipline.md references/templates/discipline.md.tmpl instance-only chapter 项目自有条款
+div rules/project.md references/templates/project.md.tmpl instance-only chapter 一、变更交付顺序
+div rules/project.md references/templates/project.md.tmpl instance-only chapter 三、目录 README 四段契约与范围规则
+div rules/project.md references/templates/project.md.tmpl instance-only chapter 二、Git 钩子与推送门禁
+div rules/project.md references/templates/project.md.tmpl instance-only chapter 项目自有条款
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 1. 输入
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 2. 所需能力
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 3. Scope 边界
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 4. 禁止行为
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 5
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 5. 验收条件
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 6
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 6. 输出格式
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 7
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 7. 阶段出口
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl instance-only chapter 可写字段白名单
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl template-only chapter 1. 职责
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl template-only chapter 2. 读什么
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl template-only chapter 3. 写什么
+div rules/implementation/roles/implementation.md references/templates/agents-implementation.md.tmpl template-only chapter 4. 输出与停止
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 1. 输入
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 2. 所需能力
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 3. Scope 边界
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 4. 禁止行为
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 5
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 5. 验收条件
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 6
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 6. 输出格式
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 7
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 7. 阶段出口
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl instance-only chapter 可写字段白名单
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl template-only chapter 1. 职责
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl template-only chapter 2. 读什么
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl template-only chapter 3. 写什么
+div rules/implementation/roles/review.md references/templates/agents-review.md.tmpl template-only chapter 4. 输出与停止
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 1. 输入
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 2. 所需能力
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 3. Scope 边界
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 4. 禁止行为
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 5
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 5. 验收条件
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 6
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 6. 输出格式
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 7
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 7. 阶段出口
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl instance-only chapter 可写字段白名单
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl template-only chapter 1. 职责
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl template-only chapter 2. 读什么
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl template-only chapter 3. 写什么
+div rules/implementation/roles/commit.md references/templates/agents-commit.md.tmpl template-only chapter 4. 输出与停止
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 1. 输入
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 2. 所需能力
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 3. Scope 边界
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 4. 禁止行为
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 5
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 5. 输出
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 6
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 6. 检查点
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 7
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl instance-only chapter 7. 停止条件
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl template-only chapter 1. 职责
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl template-only chapter 2. 读什么
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl template-only chapter 3. 写什么
+div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl template-only chapter 4. 输出与停止
+<!-- agent-up:divergence-registry:end -->
