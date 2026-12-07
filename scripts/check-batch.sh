@@ -249,7 +249,7 @@ cb_parse_rows() {
     case $cb_labels in
       *" ${_pr_lbl} "*) cb_die2 "${_pr_role} ${_pr_file}:${_pr_ln}: 组 ${cb_group} 内标签重复: ${_pr_lbl}" ;;
     esac
-    cb_labels="${cb_labels}${_pr_lbl} "
+    cb_labels="${cb_labels} ${_pr_lbl} "
     cb_count=$((cb_count + 1))
     printf '%s%s%s\n' "$_pr_lbl" "$cb_tab" "$_pr_cmd" >> "$cb_cmdfile"
   done < "$_pr_file"
