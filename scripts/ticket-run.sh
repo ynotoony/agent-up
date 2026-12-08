@@ -96,8 +96,10 @@ usage() {
                               一次跑完（规则表该组＝runner＋check-package 两条命令）；记录绑树指纹落
                               <git-common-dir>/ticket-run/<NN>.verify-full.json，日志落
                               .../ticket-run/logs/<NN>-<UTC>.log。成功删副本（--keep 保留），
-                              失败保留副本与日志并 exit 1；零跳过才算 passed。站内无 .git
-                              可解析或分支非 ticket/<NN>-* → exit 2，不写记录。
+                              失败保留副本与日志并 exit 1；零跳过才算 passed。同一棵树只保留
+                              一份 passing 记录（记录内 passing_runs／failed_runs 以树指纹为
+                              键累加；失败重跑不计入通过次数，重复通过打印可辨认诊断）。
+                              站内无 .git 可解析或分支非 ticket/<NN>-* → exit 2，不写记录。
   repair [repo-root]          安全、幂等、追加式纠偏，四类动作：
                               1) 补建缺失站（worktree-add，分支 ticket/<id>；站已有效即跳过）；
                               2) 重建派生投影（progress-current.md 漂移时由 generate-progress
@@ -1356,14 +1358,74 @@ conveyor_verify_full() {
   if [ "$_vf_runner_rc" -eq 0 ] && [ "$_vf_cp_rc" -eq 0 ] && [ "$_vf_skip" -eq 0 ]; then
     _vf_passed=true
   fi
+  # passing-run 语义（同一棵树只保留一份通过记录）：计数以树指纹为键，写进同一记录文件的
+  # 追加字段 passing_runs／failed_runs／first_passed_at，不新增仓内件；失败重跑不计入通过次数且不清已通过事实，树变即归零。
+  _vf_prev_tree=''
+  _vf_prev_passing=0
+  _vf_prev_failed=0
+  _vf_prev_first=''
+  if [ -f "$_vf_record" ]; then
+    _vf_prev=$(python3 - "$_vf_record" <<'PY'
+import json
+import sys
+
+
+def as_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        doc = json.load(handle)
+except (OSError, ValueError):
+    doc = {}
+if not isinstance(doc, dict):
+    doc = {}
+print(doc.get("tree_sha") or "")
+print(as_int(doc.get("passing_runs")))
+print(as_int(doc.get("failed_runs")))
+print(doc.get("first_passed_at") or "")
+PY
+    ) || _vf_prev=''
+    _vf_prev_tree=$(printf '%s\n' "$_vf_prev" | sed -n '1p')
+    _vf_prev_passing=$(printf '%s\n' "$_vf_prev" | sed -n '2p')
+    _vf_prev_failed=$(printf '%s\n' "$_vf_prev" | sed -n '3p')
+    _vf_prev_first=$(printf '%s\n' "$_vf_prev" | sed -n '4p')
+  fi
+  _vf_passing_runs=0
+  _vf_failed_runs=0
+  _vf_first_passed=''
+  if [ "$_vf_prev_tree" = "$_vf_tree" ]; then
+    _vf_passing_runs=$_vf_prev_passing
+    _vf_failed_runs=$_vf_prev_failed
+    _vf_first_passed=$_vf_prev_first
+  fi
+  if [ "$_vf_passed" = 'true' ]; then
+    _vf_passing_runs=$((_vf_passing_runs + 1))
+    [ -n "$_vf_first_passed" ] || _vf_first_passed=$_vf_finished
+  else
+    _vf_failed_runs=$((_vf_failed_runs + 1))
+  fi
+  if [ "$_vf_passed" = 'true' ] && [ "$_vf_prev_tree" = "$_vf_tree" ] && [ "$_vf_prev_passing" -ge 1 ]; then
+    printf 'ticket-run: verify-full: 诊断: 同一棵树 %s 第 %s 次通过——同一棵树只保留一份 passing 记录（首个通过 %s；失败重跑不计入）\n' \
+      "$_vf_tree" "$_vf_passing_runs" "$_vf_first_passed" | tee -a "$_vf_log"
+  elif [ "$_vf_passed" != 'true' ] && [ "$_vf_prev_tree" = "$_vf_tree" ] && [ "$_vf_prev_passing" -ge 1 ]; then
+    printf 'ticket-run: verify-full: 诊断: 同一棵树 %s 已有 passing 记录（首个通过 %s），本次失败不计入通过次数（failed_runs=%s），可再次重跑\n' \
+      "$_vf_tree" "$_vf_first_passed" "$_vf_failed_runs" | tee -a "$_vf_log"
+  fi
   python3 - "$_vf_record" "$ticket_id" "$_vf_head" "$_vf_tree" "$_vf_dirty" \
     "$_vf_started" "$_vf_finished" "$_vf_total" "$_vf_skip" \
-    "$_vf_cp_state" "$_vf_passed" "$_vf_log" "$_vf_suites" <<'PY' || die2 "verify-full 记录写入失败: ${_vf_record}"
+    "$_vf_cp_state" "$_vf_passed" "$_vf_log" "$_vf_suites" \
+    "$_vf_passing_runs" "$_vf_failed_runs" "$_vf_first_passed" <<'PY' || die2 "verify-full 记录写入失败: ${_vf_record}"
 import json
 import sys
 
 (record, ticket_id, head_sha, tree_sha, dirty_count, started_at, finished_at,
- total, skip, check_package, passed, log_path, suites) = sys.argv[1:14]
+ total, skip, check_package, passed, log_path, suites,
+ passing_runs, failed_runs, first_passed_at) = sys.argv[1:17]
 doc = {
     "schema_version": 1,
     "ticket_id": ticket_id,
@@ -1378,6 +1440,9 @@ doc = {
     "check_package": check_package,
     "passed": passed == "true",
     "log_path": log_path,
+    "passing_runs": int(passing_runs),
+    "failed_runs": int(failed_runs),
+    "first_passed_at": first_passed_at,
 }
 with open(record, "w", encoding="utf-8") as handle:
     handle.write(json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
