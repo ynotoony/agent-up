@@ -998,7 +998,7 @@ RESIDUAL_EFFECTIVE=$(printf '%s' "$_residual_row" | LC_ALL=C cut -f2)
 RESIDUAL_SLUG=$(printf '%s' "$_residual_row" | LC_ALL=C cut -f3)
 
 # 残余硬出口门：适用性＝显式 findings_version 或收据日期不早于生效日（祖父态零回扫）。
-# 判据：PASS_WITH_NOTES 须有非空 findings；P1/P2 须 fixed；P3 须 accepted 且带 reason。
+# 判据：任一 verdict 都须非空 findings（PASS 无发现须显式声明零发现）；P1/P2 须 fixed；P3 须 accepted 且带 reason。
 residual_gate() {
   _rg_reason=''
   _rg_why=''
@@ -1029,8 +1029,8 @@ residual_gate() {
       "$RESIDUAL_SLUG" "$RESIDUAL_VERSION" "$RESIDUAL_EFFECTIVE" "$_rg_date"
     return 0
   fi
-  if [ "$R_VERDICT" = 'PASS_WITH_NOTES' ] && { [ -z "$_rg_len" ] || [ "$_rg_len" -eq 0 ]; }; then
-    _rg_reason='verdict=PASS_WITH_NOTES 但 findings 缺失或为空（残余须逐条登记）'
+  if [ -z "$_rg_len" ] || [ "$_rg_len" -eq 0 ]; then
+    _rg_reason="verdict=${R_VERDICT:-缺失} 但 findings 缺失或为空（残余须逐条登记；PASS 无发现须显式声明零发现）"
   fi
   if [ -z "$_rg_reason" ] && [ -n "$_rg_len" ]; then
     _rg_i=0
