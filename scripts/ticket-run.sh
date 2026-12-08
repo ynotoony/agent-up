@@ -81,10 +81,16 @@ usage() {
                               与 boundaries.may_change 逐路径委派同目录 impact-scan.sh，
                               输出受影响套件、登记文档与既有夹具；映射未命中写「未识别」，
                               存在未识别路径即 exit 1，透传扫描件退出码。
-  record <receipt-file>       收据按 receipt.schema.json 字段合同校验后落位到站内证据路径
+  record <receipt-file> [--replace-authorized <授权依据>] [repo-root]
+                              收据按 receipt.schema.json 字段合同校验后落位到站内证据路径
                               （review→facts/requirements/tickets/<id>.review-evidence.json；
                               其余→facts/requirements/runs/<id>.<kind>.receipt.json）。
-                              同内容重跑收敛；不同内容返回 decision-required，不覆盖证据。
+                              同内容重跑收敛；不同内容无授权即返回 decision-required 零改写。
+                              带 --replace-authorized 则走重审替换通路：新收据 round 须大于
+                              被替换收据（无 round 按 1 起算），通过即就地覆盖并把旧收据留档
+                              目标同目录 rounds/ 子目录 <basename>.r<N>.json。授权依据含
+                              引号、反斜杠、制表符或换行即拒（exit 2）。参数位置自由，
+                              repo-root 至多一个。
   verify-dispatch <stage> [合同文件]
                               重渲染票面 dispatch.<stage> 并与合同文件逐字比对；无合同文件
                               时只核键集恰等与自校验。拒绝：缺阶段对象/缺键/空白值、
@@ -182,10 +188,43 @@ case $cmd in
     esac
     ;;
   record)
-    [ $# -ge 1 ] && [ $# -le 2 ] || { usage >&2; die2 'record 需要 <receipt-file> [repo-root]'; }
-    receipt_file=$1
-    shift
-    repo_root=${1:-}
+    # 重审替换通路：--replace-authorized 位置自由，repo-root 仍至多一个。
+    replace_authorized=''
+    replace_given=0
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --replace-authorized)
+          [ $# -ge 2 ] || { usage >&2; die2 'record 的 --replace-authorized 需要 <授权依据>'; }
+          [ "$replace_given" -eq 0 ] || { usage >&2; die2 'record 的 --replace-authorized 至多给一次'; }
+          replace_given=1
+          replace_authorized=$2
+          shift
+          ;;
+        *)
+          if [ -z "$receipt_file" ]; then
+            receipt_file=$1
+          elif [ -z "$repo_root" ]; then
+            repo_root=$1
+          else
+            usage >&2
+            die2 'record 需要 <receipt-file> [--replace-authorized <授权依据>] [repo-root]'
+          fi
+          ;;
+      esac
+      shift
+    done
+    [ -n "$receipt_file" ] || { usage >&2; die2 'record 需要 <receipt-file> [--replace-authorized <授权依据>] [repo-root]'; }
+    if [ "$replace_given" -eq 1 ]; then
+      # 授权依据是给人看的单行说明（引用进 replace 诊断行）；引号/反斜杠/制表符/换行
+      # 会在拼接与回显处漂移，故按口径直接拒收，不尝试转义。
+      case $replace_authorized in
+        *\"*|*\'*|*\\*|*"$TAB"*|*"$NL"*)
+          die2 'record 的 --replace-authorized 授权依据不得含引号、反斜杠、制表符或换行'
+          ;;
+      esac
+      # 空白授权依据不在此拒绝：与「未给授权」同义，落到 conveyor_record 的
+      # decision-required 分支（exit 1 零改写），不是用法错误。
+    fi
     ;;
   verify-dispatch)
     [ $# -ge 1 ] && [ $# -le 3 ] || { usage >&2; die2 'verify-dispatch 需要 <stage> [合同文件] [repo-root]'; }
@@ -992,6 +1031,19 @@ receipt_fail() { die1 "收据校验未过（receipt.schema.json 字段合同）:
 
 receipt_get() { python3 "$_engine" json get "$1" "$2" 2>/dev/null; }
 
+receipt_round() {
+  # $1=收据文件；打印其 round（缺省按 1 起算，存量收据零回扫）。schema 的 type: integer
+  # 已由引擎拒 3.5／字符串，minimum 不在引擎子集内，故下界在此机械断言。
+  _rr=$(receipt_get "$1" round) || _rr=''
+  if [ -z "$_rr" ]; then
+    printf '1'
+    return 0
+  fi
+  printf '%s' "$_rr" | LC_ALL=C grep -Eq '^-?[0-9]+$' || receipt_fail "round 须为整数: ${_rr}"
+  [ "$_rr" -ge 1 ] || receipt_fail "round 须 ≥ 1: ${_rr}"
+  printf '%s' "$_rr"
+}
+
 receipt_validate() {
   _source=$1
   [ -f "$_source" ] || receipt_fail "收据文件不存在: ${_source}"
@@ -1021,7 +1073,49 @@ conveyor_record() {
       printf 'ticket-run: 收据: %s（已收敛：内容一致，未重写）\n' "$_target"
       exit 0
     fi
-    die1 "decision-required: 收据已在场且内容不同——证据不可静默覆盖: ${_target_rel}"
+    # 重审替换通路：只在显式授权下就地覆盖，且先断言 round 递增与首轮留存，
+    # 任一不满足即零改写退出（fail-closed）。
+    case ${replace_authorized:-} in
+      *[![:space:]]*) ;;
+      *)
+        die1 "decision-required: 收据已在场且内容不同——证据不可静默覆盖: ${_target_rel}（重审替换须显式授权：--replace-authorized <授权依据>）"
+        ;;
+    esac
+    _old_round=$(receipt_round "$_target")
+    _new_round=$(receipt_round "$_receipt_abs")
+    [ "$_new_round" -gt "$_old_round" ] || \
+      die1 "decision-required: 收据替换被拒——round 未递增（新 ${_new_round} ≤ 旧 ${_old_round}）: ${_target_rel}（零改写）"
+    # 首轮留存进目标同目录 rounds/ 子目录：ticket-audit 按 `tickets/<NN>-*.json` 非递归
+    # glob 定位票本体，只排除 `*.review-evidence.json`，平铺 .r1.json 会被当成第二张票。
+    _archive_rel=""
+    case $_kind in
+      review|dispatch|implementation|commit)
+        _archive_rel="$(dirname -- "$_target_rel")/rounds/$(basename -- "$_target_rel" .json).r${_old_round}.json"
+        ;;
+    esac
+    if [ -n "$_archive_rel" ]; then
+      _archive="${_worktree}/${_archive_rel}"
+      [ ! -e "$_archive" ] || \
+        die1 "decision-required: 首轮留存件已存在，拒绝覆盖历史收据: ${_archive_rel}（零改写）"
+      mkdir -p "$(dirname "$_archive")" || die1 "首轮留存目录创建失败: $(dirname "$_archive")"
+      _atmp="${_archive}.ticket-run.tmp"
+      cp "$_target" "$_atmp" || { rm -f "$_atmp"; die1 "首轮留存暂存失败: ${_atmp}"; }
+      mv "$_atmp" "$_archive" || { rm -f "$_atmp"; die1 "首轮留存落位失败: ${_archive}"; }
+    fi
+    intent_record record started "$_receipt_abs" "$_kind"
+    _tmp="${_target}.ticket-run.tmp"
+    cp "$_receipt_abs" "$_tmp" || { rm -f "$_tmp"; die1 "收据暂存失败: ${_tmp}"; }
+    mv "$_tmp" "$_target" || { rm -f "$_tmp"; die1 "收据落位失败: ${_target}"; }
+    intent_record record "done"
+    if [ -n "$_archive_rel" ]; then
+      printf 'ticket-run: 收据替换: round %s → %s；首轮留存 %s\n' \
+        "$_old_round" "$_new_round" "$(basename -- "$_archive_rel")"
+    else
+      printf 'ticket-run: 收据替换: round %s → %s（kind=%s 无首轮留存面）\n' \
+        "$_old_round" "$_new_round" "$_kind"
+    fi
+    printf 'ticket-run: 收据: %s\n' "$_target"
+    exit 0
   fi
   intent_record record started "$_receipt_abs" "$_kind"
   mkdir -p "$(dirname "$_target")" || die1 "收据目录创建失败: $(dirname "$_target")"

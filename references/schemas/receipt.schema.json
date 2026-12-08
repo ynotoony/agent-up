@@ -254,6 +254,11 @@
     "notes": {
       "type": "string",
       "description": "可选补充说明。"
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "可选。审查轮次（≥1 的整数；缺省＝1，存量收据零回扫）。重审替换收据时由 ticket-run record --replace-authorized 断言递增（新 round 须大于被替换收据），首轮记录另存目标同目录 rounds/ 子目录 <basename>.r<N>.json。"
     }
   },
   "allOf": [
