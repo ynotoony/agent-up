@@ -1093,14 +1093,20 @@ conveyor_record() {
         _archive_rel="$(dirname -- "$_target_rel")/rounds/$(basename -- "$_target_rel" .json).r${_old_round}.json"
         ;;
     esac
+    _archive_state='new'
     if [ -n "$_archive_rel" ]; then
       _archive="${_worktree}/${_archive_rel}"
-      [ ! -e "$_archive" ] || \
-        die1 "decision-required: 首轮留存件已存在，拒绝覆盖历史收据: ${_archive_rel}（零改写）"
-      mkdir -p "$(dirname "$_archive")" || die1 "首轮留存目录创建失败: $(dirname "$_archive")"
-      _atmp="${_archive}.ticket-run.tmp"
-      cp "$_target" "$_atmp" || { rm -f "$_atmp"; die1 "首轮留存暂存失败: ${_atmp}"; }
-      mv "$_atmp" "$_archive" || { rm -f "$_atmp"; die1 "首轮留存落位失败: ${_archive}"; }
+      if [ -e "$_archive" ]; then
+        # 中断恢复态：留存件与当前目标逐字节相等才放行（内容不等会允许篡改历史收据）。
+        cmp -s "$_archive" "$_target" || \
+          die1 "decision-required: 首轮留存件已存在且与当前收据不同，拒绝覆盖历史收据: ${_archive_rel}（零改写）"
+        _archive_state='recovered'
+      else
+        mkdir -p "$(dirname "$_archive")" || die1 "首轮留存目录创建失败: $(dirname "$_archive")"
+        _atmp="${_archive}.ticket-run.tmp"
+        cp "$_target" "$_atmp" || { rm -f "$_atmp"; die1 "首轮留存暂存失败: ${_atmp}"; }
+        mv "$_atmp" "$_archive" || { rm -f "$_atmp"; die1 "首轮留存落位失败: ${_archive}"; }
+      fi
     fi
     intent_record record started "$_receipt_abs" "$_kind"
     _tmp="${_target}.ticket-run.tmp"
@@ -1108,8 +1114,13 @@ conveyor_record() {
     mv "$_tmp" "$_target" || { rm -f "$_tmp"; die1 "收据落位失败: ${_target}"; }
     intent_record record "done"
     if [ -n "$_archive_rel" ]; then
-      printf 'ticket-run: 收据替换: round %s → %s；首轮留存 %s\n' \
-        "$_old_round" "$_new_round" "$(basename -- "$_archive_rel")"
+      if [ "$_archive_state" = 'recovered' ]; then
+        printf 'ticket-run: 收据替换: round %s → %s；首轮留存沿用中断恢复态 %s（与目标逐字节相等）\n' \
+          "$_old_round" "$_new_round" "$(basename -- "$_archive_rel")"
+      else
+        printf 'ticket-run: 收据替换: round %s → %s；首轮留存 %s\n' \
+          "$_old_round" "$_new_round" "$(basename -- "$_archive_rel")"
+      fi
     else
       printf 'ticket-run: 收据替换: round %s → %s（kind=%s 无首轮留存面）\n' \
         "$_old_round" "$_new_round" "$_kind"
@@ -1117,6 +1128,8 @@ conveyor_record() {
     printf 'ticket-run: 收据: %s\n' "$_target"
     exit 0
   fi
+  # 首写也须经 receipt_round 断言下界 ≥ 1（与替换分支同口径）；纯校验、无副作用，先于暂存。
+  receipt_round "$_receipt_abs" > /dev/null
   intent_record record started "$_receipt_abs" "$_kind"
   mkdir -p "$(dirname "$_target")" || die1 "收据目录创建失败: $(dirname "$_target")"
   _tmp="${_target}.ticket-run.tmp"
