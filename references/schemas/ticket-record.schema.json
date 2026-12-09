@@ -525,7 +525,8 @@
             "COMMIT_MESSAGE",
             "RECORD_FLIP_AUTHORIZATION",
             "SCOPE_CHECK_COMMAND",
-            "TICKET_ID"
+            "TICKET_ID",
+            "BUDGET"
           ],
           "description": "commit 阶段派发合同数据：键集恰为本 required 数组（镜像自 dispatch-contract.schema.json contract_fields.commit）（值为字符串；逐键非空白完整性归派发阶段 contract-build.sh 校验，收口事实不在开票时预填）。"
         }

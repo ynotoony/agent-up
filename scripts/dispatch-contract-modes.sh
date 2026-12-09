@@ -317,9 +317,13 @@ if not isinstance(intent, dict) or not isinstance(boundaries, dict):
 
 decisions = intent.get('decisions') or []
 values = {}
+_commit_budget_default = '步数上限：80；到线即收尾并报告未完成项；另起须带交接摘要（已完成项、未完成项、下一步，不重述全文）'
 for key in fields:
     if key == 'BUDGET':
-        values[key] = flat(boundaries.get('budget')) or '每段工具调用上限 80 次；到线先落盘 Checkpoint 再交接'
+        if stage == 'commit':
+            values[key] = flat(boundaries.get('budget')) or _commit_budget_default
+        else:
+            values[key] = flat(boundaries.get('budget')) or '每段工具调用上限 80 次；到线先落盘 Checkpoint 再交接'
         continue
     if key == 'BATCHING':
         values[key] = '每轮合并多操作；单次输出 ≤80 行；不重复跑全量'
