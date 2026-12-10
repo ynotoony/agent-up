@@ -34,6 +34,8 @@ usage() {
   --max-rounds <N>         轮次上限，缺省 60，取值 1..60，高于 60 即 exit 2
   --token-budget <N>       token 上限（≥0）；缺省 N/A。比较值只认计量器 usage JSON 的 totals.total
   --headless <mode>        auto（缺省，不可用回退对话派发并留痕）| required（不可用 exit 4）| off（强制回退）
+  --summarize-output <file>  诊断/验证模式：文件超 8 KiB 或 120 行时移入仓外日志目录并只回一行
+                           摘要（round/bytes/lines/路径），未超阈值原样输出；不执行阶段、不读票。
 执行器与用量源:
   AGENT_UP_WORKER_EXEC     宿主 headless 执行器绝对路径（可执行）。每轮调用：
                            <exec> --ticket <id> --phase <p> --contract <path> --round <N>
@@ -54,6 +56,58 @@ USAGE
 }
 
 die_usage() { printf 'worker-run: 错误：%s\n' "$*" >&2; exit 2; }
+
+OUTPUT_MAX_BYTES=8192
+OUTPUT_MAX_LINES=120
+
+# 大输出只回一行摘要＋仓外路径：原文移入 $TMPDIR/agent-up-worker/，摘要走 stdout，
+# 调用方按需重定向到 stderr（阶段执行时诊断只走 stderr）。
+summarize_output() {
+  # $1=源文件 $2=round $3=kind
+  _so_file=$1
+  _so_round=${2:-0}
+  _so_kind=${3:-worker}
+  [ -f "$_so_file" ] || { printf 'worker-run: 错误：输出文件不存在: %s\n' "$_so_file" >&2; return 2; }
+  _so_bytes=$(wc -c < "$_so_file" | tr -d ' ')
+  _so_lines=$(wc -l < "$_so_file" | tr -d ' ')
+  _so_dir=${TMPDIR:-/tmp}/agent-up-worker
+  case $_so_dir in
+    "$REPO_ROOT"/*) _so_dir=/tmp/agent-up-worker ;;
+    /*) ;;
+    *) _so_dir=/tmp/agent-up-worker ;;
+  esac
+  mkdir -p "$_so_dir" || { printf 'worker-run: FAIL: 仓外日志目录创建失败: %s\n' "$_so_dir" >&2; return 1; }
+  _so_ptr="$_so_dir/${TICKET:-worker}-${PHASE:-phase}-r${_so_round}-$(date +%Y%m%dT%H%M%S)-$$.log"
+  if ! mv "$_so_file" "$_so_ptr" 2>/dev/null; then
+    cp "$_so_file" "$_so_ptr" || { printf 'worker-run: FAIL: 原文落盘失败: %s\n' "$_so_ptr" >&2; return 1; }
+    rm -f "$_so_file"
+  fi
+  printf 'worker-run: 大输出摘要（%s）：round=%s bytes=%s lines=%s；原文：%s（仓外）\n' \
+    "$_so_kind" "$_so_round" "$_so_bytes" "$_so_lines" "$_so_ptr"
+  return 0
+}
+
+emit_executor_output() {
+  # $1=本轮输出临时文件 $2=kind；超阈值摘要，否则原样输出（调用方按需重定向）
+  _eo_file=$1
+  _eo_kind=${2:-executor}
+  _eo_bytes=$(wc -c < "$_eo_file" | tr -d ' ')
+  _eo_lines=$(wc -l < "$_eo_file" | tr -d ' ')
+  if [ "$_eo_bytes" -gt "$OUTPUT_MAX_BYTES" ] || [ "$_eo_lines" -gt "$OUTPUT_MAX_LINES" ]; then
+    summarize_output "$_eo_file" "${ROUNDS_USED:-0}" "$_eo_kind"
+  else
+    cat "$_eo_file"
+    rm -f "$_eo_file"
+  fi
+}
+
+# 诊断/验证模式：不进入阶段执行，只验证大输出指针契约。
+if [ "${1:-}" = '--summarize-output' ]; then
+  [ $# -ge 2 ] || die_usage '--summarize-output 缺值'
+  REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || REPO_ROOT=''
+  emit_executor_output "$2" verify || exit 1
+  exit 0
+fi
 
 TICKET=''
 PHASE=''
@@ -210,7 +264,8 @@ USAGE_NOTE=''
 USAGE_TOKENS=0
 USAGE_CALLS=0
 USAGE_KNOWN=0
-trap '[ -z "$USAGE_TMP" ] || rm -f "$USAGE_TMP"' EXIT HUP INT TERM
+ROUND_LOG=''
+trap '[ -z "$USAGE_TMP" ] || rm -f "$USAGE_TMP"; [ -z "$ROUND_LOG" ] || rm -f "$ROUND_LOG"' EXIT HUP INT TERM
 
 read_usage() {
   # 0＝可用（USAGE_TOKENS／USAGE_CALLS 已填）；1＝调用错误（exit 1）；2＝不可用（N/A）
@@ -391,8 +446,19 @@ while :; do
   fi
   ROUNDS_USED=$((ROUNDS_USED + 1))
   EXEC_RC=0
+  ROUND_LOG=$(mktemp "${TMPDIR:-/tmp}/worker-round.XXXXXX") || {
+    printf 'worker-run: FAIL: 本轮输出临时文件创建失败\n' >&2
+    exit 1
+  }
   ( cd "$REPO_ROOT" && AGENT_UP_WORKER_ACTIVE=1 "$EXEC_CMD" \
-      --ticket "$TICKET" --phase "$PHASE" --contract "$CONTRACT" --round "$ROUNDS_USED" ) >&2 || EXEC_RC=$?
+      --ticket "$TICKET" --phase "$PHASE" --contract "$CONTRACT" --round "$ROUNDS_USED" ) \
+    >"$ROUND_LOG" 2>&1 || EXEC_RC=$?
+  if ! emit_executor_output "$ROUND_LOG" executor >&2; then
+    printf 'worker-run: FAIL: 本轮输出指针化失败（原文保留在临时路径）: %s\n' "$ROUND_LOG" >&2
+    ROUND_LOG=''
+    exit 1
+  fi
+  ROUND_LOG=''
   case $EXEC_RC in
     0)
       LAST_RESULT="pass: executor exit 0（rounds=${ROUNDS_USED}）"

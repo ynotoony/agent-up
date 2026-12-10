@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `README.md` | 目录索引 | 载荷脚本索引：成员表、安装政策与 scripts-manual.md 指针。 |
 | `common-helpers.sh` | 共享错误处理库 | die1/die2/warn、resolve_repo_root、记录锁与只追加前缀原语；被 22 脚本 source。 | |
-| `usage-report.sh` | 多宿主用量计量器 | 四宿主（dsh zstd jsonl／opencode SQLite `message.data.tokens`／claude jsonl 含 sidechain／codex 累计快照）会话 token 用量只读计量：`--sessions`／`--session-id`／`--host`／`--sessions-dir`／`--store`／`--json`；源不可用 `status=unavailable` 且 exit 0 不伪造数字，参数错误 exit 2；`--json` 保持 `schema_version=1` 只增字段（逐条峰值 `peak_*`）；仓侧同名件为 `generate-mirrors.sh` 生成的镜像。 |
+| `usage-report.sh` | 多宿主用量计量器 | 四宿主（dsh zstd jsonl／opencode SQLite `message.data.tokens`／claude jsonl 含 sidechain／codex 累计快照）会话 token 用量只读计量：`--sessions`／`--session-id`／`--host`／`--sessions-dir`／`--store`／`--runs`／`--json`；源不可用 `status=unavailable` 且 exit 0 不伪造数字，参数错误 exit 2；`--json` 保持 `schema_version=1` 只增字段（逐条峰值 `peak_*`；`--runs` 按票聚合 billed_input 与峰值，缺 usage 记 N/A+reason）；仓侧同名件为 `generate-mirrors.sh` 生成的镜像。 |
 | `rules-lexer.sh` | 规则表共享词法器 | 规则表词法器唯一实现；package-only，不落仓侧镜像。 |
 | `dp-load-rules.sh` | delivery.rules 共享解析库 | delivery.rules 唯一解析实现＋版本单源；缺件或漂移 fail-closed。 |
 | `json-validator.py` | 唯一 JSON 引擎 | 脚本层唯一 JSON 引擎：ticket/grade/run/json/ticket-check/schema 模式。 |
@@ -45,7 +45,7 @@
 | `install-policy.rules` | 安装政策数据表 | 安装政策唯一承载：ip_gate/ip_file/ip_data/ip_scaffold 门控与落位、ip_ignore 目标忽略项补缺；脚手架件缺失才补位、存在即跳过。 |
 | `retired-files.rules` | 退役件墓碑数据表 | 退役分发件唯一登记面：rf_file 行表（件名＋退役波次＋去向）；upgrade-check 查表，缺件 N/A、坏行 fail-closed。 |
 | `enum-parity.rules` | 受控词表对照数据表 | 四组受控词表（票状态/提交类型/车道/定级）权威源与载体登记：ep_group/ep_source/ep_carrier 行表；upgrade-check 抽取后双向比对，抽取失败 fail-closed。 |
-| `project-dashboard.html` | 本地项目仪表盘 | 单文件只读仪表盘：零网络零依赖，读模块图、索引与卡片。 |
+| `project-dashboard.html` | 本地项目仪表盘 | 单文件只读仪表盘：零网络零依赖，读模块图、索引与卡片；卡片详情展示每票 billed input 与单次峰值（同源 `facts/requirements/runs/*.json` 的 `usage.tokens_total`，缺 usage 显式 N/A）。 |
 | `ticket-ops.sh` | 票务运维脚本 | 票务单入口：open/authorize/take/flip-index 等，索引单写；见 scripts-manual.md |
 | `ledger-append.sh` | 记录层账本写入方 | changes.jsonl 唯一写入方：行型校验＋持锁追加单点。 |
 | `checkpoint-write.sh` | Checkpoint 写入方 | User Review Checkpoint 唯一写入方（md 追加／json 独立件）；见 scripts-manual.md |
@@ -64,7 +64,8 @@
 | `impact-scan.sh` | 派发前影响扫描入口 | 只读扫描：解析提交门禁映射源的路径分支块（不另存映射表），输出受影响套件／登记文档／既有夹具；映射未命中写「未识别」；零写入。 |
 | `contract-build.sh` | 派发合同渲染器 | 按票面 dispatch 渲染派发合同；--derive 两段式派生。 |
 | `ticket-run.sh` | 主 agent 编排入口（可恢复协调器） | 可恢复协调器：含 next、verify-dispatch 与 verify-full（完整副本全量检验台，全量经同目录 check-batch.sh 一次调用）；`--worker process` 把 implementation/review 交给 worker-run 并只输出一行 run record 路径；见 scripts-manual.md |
-| `worker-run.sh` | 阶段执行进程隔离入口 | 按票与阶段监督 headless 执行器：轮次（缺省 60，上限 60）与 token 预算（只认 usage-report `totals.total`，源不可用 N/A+reason）到线即终止并落 `checkpoint.<phase>`（verdict=PARTIAL）；stdout 恰一行 run record 路径；headless 不可用按 auto/off 回退对话派发并留痕，required 则 exit 4；不改票状态/索引/投影/账本、不执行 Git 写、不嵌套 worker。 |
+| `worker-run.sh` | 阶段执行进程隔离入口 | 按票与阶段监督 headless 执行器：轮次（缺省 60，上限 60）与 token 预算（只认 usage-report `totals.total`，源不可用 N/A+reason）到线即终止并落 `checkpoint.<phase>`（verdict=PARTIAL）；stdout 恰一行 run record 路径；执行器输出超 8 KiB 或 120 行只回一行摘要＋仓外日志路径（`--summarize-output` 可独立验证）；headless 不可用按 auto/off 回退对话派发并留痕，required 则 exit 4；不改票状态/索引/投影/账本、不执行 Git 写、不嵌套 worker。 |
+| `worker-config` | worker 启动配置目录 | 启动提示、工具白名单、启动读取集清单、固定基线与阈值（`threshold_chars=15000`）及 `measure-startup.sh` 可执行测量；缺件记 N/A+reason。 |
 | `check-batch.sh` | 批量检查单入口 | `--group` 按规则表行序把一组检查收进一次调用：stdout 恰一行结论＋日志绝对路径，完整输出落仓外日志；任一命令非零即非零退出并指名首条失败；未知组/空组 exit 2；零网络、仓内零写入；见 scripts-manual.md |
 | `check-batch.rules` | 批量检查默认规则表 | `cb_group` 组声明＋`cb_cmd` 组名/标签/单引号命令文本；check-batch.sh 同目录缺省查找（缺件 exit 2），项目级叠加表 `check-batch.project.rules` 接在其后；见 scripts-manual.md |
 | `ticket-audit.sh` | 证据审计引擎 | 审查收据只读审计：P01–P11 逐谓词判定＋操作面裁决；见 scripts-manual.md |

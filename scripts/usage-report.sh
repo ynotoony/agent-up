@@ -1,6 +1,6 @@
 #!/bin/sh
-# Input: 会话 id 或 glob 清单（--sessions <id|glob>[,...] 或 --session-id <id>，可重复；glob 支持 * ? [ ]，在已解析会话条目上展开、字典序去重、无命中 exit 2）、可选 --host <auto|dsh|opencode|claude|codex>、可选 --sessions-dir <dir>、可选 --store <path>、可选 --json；缺省源按 DSH_HOME/sessions/--<cwd 编码>-- 推导（cwd 的 / 全部换 - 并去掉首 - 后两端各包 --）。
-# Output: 逐会话与合计的 token 用量统计：--json 输出单行 JSON{schema_version:1,generated_at,status:ok|unavailable,host?,reason?,totals:{calls,input,cache_read,output,total,peak_input,peak_cache_read,peak_output,peak_total,peak_at},sessions:[{id,host,mode,calls,input,cache_read,output,total,peak_input,peak_cache_read,peak_output,peak_total,peak_at}]}（旧五键语义不变，只增字段）；默认输出人类可读行。源不可用（目录缺失、日志损坏、SQLite 不可读、无匹配会话）→status=unavailable 且 exit 0（fail-open，不伪造数字）；参数错误 exit 2。
+# Input: 会话 id 或 glob 清单（--sessions <id|glob>[,...] 或 --session-id <id>，可重复；glob 支持 * ? [ ]，在已解析会话条目上展开、字典序去重、无命中 exit 2）、可选 --host <auto|dsh|opencode|claude|codex>、可选 --sessions-dir <dir>、可选 --store <path>、可选 --json；或按票聚合模式 --runs <runs-dir>（读 facts/requirements/runs/*.json 的 task 与 usage.tokens_total）；缺省源按 DSH_HOME/sessions/--<cwd 编码>-- 推导（cwd 的 / 全部换 - 并去掉首 - 后两端各包 --）。
+# Output: 逐会话与合计的 token 用量统计：--json 输出单行 JSON{schema_version:1,generated_at,status:ok|unavailable,host?,reason?,totals:{calls,input,cache_read,output,peak_input,peak_cache_read,peak_output,peak_total,peak_at},sessions:[{id,host,mode,calls,input,cache_read,output,total,peak_input,peak_cache_read,peak_output,peak_total,peak_at}]}（旧五键语义不变，只增字段）；--runs 模式输出 {schema_version:1,generated_at,status,mode:"runs",tickets:[{ticket,runs,with_usage,without_usage,data_complete,billed_input,peak_billed_input,peak_run,billed_input_basis,observed_billed_input?,reason?}],totals:{tickets,runs,with_usage,without_usage,data_complete,billed_input,peak_billed_input,observed_billed_input?}}，billed_input＝该票 run record usage.tokens_total 求和、峰值＝单次 run 最大值；任一 run 缺 usage 即 data_complete=false 且该票记 N/A+reason（部分可用观测值另记 observed_billed_input，不计为每票成本）；默认输出人类可读行。源不可用（目录缺失、日志损坏、SQLite 不可读、无匹配会话）→status=unavailable 且 exit 0（fail-open，不伪造数字）；参数错误 exit 2。
 # Pos: 包侧多宿主用量计量器（仓侧 rules/implementation/scripts/usage-report.sh 为本件的镜像生成物，由 dev/tools/generate-mirrors.sh 生成，不得手改）：dsh 读 session.v4.jsonl.zstd 的 type=assistant/message data.usage 三键、opencode 读 SQLite message.data.tokens（先复制库与 -wal 到临时目录读副本，源目录零写入）、claude 读 *.jsonl 的 message.usage 并按 message.id 去重（含 sidechain）、codex 读累计快照取最终值并按快照去重；只读宿主存储，零写入、零网络、不输出会话正文。
 
 set -eu
@@ -20,6 +20,9 @@ usage() {
                        dsh｜opencode｜claude｜codex
   --sessions-dir <dir> 会话源目录；缺省按 DSH_HOME/sessions/--<cwd 编码>-- 推导
   --store <path>       显式源（opencode 的 SQLite 库文件、claude/codex 的 jsonl 文件或目录）
+  --runs <dir>         按票聚合模式：读 <dir>/*.json run record 的 task 与 usage.tokens_total，
+                       输出每票 billed_input 与单次峰值；任一 run 缺 usage 即该票 N/A+reason
+                       （部分可用观测值记 observed_billed_input，不计为每票成本）。与 --sessions 互斥
   --json               输出单行 JSON（schema_version=1）
   -h / --help          打印本用法
 宿主口径:
@@ -48,6 +51,7 @@ sessions_dir=''
 store=''
 host=auto
 json_out=0
+runs_dir=''
 while [ $# -gt 0 ]; do
   case $1 in
     -h|--help) usage; exit 0 ;;
@@ -71,6 +75,11 @@ while [ $# -gt 0 ]; do
       store=$2
       shift 2
       ;;
+    --runs)
+      [ $# -ge 2 ] || die2 '--runs 缺值'
+      runs_dir=$2
+      shift 2
+      ;;
     --host)
       [ $# -ge 2 ] || die2 '--host 缺值'
       host=$2
@@ -80,7 +89,13 @@ while [ $# -gt 0 ]; do
     *) die2 "未知参数: $1（-h 见用法）" ;;
   esac
 done
-[ -n "$ids_raw" ] || die2 '缺少 --sessions 或 --session-id（会话 id 须由派发方显式传入）'
+if [ -n "$runs_dir" ]; then
+  [ -z "$ids_raw" ] || die2 '--runs 与 --sessions/--session-id 互斥'
+  [ -z "$sessions_dir" ] || die2 '--runs 与 --sessions-dir 互斥'
+  [ -z "$store" ] || die2 '--runs 与 --store 互斥'
+else
+  [ -n "$ids_raw" ] || die2 '缺少 --sessions、--session-id 或 --runs（会话 id 须由派发方显式传入）'
+fi
 case $host in
   auto|dsh|opencode|claude|codex) ;;
   *) die2 "未知宿主: ${host}（auto|dsh|opencode|claude|codex）" ;;
@@ -99,7 +114,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 rc=0
-python3 - "$generated_at" "$ids_raw" "$sessions_dir" "$store" "$host" "$json_out" <<'PY' || rc=$?
+python3 - "$generated_at" "$ids_raw" "$sessions_dir" "$store" "$host" "$json_out" "$runs_dir" <<'PY' || rc=$?
 import fnmatch
 import json
 import os
@@ -700,9 +715,11 @@ def collect(ids_raw, base, host_req):
     return host, sessions, totals
 
 
-def emit_unavailable(generated_at, reason, host, json_out):
+def emit_unavailable(generated_at, reason, host, json_out, mode=None):
     if json_out:
         obj = {'schema_version': 1, 'generated_at': generated_at, 'status': 'unavailable'}
+        if mode:
+            obj['mode'] = mode
         if host:
             obj['host'] = host
         obj['reason'] = reason
@@ -737,9 +754,155 @@ def emit_ok(generated_at, host, sessions, totals, json_out):
                         totals['peak_at'] if totals['peak_at'] is not None else 'N/A'))
 
 
+TASK_TICKET_RE = re.compile(r'(?:^|/)facts/requirements/tickets/([0-9]{2,}-[a-z0-9-]+)\.json')
+
+
+def ticket_from_record(rec):
+    task = rec.get('task')
+    if isinstance(task, str):
+        match = TASK_TICKET_RE.search(task)
+        if match:
+            return match.group(1)
+    ticket = rec.get('ticket')
+    if isinstance(ticket, str) and ID_PAT.match(ticket):
+        return ticket
+    return None
+
+
+def run_usage_total(rec):
+    usage = rec.get('usage')
+    if not isinstance(usage, dict):
+        return None, 'run record 缺 usage'
+    total = usage.get('tokens_total')
+    if isinstance(total, bool) or not isinstance(total, int) or total < 0:
+        return None, 'usage.tokens_total 非非负整数'
+    return total, None
+
+
+def collect_runs(runs_dir):
+    if not os.path.isdir(runs_dir):
+        raise Unavailable('runs 目录不存在: %s' % runs_dir)
+    try:
+        names = sorted(name for name in os.listdir(runs_dir) if name.endswith('.json'))
+    except OSError:
+        raise Unavailable('runs 目录不可读: %s' % runs_dir)
+    groups = {}
+    warnings = []
+    for name in names:
+        path = os.path.join(runs_dir, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding='utf-8') as handle:
+                rec = json.load(handle)
+        except (OSError, ValueError, UnicodeDecodeError):
+            warnings.append('run record 不可解析，已跳过: %s' % name)
+            continue
+        if not isinstance(rec, dict):
+            warnings.append('run record 顶层不是对象，已跳过: %s' % name)
+            continue
+        ticket = ticket_from_record(rec)
+        if ticket is None:
+            warnings.append('run record 无法归属票，已跳过: %s' % name)
+            continue
+        group = groups.setdefault(ticket, {
+            'ticket': ticket, 'runs': 0, 'with_usage': 0, 'without_usage': 0,
+            'total': 0, 'peak': None, 'peak_run': None, 'reasons': []})
+        group['runs'] += 1
+        total, reason = run_usage_total(rec)
+        if total is None:
+            group['without_usage'] += 1
+            group['reasons'].append('%s：%s' % (name, reason))
+            continue
+        group['with_usage'] += 1
+        group['total'] += total
+        if group['peak'] is None or total > group['peak']:
+            group['peak'] = total
+            group['peak_run'] = rec.get('run_id') if isinstance(rec.get('run_id'), str) else name[:-len('.json')]
+    tickets = []
+    tot_runs = tot_with = tot_without = tot_billed = 0
+    tot_peak = None
+    for ticket in sorted(groups):
+        group = groups[ticket]
+        tot_runs += group['runs']
+        tot_with += group['with_usage']
+        tot_without += group['without_usage']
+        row = {
+            'ticket': ticket,
+            'runs': group['runs'],
+            'with_usage': group['with_usage'],
+            'without_usage': group['without_usage'],
+            'billed_input_basis': 'usage.tokens_total',
+        }
+        complete = group['without_usage'] == 0
+        row['data_complete'] = complete
+        if group['with_usage'] and complete:
+            row['billed_input'] = group['total']
+            row['peak_billed_input'] = group['peak']
+            row['peak_run'] = group['peak_run']
+            tot_billed += group['total']
+            if tot_peak is None or group['peak'] > tot_peak:
+                tot_peak = group['peak']
+        else:
+            row['billed_input'] = 'N/A'
+            row['peak_billed_input'] = 'N/A'
+            row['peak_run'] = 'N/A'
+            if group['with_usage']:
+                row['observed_billed_input'] = group['total']
+                tot_billed += group['total']
+        if group['without_usage']:
+            row['reason'] = '缺 usage 的 run record %d 张（%s）' % (
+                group['without_usage'], '；'.join(group['reasons']))
+        tickets.append(row)
+    complete_all = all(row['data_complete'] for row in tickets)
+    totals = {
+        'tickets': len(tickets),
+        'runs': tot_runs,
+        'with_usage': tot_with,
+        'without_usage': tot_without,
+        'data_complete': complete_all,
+        'billed_input': tot_billed if (tot_with and complete_all) else 'N/A',
+        'peak_billed_input': tot_peak if (tot_with and complete_all) else 'N/A',
+    }
+    if not complete_all and tot_with:
+        totals['observed_billed_input'] = tot_billed
+    return tickets, totals, warnings
+
+
+def emit_runs(generated_at, runs_dir, json_out):
+    try:
+        tickets, totals, warnings = collect_runs(runs_dir)
+    except Unavailable as exc:
+        emit_unavailable(generated_at, str(exc), None, json_out, mode='runs')
+        return 0
+    if json_out:
+        obj = {'schema_version': 1, 'generated_at': generated_at, 'status': 'ok',
+               'mode': 'runs', 'tickets': tickets, 'totals': totals}
+        if warnings:
+            obj['warnings'] = warnings
+        sys.stdout.write(json.dumps(obj, ensure_ascii=False, separators=(',', ':')) + '\n')
+        return 0
+    for row in tickets:
+        sys.stdout.write('%s: 票 %s: runs=%d billed_input=%s peak_billed_input=%s peak_run=%s\n'
+                         % (PROG, row['ticket'], row['runs'], row['billed_input'],
+                            row['peak_billed_input'], row['peak_run']))
+        if row.get('reason'):
+            sys.stdout.write('%s: 票 %s N/A 原因: %s\n' % (PROG, row['ticket'], row['reason']))
+    sys.stdout.write('%s: runs 合计: tickets=%d runs=%d billed_input=%s peak_billed_input=%s\n'
+                     % (PROG, totals['tickets'], totals['runs'], totals['billed_input'],
+                        totals['peak_billed_input']))
+    sys.stdout.write('%s: 口径: billed_input＝run record usage.tokens_total 求和；峰值＝单次 run 最大值\n' % PROG)
+    if warnings:
+        for warning in warnings:
+            sys.stdout.write('%s: 警告：%s\n' % (PROG, warning))
+    return 0
+
+
 def main(argv):
-    generated_at, ids_raw, sessions_dir, store, host_req, json_out = argv
+    generated_at, ids_raw, sessions_dir, store, host_req, json_out, runs_dir = argv
     json_out = json_out == '1'
+    if runs_dir:
+        return emit_runs(generated_at, runs_dir, json_out)
     host = None
     try:
         base = resolve_base(store, sessions_dir)
@@ -754,6 +917,6 @@ def main(argv):
     return 0
 
 
-sys.exit(main(sys.argv[1:7]))
+sys.exit(main(sys.argv[1:8]))
 PY
 exit "$rc"

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "unit": "utf8_chars",
+  "description": "worker 启动固定底噪：固定读取集逐件 UTF-8 字符数之和；chars>threshold_chars 即机械判红。",
+  "baseline_chars": {
+    "implementation": 13166,
+    "review": 13064,
+    "commit": 12397
+  },
+  "threshold_chars": 15000,
+  "historical_chars": 46800,
+  "historical_source": "issue #6.2/.4 实测固定底噪约 4.68 万；阈值取 issue 建议的约 1.5 万量级。",
+  "measure_command": "sh agent-up/scripts/worker-config/measure-startup.sh --phase implementation --repo-root . --json",
+  "measure_command_note": "仓内测量用 --repo-root 指向当前仓库根；包根缺省取脚本上两级，可用 --pkg-root 显式指定。",
+  "unavailable_policy": "启动读取件缺失、profile 损坏或 python3 不可用：status=unavailable，输出 N/A + reason，exit 0；不以 0 或猜测值顶替。",
+  "files_note": "读取集见 context-manifest.txt；package: 相对本目录，repo:/role: 相对仓库根。"
+}

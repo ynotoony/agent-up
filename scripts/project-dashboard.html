@@ -180,11 +180,13 @@
   var READ_PLAN = {
     moduleMap: ['facts', 'project', 'architecture', 'module-map.json'],
     index: ['facts', 'requirements', 'tickets', 'index.json'],
-    ticketsDir: ['facts', 'requirements', 'tickets']
+    ticketsDir: ['facts', 'requirements', 'tickets'],
+    runsDir: ['facts', 'requirements', 'runs']
   };
   var MAP_LABEL = READ_PLAN.moduleMap.join('/');
   var INDEX_LABEL = READ_PLAN.index.join('/');
   var TICKETS_LABEL = READ_PLAN.ticketsDir.join('/');
+  var RUNS_LABEL = READ_PLAN.runsDir.join('/');
 
   var EXCLUDED_EXACT = { 'README.md': true, 'progress-current.md': true, 'index.json': true };
   var EXCLUDED_SUFFIX = ['-review-checkpoint.md', '-implementation-checkpoint.md'];
@@ -639,7 +641,90 @@
       parts.push(file.name + '|' + (file.error ? 'E:' + file.error : 'T:' + file.text));
     });
     if (snapshot.ticketsError) parts.push('ticketsError|' + snapshot.ticketsError);
+    parts.push('runs|' + ((snapshot.runs || []).length));
+    (snapshot.runs || []).forEach(function (file) {
+      parts.push(file.name + '|' + (file.error ? 'E:' + file.error : 'T:' + file.text));
+    });
+    if (snapshot.runsError) parts.push('runsError|' + snapshot.runsError);
     return hashText(parts.join('\u0001'));
+  }
+
+  var RUN_TASK_RE = /facts\/requirements\/tickets\/([0-9]{2,}-[a-z0-9-]+)\.json/;
+
+  function ticketFromRunRecord(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    if (typeof value.task === 'string') {
+      var match = RUN_TASK_RE.exec(value.task);
+      if (match) return match[1];
+    }
+    if (typeof value.ticket === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value.ticket)) return value.ticket;
+    return null;
+  }
+
+  function aggregateRunCosts(runs) {
+    var byTicket = {};
+    var warnings = [];
+    (runs || []).forEach(function (file) {
+      if (!file || typeof file.name !== 'string') return;
+      if (file.error) {
+        warnings.push(RUNS_LABEL + '/' + file.name + '：' + file.error);
+        return;
+      }
+      var parsed = parseJson(file.text);
+      if (!parsed.ok) {
+        warnings.push(RUNS_LABEL + '/' + file.name + '：' + parsed.error);
+        return;
+      }
+      var value = parsed.value;
+      var ticket = ticketFromRunRecord(value);
+      if (!ticket) {
+        warnings.push(RUNS_LABEL + '/' + file.name + '：无法归属票（缺 task 路径或 ticket 字段）');
+        return;
+      }
+      var entry = byTicket[ticket];
+      if (!entry) {
+        entry = {
+          ticket: ticket,
+          runs: 0,
+          withUsage: 0,
+          withoutUsage: 0,
+          billedInput: 0,
+          peakBilledInput: 0,
+          peakRun: '',
+          reasons: []
+        };
+        byTicket[ticket] = entry;
+      }
+      entry.runs += 1;
+      var usage = value && value.usage;
+      var total = usage && typeof usage === 'object' && !Array.isArray(usage) ? usage.tokens_total : null;
+      if (typeof total !== 'number' || !isFinite(total) || total < 0 || Math.floor(total) !== total) {
+        entry.withoutUsage += 1;
+        entry.reasons.push(file.name + '：缺 usage 或 tokens_total 非非负整数');
+        return;
+      }
+      entry.withUsage += 1;
+      entry.billedInput += total;
+      if (entry.peakRun === '' || total > entry.peakBilledInput) {
+        entry.peakBilledInput = total;
+        entry.peakRun = typeof value.run_id === 'string' ? value.run_id : file.name.replace(/\.json$/i, '');
+      }
+    });
+    Object.keys(byTicket).forEach(function (ticket) {
+      var entry = byTicket[ticket];
+      entry.dataComplete = entry.withoutUsage === 0;
+      entry.billedInputAvailable = entry.withUsage > 0 && entry.dataComplete;
+      if (!entry.billedInputAvailable) {
+        if (entry.withUsage > 0) entry.observedBilledInput = entry.billedInput;
+        entry.billedInput = 'N/A';
+        entry.peakBilledInput = 'N/A';
+        entry.peakRun = 'N/A';
+      }
+      if (entry.withoutUsage > 0) {
+        entry.reason = '缺 usage 的 run record ' + entry.withoutUsage + ' 张（' + entry.reasons.join('；') + '）';
+      }
+    });
+    return { tickets: byTicket, warnings: warnings, runsLabel: RUNS_LABEL };
   }
 
   function buildViewModel(snapshot) {
@@ -677,6 +762,10 @@
       warnings.push(MAP_LABEL + '：' + graph.dangling.length + ' 条边指向未出现在 nodes 的引用（依赖查看中列为未解析引用）');
     }
     if (source.ticketsError) warnings.push(source.ticketsError);
+    if (source.runsError) warnings.push(source.runsError);
+
+    var runCosts = aggregateRunCosts(source.runs || []);
+    runCosts.warnings.forEach(function (item) { warnings.push(item); });
 
     var cards = [];
     var byId = {};
@@ -732,6 +821,17 @@
         warnings.push(card.id + '：' + INDEX_LABEL + ' 未登记该卡片');
       }
       buildSearchText(card);
+      card.cost = runCosts.tickets[card.id] || {
+        ticket: card.id,
+        runs: 0,
+        withUsage: 0,
+        withoutUsage: 0,
+        billedInput: 'N/A',
+        peakBilledInput: 'N/A',
+        peakRun: 'N/A',
+        billedInputAvailable: false,
+        reason: '无 run record'
+      };
       statusCounts[card.status] = (statusCounts[card.status] || 0) + 1;
       if (byId[card.id]) {
         card.warnings.push('同 id 卡片重复：' + byId[card.id].fileName);
@@ -773,6 +873,7 @@
       cards: cards,
       cardsById: byId,
       orphans: orphans,
+      costs: runCosts.tickets,
       statuses: statuses,
       warnings: warnings,
       conflicts: cards.filter(function (card) { return !!card.statusConflict; }),
@@ -780,6 +881,8 @@
         cards: cards.length,
         invalidCards: cards.filter(function (card) { return card.invalid; }).length,
         indexed: cards.filter(function (card) { return card.indexed; }).length,
+        costedCards: cards.filter(function (card) { return card.cost && card.cost.billedInputAvailable; }).length,
+        costMissingCards: cards.filter(function (card) { return !(card.cost && card.cost.billedInputAvailable); }).length,
         nodes: graph.ok ? graph.nodes.length : 0,
         edges: graph.ok ? graph.edges.length : 0
       }
@@ -823,7 +926,9 @@
       moduleMap: current && current.moduleMap ? { text: current.moduleMap.text, error: current.moduleMap.error } : { text: null, error: null },
       index: current && current.index ? { text: current.index.text, error: current.index.error } : { text: null, error: null },
       tickets: current && Array.isArray(current.tickets) ? current.tickets.slice() : [],
-      ticketsError: current ? current.ticketsError : null
+      ticketsError: current ? current.ticketsError : null,
+      runs: current && Array.isArray(current.runs) ? current.runs.slice() : [],
+      runsError: current ? current.runsError : null
     };
     (changes || []).forEach(function (change) {
       if (!change || typeof change.name !== 'string') return;
@@ -851,7 +956,9 @@
       moduleMap: { text: null, error: null },
       index: { text: null, error: null },
       tickets: [],
-      ticketsError: null
+      ticketsError: null,
+      runs: [],
+      runsError: null
     };
     function readInto(slot, segments) {
       return Promise.resolve().then(function () {
@@ -890,6 +997,33 @@
         });
         return chain;
       })
+      .then(function () {
+        if (typeof source.listRuns !== 'function') return [];
+        return Promise.resolve().then(function () { return source.listRuns(); }).then(function (names) {
+          return (names || []).filter(function (name) { return /\.json$/i.test(name); }).sort();
+        }, function (err) {
+          snapshot.runsError = '无法列出 ' + RUNS_LABEL + '：' + errorMessage(err);
+          return [];
+        });
+      })
+      .then(function (names) {
+        var chain = Promise.resolve();
+        names.forEach(function (name) {
+          chain = chain.then(function () {
+            var item = { name: name, text: null, error: null };
+            return Promise.resolve().then(function () {
+              return source.readText(READ_PLAN.runsDir.concat([name]));
+            }).then(function (text) {
+              item.text = typeof text === 'string' ? text : plainText(text);
+            }, function (err) {
+              item.error = errorMessage(err);
+            }).then(function () {
+              snapshot.runs.push(item);
+            });
+          });
+        });
+        return chain;
+      })
       .then(function () { return snapshot; });
   }
 
@@ -898,6 +1032,7 @@
     MAP_LABEL: MAP_LABEL,
     INDEX_LABEL: INDEX_LABEL,
     TICKETS_LABEL: TICKETS_LABEL,
+    RUNS_LABEL: RUNS_LABEL,
     isCardFileName: isCardFileName,
     cardIdFromFileName: cardIdFromFileName,
     formatFromFileName: formatFromFileName,
@@ -920,6 +1055,7 @@
     layoutGraph: layoutGraph,
     hashText: hashText,
     fingerprintSnapshot: fingerprintSnapshot,
+    aggregateRunCosts: aggregateRunCosts,
     buildViewModel: buildViewModel,
     filterCards: filterCards,
     cardMatchesFilter: cardMatchesFilter,
@@ -1057,6 +1193,27 @@
             return step();
           });
       },
+      listRuns: function () {
+        return directoryHandle.getDirectoryHandle('facts', { create: false })
+          .then(function (facts) { return facts.getDirectoryHandle('requirements', { create: false }); })
+          .then(function (requirements) { return requirements.getDirectoryHandle('runs', { create: false }); })
+          .then(function (runs) {
+            var names = [];
+            var iterator = runs.entries();
+            function step() {
+              return iterator.next().then(function (result) {
+                if (result.done) {
+                  names.sort();
+                  return names;
+                }
+                var entry = result.value;
+                if (entry && entry[1] && entry[1].kind === 'file') names.push(entry[0]);
+                return step();
+              });
+            }
+            return step();
+          });
+      },
       readText: function (segments) {
         var directory = directoryHandle;
         var chain = Promise.resolve(directory);
@@ -1089,6 +1246,10 @@
       if (state.model.conflicts.length > 0) parts.push('状态冲突 ' + state.model.conflicts.length + ' 处');
       if (state.model.degraded) parts.push('索引不可用：' + state.model.counts.cards + ' 张卡状态非权威（按正文或未知）');
       if (state.model.counts.invalidCards > 0) parts.push('损坏卡片 ' + state.model.counts.invalidCards + ' 张');
+      if (state.model.counts.costedCards > 0 || state.model.counts.costMissingCards > 0) {
+        parts.push('成本可聚合 ' + state.model.counts.costedCards + ' 张' +
+          (state.model.counts.costMissingCards > 0 ? '，缺数据 ' + state.model.counts.costMissingCards + ' 张' : ''));
+      }
     }
     if (state.lastOkAt) parts.push('最后成功读取 ' + core.formatTime(state.lastOkAt));
     if (state.refreshing) parts.push('正在重读…');
@@ -1352,6 +1513,19 @@
     var list = make('dl');
     addDefinition(list, '索引状态', card.indexStatus || '未登记');
     addDefinition(list, '卡片正文状态', card.declaredStatus || '—');
+    var cost = card.cost;
+    if (cost && cost.billedInputAvailable) {
+      addDefinition(list, '每票 billed input', String(cost.billedInput) + '（' + cost.runs + ' 条 run record）');
+      addDefinition(list, '单次峰值 billed input', String(cost.peakBilledInput) + '（' + (cost.peakRun || '—') + '）');
+    } else {
+      var costNote = cost && cost.reason ? cost.reason : '';
+      if (cost && typeof cost.observedBilledInput === 'number') {
+        costNote += (costNote ? '；' : '') + '已观测 ' + cost.observedBilledInput + '，未计为每票成本';
+      }
+      addDefinition(list, '每票 billed input', 'N/A' + (costNote ? '（' + costNote + '）' : ''));
+      addDefinition(list, '单次峰值 billed input', 'N/A');
+    }
+    addDefinition(list, '成本数据源', core.RUNS_LABEL + '/*.json 的 usage.tokens_total');
     addDefinition(list, 'Complexity', card.complexity || '—');
     addDefinition(list, 'Kind', card.kind || '—');
     addDefinition(list, 'Blocked by', card.blockedBy.join('、') || '—');

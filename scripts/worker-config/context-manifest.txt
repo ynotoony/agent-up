@@ -1,0 +1,7 @@
+# worker 启动固定读取集（测量口径；一行一件，路径相对仓库根）
+# {phase} 由 measure-startup.sh 按 implementation|review|commit 展开。
+package:worker-prompt.md
+package:toolset.txt
+repo:AGENTS.md
+repo:rules/core.md
+role:rules/implementation/roles/{phase}.md
