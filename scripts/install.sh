@@ -919,7 +919,7 @@ for row in $plan; do
         printf 'install: MODE-FIX: %s（内容一致；权限位 %s -> %s 按源件对齐）\n' "$rel" "$_sm_from" "$_sm_to"
         printf '权限\t%s\t%s -> %s\n' "$rel" "$_sm_from" "$_sm_to" >> "$tmp_changes"
       elif [ "$_sm_rc" -eq 2 ]; then
-        install_fail "$rel" "权限位按源件对齐失败（chmod 被拒；包内基线 $p）"
+        install_fail "$rel" "权限位按源件对齐失败（chmod 被拒；包内基线 ${p}）"
       fi
       # 幂等跳过件在「本次确有写入」的锁写轮次中一并记指纹（锁丢失/损坏时可借任一
       # 变更轮重建全集记录；零变化轮次不进锁写段，见下方零变化提前返回）。
@@ -933,11 +933,11 @@ for row in $plan; do
       fi
     elif [ "$follow_lag" -eq 1 ] && grep -Fxq "$rel" "$tmp_lag"; then
       if ! install_backup "$rel"; then
-        install_fail "$rel" "跟新前备份原文件失败（备份目录 $backup_root_rel）"
+        install_fail "$rel" "跟新前备份原文件失败（备份目录 ${backup_root_rel}）"
       fi
       printf '%s\n' "$rel|$backup_dir/$rel" >> "$tmp_replaced"
       if ! install_put "$src" "$dst"; then
-        install_fail "$rel" "复制或 cmp 核验失败（包内基线 $p）"
+        install_fail "$rel" "复制或 cmp 核验失败（包内基线 ${p}）"
       fi
       printf 'install: FOLLOW-LAG: %s（滞后件跟新：装机指纹一致，原文件已备份: %s；覆盖为包新基线）\n' "$base" "$backup_root_rel/$rel"
       updated=$((updated + 1))
@@ -953,7 +953,7 @@ for row in $plan; do
       fi
     else
       if ! install_backup "$rel"; then
-        install_fail "$rel" "保留件备份原文件失败（备份目录 $backup_root_rel）"
+        install_fail "$rel" "保留件备份原文件失败（备份目录 ${backup_root_rel}）"
       fi
       printf 'install: 保留: %s（与包内基线不同；未覆盖；原文件已备份: %s）\n' "$rel" "$backup_root_rel/$rel"
       preserved=$((preserved + 1))
@@ -961,7 +961,7 @@ for row in $plan; do
     fi
   else
     if ! install_put "$src" "$dst"; then
-      install_fail "$rel" "复制或 cmp 核验失败（包内基线 $p）"
+      install_fail "$rel" "复制或 cmp 核验失败（包内基线 ${p}）"
     fi
     printf '%s\n' "$rel" >> "$tmp_created"
     printf 'install: OK: %s -> %s（lifecycle %s；门控 %s；%s）\n' "$p" "$dst" "$lc" "$gates" "$note"
@@ -1009,7 +1009,7 @@ for row in $plan_data; do
         printf 'install: MODE-FIX: %s（内容一致；权限位 %s -> %s 按源件对齐）\n' "$tgt" "$_sm_from" "$_sm_to"
         printf '权限\t%s\t%s -> %s\n' "$tgt" "$_sm_from" "$_sm_to" >> "$tmp_changes"
       elif [ "$_sm_rc" -eq 2 ]; then
-        install_fail "$tgt" "权限位按源件对齐失败（chmod 被拒；包内基线 $p）"
+        install_fail "$tgt" "权限位按源件对齐失败（chmod 被拒；包内基线 ${p}）"
       fi
       if [ "$lock_enabled" -eq 1 ]; then
         if _fp=$(sha256_of "$src"); then
@@ -1021,11 +1021,11 @@ for row in $plan_data; do
       fi
     elif [ "$follow_lag" -eq 1 ] && grep -Fxq "$tgt" "$tmp_lag"; then
       if ! install_backup "$tgt"; then
-        install_fail "$tgt" "跟新前备份原文件失败（备份目录 $backup_root_rel）"
+        install_fail "$tgt" "跟新前备份原文件失败（备份目录 ${backup_root_rel}）"
       fi
       printf '%s\n' "$tgt|$backup_dir/$tgt" >> "$tmp_replaced"
       if ! install_put "$src" "$dst"; then
-        install_fail "$tgt" "复制或 cmp 核验失败（包内基线 $p）"
+        install_fail "$tgt" "复制或 cmp 核验失败（包内基线 ${p}）"
       fi
       printf 'install: FOLLOW-LAG: %s（滞后件跟新：装机指纹一致，原文件已备份: %s；覆盖为包新基线）\n' "$tgt" "$backup_root_rel/$tgt"
       updated=$((updated + 1))
@@ -1041,7 +1041,7 @@ for row in $plan_data; do
       fi
     else
       if ! install_backup "$tgt"; then
-        install_fail "$tgt" "保留件备份原文件失败（备份目录 $backup_root_rel）"
+        install_fail "$tgt" "保留件备份原文件失败（备份目录 ${backup_root_rel}）"
       fi
       printf 'install: 保留: %s（与包内基线不同；未覆盖；原文件已备份: %s）\n' "$tgt" "$backup_root_rel/$tgt"
       preserved=$((preserved + 1))
@@ -1049,7 +1049,7 @@ for row in $plan_data; do
     fi
   else
     if ! install_put "$src" "$dst"; then
-      install_fail "$tgt" "复制或 cmp 核验失败（包内基线 $p）"
+      install_fail "$tgt" "复制或 cmp 核验失败（包内基线 ${p}）"
     fi
     printf '%s\n' "$tgt" >> "$tmp_created"
     printf 'install: OK: %s -> %s（数据件，lifecycle %s；门控 %s；%s）\n' "$p" "$dst" "$lc" "$gates" "$note"
@@ -1088,7 +1088,7 @@ for row in $plan_scaffold; do
       printf 'install: NOTE: %s 为本脚本新建（脚手架目录）\n' "$dst_parent"
     fi
     if ! install_put "$src" "$dst"; then
-      install_fail "$tgt" "脚手架件复制或 cmp 核验失败（模板 $p）"
+      install_fail "$tgt" "脚手架件复制或 cmp 核验失败（模板 ${p}）"
     fi
     printf '%s\n' "$tgt" >> "$tmp_created"
     printf 'install: OK: %s -> %s（脚手架件；存在即跳过语义；门控 %s；%s）\n' "$p" "$dst" "$gates" "$note"

@@ -69,7 +69,7 @@ usage() {
   contract <stage>            渲染 stage 合同（implementation|review），stdout 恰两行：
                                 ticket-run: 站路径: <绝对 worktree 路径>
                                 ticket-run: 合同文件: <绝对合同文件路径>
-                              合同文件留 $TMPDIR；要求站已存在。
+                              合同文件留 ${TMPDIR}；要求站已存在。
   add-file <path>             补料：把仓库根相对 <path> 补入本站备料单并记账（追加
                               info/material-manifest 一行＋intent 记 add-file done 行），
                               受 Git 跟踪的漏料同时加稀疏放行并物化；重复补料幂等。

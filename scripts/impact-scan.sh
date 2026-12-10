@@ -90,7 +90,7 @@ hook_rel='.githooks/pre-commit'
 }
 
 # 映射源解析：只认 case "$_g4p" 分支块，逐分支累积到 ;; 后按首个 ) 拆「模式｜动作」；动作分类 suites／fallback／docskip／nondoc，嵌套 case、缺 )、未闭合、零 suites 分支一律 fail-closed。
-# shellcheck disable=SC2016  # awk 程序必须单引号防 shell 展开 $0 与 $_g4p，展开即破坏语义——SC2016 为形态必需非缺陷
+# shellcheck disable=SC2016  # awk 程序必须单引号防 shell 展开 $0 与 ${_g4p}，展开即破坏语义——SC2016 为形态必需非缺陷
 awk_prog='
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 BEGIN { inblk = 0; buf = ""; err = ""; nsuit = 0 }

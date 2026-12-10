@@ -8,7 +8,7 @@
 DP_PARSER_VERSION=2
 
 # ---- 只读输出缝隙（测试用；未设 DP_DUMP_FILE 时零副作用）----
-# 把本次调用后的解析结论（含错误返回态）按 K=V 逐行写入 $DP_DUMP_FILE，供 harness 读取。
+# 把本次调用后的解析结论（含错误返回态）按 K=V 逐行写入 ${DP_DUMP_FILE}，供 harness 读取。
 dp_dump_state() {
   [ -n "${DP_DUMP_FILE:-}" ] || return 0
   {
