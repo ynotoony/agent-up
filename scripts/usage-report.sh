@@ -1,7 +1,7 @@
 #!/bin/sh
 # Input: 会话 id 或 glob 清单（--sessions <id|glob>[,...] 或 --session-id <id>，可重复；glob 支持 * ? [ ]，在已解析会话条目上展开、字典序去重、无命中 exit 2）、可选 --host <auto|dsh|opencode|claude|codex>、可选 --sessions-dir <dir>、可选 --store <path>、可选 --json；缺省源按 DSH_HOME/sessions/--<cwd 编码>-- 推导（cwd 的 / 全部换 - 并去掉首 - 后两端各包 --）。
 # Output: 逐会话与合计的 token 用量统计：--json 输出单行 JSON{schema_version:1,generated_at,status:ok|unavailable,host?,reason?,totals:{calls,input,cache_read,output,total,peak_input,peak_cache_read,peak_output,peak_total,peak_at},sessions:[{id,host,mode,calls,input,cache_read,output,total,peak_input,peak_cache_read,peak_output,peak_total,peak_at}]}（旧五键语义不变，只增字段）；默认输出人类可读行。源不可用（目录缺失、日志损坏、SQLite 不可读、无匹配会话）→status=unavailable 且 exit 0（fail-open，不伪造数字）；参数错误 exit 2。
-# Pos: 包侧多宿主用量计量器（仓侧 rules/implementation/scripts/usage-report.sh 为本件的镜像生成物，由 dev/tools/generate-mirrors.sh 生成，不得手改）：dsh 读 session.v4.jsonl.zstd 的 type=assistant/message data.usage 三键、opencode 读 SQLite message.data.tokens、claude 读 *.jsonl 的 message.usage 并按 message.id 去重（含 sidechain）、codex 读累计快照取最终值并按快照去重；只读宿主存储，零写入、零网络、不输出会话正文。
+# Pos: 包侧多宿主用量计量器（仓侧 rules/implementation/scripts/usage-report.sh 为本件的镜像生成物，由 dev/tools/generate-mirrors.sh 生成，不得手改）：dsh 读 session.v4.jsonl.zstd 的 type=assistant/message data.usage 三键、opencode 读 SQLite message.data.tokens（先复制库与 -wal 到临时目录读副本，源目录零写入）、claude 读 *.jsonl 的 message.usage 并按 message.id 去重（含 sidechain）、codex 读累计快照取最终值并按快照去重；只读宿主存储，零写入、零网络、不输出会话正文。
 
 set -eu
 
@@ -26,7 +26,9 @@ usage() {
   dsh       <dir>/<id>/session.v4.jsonl.zstd（zstd -dc 后 type=assistant/message 的 data.usage
             三键 inputTokens/cacheReadTokens/outputTokens 求和，calls＝条数）
   opencode  SQLite 库 message 表 data 列 JSON 的 tokens（input／output／cache.read 求和，
-            reasoning 不重复计入；按行 id 去重；缺表/缺列/不可读/无匹配会话即 unavailable）
+            reasoning 不重复计入；按行 id 去重；缺表/缺列/不可读/无匹配会话即 unavailable）；
+            采集先复制库与 -wal 到临时目录读副本，源目录零写入，副本建立失败即 unavailable
+            并在 stderr 声明降级（不回落为写源）
   claude    <dir>/<id>.jsonl 或 <dir>/<id>/**/*.jsonl 的 message.usage（input_tokens／
             cache_read_input_tokens／output_tokens；按 message.id 去重，sidechain 记录同命名
             空间计入一次，不漏算不双算）
@@ -106,7 +108,8 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import urllib.parse
+import tempfile
+import time
 
 PROG = 'usage-report'
 ID_PAT = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
@@ -234,18 +237,60 @@ def find_db(base):
     raise Unavailable('opencode 库缺失（%s 内无 .db/.sqlite）' % base)
 
 
+def stat_sig(path):
+    sig = []
+    for suffix in ('', '-wal'):
+        try:
+            st = os.stat(path + suffix)
+        except OSError:
+            sig.append(None)
+            continue
+        sig.append((st.st_size, st.st_mtime_ns))
+    return tuple(sig)
+
+
+def stage_copy(path):
+    # 只读副本：库文件与 -wal 复制到临时目录再读，源目录零写入；
+    # 复制期间源持续变化则重试，仍不稳定即显式降级（不回落为写源）。
+    tmpdir = None
+    try:
+        tmpdir = tempfile.mkdtemp(prefix='usage-report-')
+        staged = os.path.join(tmpdir, os.path.basename(path))
+        for _attempt in range(5):
+            before = stat_sig(path)
+            shutil.copyfile(path, staged)
+            if os.path.exists(staged + '-wal'):
+                os.unlink(staged + '-wal')
+            if os.path.exists(path + '-wal'):
+                shutil.copyfile(path + '-wal', staged + '-wal')
+            if stat_sig(path) == before:
+                return tmpdir, staged
+            time.sleep(0.02)
+    except OSError as exc:
+        if tmpdir is not None:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        raise Unavailable('opencode 库无法建立只读副本: %s（%s）' % (path, type(exc).__name__))
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    raise Unavailable('opencode 库在建立只读副本期间持续变化: %s' % path)
+
+
 def open_db(path):
     if not os.path.exists(path):
         raise Unavailable('opencode 库缺失: %s' % path)
     if not os.access(path, os.R_OK):
         raise Unavailable('opencode 库不可读: %s' % path)
-    uri = 'file://' + urllib.parse.quote(os.path.abspath(path)) + '?mode=ro'
     try:
-        conn = sqlite3.connect(uri, uri=True)
+        tmpdir, staged = stage_copy(path)
+    except Unavailable as exc:
+        sys.stderr.write('%s: 降级：%s（未写源目录）\n' % (PROG, exc))
+        raise
+    try:
+        conn = sqlite3.connect(staged)
         conn.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchall()
     except sqlite3.Error as exc:
+        shutil.rmtree(tmpdir, ignore_errors=True)
         raise Unavailable('opencode SQLite 不可读: %s（%s）' % (path, type(exc).__name__))
-    return conn
+    return conn, tmpdir
 
 
 def db_meta(conn, path):
@@ -613,38 +658,43 @@ def aggregate(entries, mode):
 def collect(ids_raw, base, host_req):
     host = detect_host(base, host_req)
     conn = None
+    tmpdir = None
     db_path = None
-    if host == 'opencode':
-        db_path = find_db(base)
-        conn = open_db(db_path)
-    ids = resolve_ids(ids_raw, host, base, conn, db_path)
-    sessions = []
-    all_entries = []
-    modes = set()
-    for sid in ids:
+    try:
         if host == 'opencode':
-            entries, mode = opencode_entries(conn, db_path, sid)
-        elif host == 'dsh':
-            if not os.path.isdir(base):
-                raise Unavailable('DSH 会话源须为目录（--sessions-dir）: %s' % base)
-            entries, mode = dsh_entries(os.path.join(base, sid, 'session.v4.jsonl.zstd'))
-        else:
-            paths = jsonl_paths(base, sid)
-            if not paths:
-                raise Unavailable('会话日志缺失: %s' % (
-                    base if os.path.isfile(base) else os.path.join(base, sid + '.jsonl')))
-            if host == 'claude':
-                entries, mode = claude_entries(paths)
+            db_path = find_db(base)
+            conn, tmpdir = open_db(db_path)
+        ids = resolve_ids(ids_raw, host, base, conn, db_path)
+        sessions = []
+        all_entries = []
+        modes = set()
+        for sid in ids:
+            if host == 'opencode':
+                entries, mode = opencode_entries(conn, db_path, sid)
+            elif host == 'dsh':
+                if not os.path.isdir(base):
+                    raise Unavailable('DSH 会话源须为目录（--sessions-dir）: %s' % base)
+                entries, mode = dsh_entries(os.path.join(base, sid, 'session.v4.jsonl.zstd'))
             else:
-                entries, mode = codex_entries(paths)
-        modes.add(mode)
-        agg = aggregate(entries, mode)
-        row = {'id': sid, 'host': host, 'mode': mode}
-        row.update(agg)
-        sessions.append(row)
-        all_entries.extend(entries)
-    if conn is not None:
-        conn.close()
+                paths = jsonl_paths(base, sid)
+                if not paths:
+                    raise Unavailable('会话日志缺失: %s' % (
+                        base if os.path.isfile(base) else os.path.join(base, sid + '.jsonl')))
+                if host == 'claude':
+                    entries, mode = claude_entries(paths)
+                else:
+                    entries, mode = codex_entries(paths)
+            modes.add(mode)
+            agg = aggregate(entries, mode)
+            row = {'id': sid, 'host': host, 'mode': mode}
+            row.update(agg)
+            sessions.append(row)
+            all_entries.extend(entries)
+    finally:
+        if conn is not None:
+            conn.close()
+        if tmpdir is not None:
+            shutil.rmtree(tmpdir, ignore_errors=True)
     mode_all = 'cumulative' if modes == {'cumulative'} else 'sum'
     totals = aggregate(all_entries, mode_all)
     return host, sessions, totals

@@ -96,7 +96,7 @@
 | 宿主 | 存储落位 | 读取口径 | 去重口径 |
 | --- | --- | --- | --- |
 | dsh | `<DSH_HOME>/sessions/--<cwd 编码>--/<id>/session.v4.jsonl.zstd` | `zstd -dc` 后 `type=assistant/message` 记录的 `data.usage` 三键（`inputTokens`／`cacheReadTokens`／`outputTokens`）求和，`calls`＝条数 | 不去重（历史口径不变） |
-| opencode | SQLite 库（`--store` 显式给库文件，或源目录内 `opencode.db`／`*.db`／`*.sqlite`）的 `message` 表 `data` 列 JSON | `tokens` 的 `input`／`output`／`cache.read` 三键求和；`reasoning` 属 output 子集不重复计入，`cache.write` 不计 | 按 `message` 行 `id` 去重；缺表／缺列／不可读／无匹配会话即 `status=unavailable` |
+| opencode | SQLite 库（`--store` 显式给库文件，或源目录内 `opencode.db`／`*.db`／`*.sqlite`）的 `message` 表 `data` 列 JSON | 先把库与 `-wal` 复制到临时目录再读副本（源目录零写入，不产生 `-shm`／`-wal`；副本不可建即 `status=unavailable` 并在 stderr 声明降级，不回落为写源），`tokens` 的 `input`／`output`／`cache.read` 三键求和；`reasoning` 属 output 子集不重复计入，`cache.write` 不计 | 按 `message` 行 `id` 去重；缺表／缺列／不可读／无匹配会话即 `status=unavailable` |
 | claude | `<dir>/<id>.jsonl` 与 `<dir>/<id>/**/*.jsonl`（含 sidechain 文件） | `message.usage` 的 `input_tokens`／`cache_read_input_tokens`／`output_tokens`，无 `usage` 的记录不计 | 按 `message.id`（缺省回落 `uuid`／`requestId`）全局去重；`isSidechain` 记录同命名空间计入一次，不漏算不双算 |
 | codex | 与 claude 同款 jsonl 落位 | 累计快照 `total_token_usage` 的 `input_tokens`／`cached_input_tokens`／`output_tokens`，取最终累计值；只有 `last_token_usage` 时按逐条求和 | 同一累计快照重复上报只计一次 |
 
