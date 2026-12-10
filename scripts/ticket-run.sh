@@ -1493,10 +1493,20 @@ conveyor_verify_full() {
   [ -z "$_vf_batch_out" ] || printf '%s\n' "$_vf_batch_out" >>"$_vf_log"
   _vf_runner_rc=$(sed -n 's/^check-batch: 结果: runner exit=\([0-9][0-9]*\)$/\1/p' "$_vf_log" | tail -n 1)
   _vf_cp_rc=$(sed -n 's/^check-batch: 结果: check-package exit=\([0-9][0-9]*\)$/\1/p' "$_vf_log" | tail -n 1)
-  if [ -z "$_vf_runner_rc" ] || [ -z "$_vf_cp_rc" ]; then
-    printf 'ticket-run: FAIL: verify-full 批量结果行缺失（runner/check-package；批量入口 exit %s）——规则表 verify-full 组须含 runner 与 check-package 两条命令\n' "$_vf_batch_rc" | tee -a "$_vf_log" >&2
-    _vf_runner_rc=${_vf_runner_rc:-1}
-    _vf_cp_rc=${_vf_cp_rc:-1}
+  # 纵深防御：rc 提取不依赖批量入口「同组标签唯一」这一外部前提——每个标签的结果行须恰 1 条，
+  # 缺失或多条即 fail-closed（旧实现 tail -n 1 在重复行下会静默取到后一条）。
+  _vf_runner_n=$(LC_ALL=C grep -c '^check-batch: 结果: runner exit=[0-9][0-9]*$' "$_vf_log" 2>/dev/null) || true
+  _vf_cp_n=$(LC_ALL=C grep -c '^check-batch: 结果: check-package exit=[0-9][0-9]*$' "$_vf_log" 2>/dev/null) || true
+  case $_vf_runner_n in ''|*[!0-9]*) _vf_runner_n=0 ;; esac
+  case $_vf_cp_n in ''|*[!0-9]*) _vf_cp_n=0 ;; esac
+  _vf_rc_defect=''
+  [ "$_vf_runner_n" -eq 1 ] || _vf_rc_defect="runner=${_vf_runner_n}"
+  [ "$_vf_cp_n" -eq 1 ] || _vf_rc_defect="${_vf_rc_defect:+${_vf_rc_defect} }check-package=${_vf_cp_n}"
+  if [ -n "$_vf_rc_defect" ]; then
+    printf 'ticket-run: FAIL: verify-full 批量结果行计数异常（每标签须恰 1 条，缺失或多条即 fail-closed）：%s；批量入口 exit %s\n' \
+      "$_vf_rc_defect" "$_vf_batch_rc" | tee -a "$_vf_log" >&2
+    [ "$_vf_runner_n" -eq 1 ] || _vf_runner_rc=1
+    [ "$_vf_cp_n" -eq 1 ] || _vf_cp_rc=1
   fi
 
   _vf_finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)

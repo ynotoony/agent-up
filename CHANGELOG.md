@@ -8,6 +8,12 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-12-10（批量检查入口波 397：一组检查一次调用、一行结论、仓外日志）
+
+- **批量检查单入口**（本波）：新增 `scripts/check-batch.sh` 与默认规则表 `scripts/check-batch.rules`——`--group` 按规则表行序执行一组命令并逐条记 exit，stdout 恰一行 PASS/FAIL 结论加日志绝对路径，完整输出落仓外日志；任一命令非零即非零退出并指名首条失败，未知组/空组/规则表坏行 exit 2；零网络、仓内零写入。
+- **verify-full 经批量入口**（本波）：`ticket-run.sh verify-full` 的全量检查改由同目录 `check-batch.sh` 一次调用（默认 `verify-full` 组＝runner＋check-package），逐条 exit 从日志取回；同组标签重复（含项目级叠加表）在解析期 fail-closed，取 rc 另按「每标签结果行恰 1 条」复核，缺失或多条即判未通过。
+- **要不要跟**：已初始化项目建议跟——重跑 `install.sh` 取 `scripts/check-batch.sh` 与 `scripts/check-batch.rules` 两件；`verify-full` 的记录字段与命令语义不变，只是内部改经批量入口并更严格地判定结果行。
+
 ## 2026-12-04（用户面输出契约波）
 
 - **对话输出先给结论**（本波）：`references/templates/assessment.md.tmpl` 新增「### 用户面输出」唯一正文——三条约束（摘要先行、术语白话、证据只给路径）与两个形态（汇报四段，全文不超过 15 行；差异清单＝摘要 3 行加可跳过明细，明细逐项一句「这文件管什么」），并给出方案、验收、收尾、阻塞四类样例；`SKILL.md`、`references/templates/AGENTS.md.tmpl`、`references/templates/agents-triage.md.tmpl` 只引用不复制正文；实例经 `install.sh`／升级同步落地，不手改实例。
