@@ -11,6 +11,7 @@
 | `README.md` | 目录索引 | 载荷脚本索引：成员表、安装政策与 scripts-manual.md 指针。 |
 | `common-helpers.sh` | 共享错误处理库 | die1/die2/warn、resolve_repo_root、记录锁与只追加前缀原语；被 22 脚本 source。 | |
 | `usage-report.sh` | 多宿主用量计量器 | 四宿主（dsh zstd jsonl／opencode SQLite `message.data.tokens`／claude jsonl 含 sidechain／codex 累计快照）会话 token 用量只读计量：`--sessions`／`--session-id`／`--host`／`--sessions-dir`／`--store`／`--runs`／`--json`；源不可用 `status=unavailable` 且 exit 0 不伪造数字，参数错误 exit 2；`--json` 保持 `schema_version=1` 只增字段（逐条峰值 `peak_*`；`--runs` 按票聚合 billed_input 与峰值，缺 usage 记 N/A+reason）；仓侧同名件为 `generate-mirrors.sh` 生成的镜像。 |
+| `cost-report.sh` | 成本验收报告 | issue #6 四项指标逐票实测与判定：每票 billed input≤3000000、主会话峰值≤80000、子会话≤60、Review 独立；主会话峰值与子会话按 run record `sessions`／`--session-map` 映射到票，映射或会话源缺失记 N/A+reason；`usage.source=executor` 的自报 token 只作观测不作门禁；默认人类可读、`--json` 单行（`schema_version=1`），报告生成即 exit 0；复用 `usage-report.sh` 的 `--runs`／`--sessions` 数据源，不另造 usage 解析。 |
 | `rules-lexer.sh` | 规则表共享词法器 | 规则表词法器唯一实现；package-only，不落仓侧镜像。 |
 | `dp-load-rules.sh` | delivery.rules 共享解析库 | delivery.rules 唯一解析实现＋版本单源；缺件或漂移 fail-closed。 |
 | `json-validator.py` | 唯一 JSON 引擎 | 脚本层唯一 JSON 引擎：ticket/grade/run/json/ticket-check/schema 模式。 |

@@ -64,6 +64,24 @@
       "items": { "type": "string", "minLength": 1 },
       "description": "本次运行的任务 Scope（允许修改的路径清单）。"
     },
+    "sessions": {
+      "type": "object",
+      "description": "可选。会话树映射：main＝主会话 id，sub＝子会话 id 列表。成本收口报告据此把主会话峰值与子会话次数按票归属；未登记即按 N/A + reason 处理，不推断。",
+      "additionalProperties": false,
+      "required": ["main"],
+      "properties": {
+        "main": {
+          "type": "string",
+          "minLength": 1,
+          "description": "主会话 id（宿主会话目录中的稳定标识）。"
+        },
+        "sub": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "本次运行派生的子会话 id 列表；缺省视为空列表。"
+        }
+      }
+    },
     "baseline": {
       "type": "object",
       "description": "运行起点基线。",

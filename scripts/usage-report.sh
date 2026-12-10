@@ -1,6 +1,6 @@
 #!/bin/sh
 # Input: 会话 id 或 glob 清单（--sessions <id|glob>[,...] 或 --session-id <id>，可重复；glob 支持 * ? [ ]，在已解析会话条目上展开、字典序去重、无命中 exit 2）、可选 --host <auto|dsh|opencode|claude|codex>、可选 --sessions-dir <dir>、可选 --store <path>、可选 --json；或按票聚合模式 --runs <runs-dir>（读 facts/requirements/runs/*.json 的 task 与 usage.tokens_total）；缺省源按 DSH_HOME/sessions/--<cwd 编码>-- 推导（cwd 的 / 全部换 - 并去掉首 - 后两端各包 --）。
-# Output: 逐会话与合计的 token 用量统计：--json 输出单行 JSON{schema_version:1,generated_at,status:ok|unavailable,host?,reason?,totals:{calls,input,cache_read,output,peak_input,peak_cache_read,peak_output,peak_total,peak_at},sessions:[{id,host,mode,calls,input,cache_read,output,total,peak_input,peak_cache_read,peak_output,peak_total,peak_at}]}（旧五键语义不变，只增字段）；--runs 模式输出 {schema_version:1,generated_at,status,mode:"runs",tickets:[{ticket,runs,with_usage,without_usage,data_complete,billed_input,peak_billed_input,peak_run,billed_input_basis,observed_billed_input?,reason?}],totals:{tickets,runs,with_usage,without_usage,data_complete,billed_input,peak_billed_input,observed_billed_input?}}，billed_input＝该票 run record usage.tokens_total 求和、峰值＝单次 run 最大值；任一 run 缺 usage 即 data_complete=false 且该票记 N/A+reason（部分可用观测值另记 observed_billed_input，不计为每票成本）；默认输出人类可读行。源不可用（目录缺失、日志损坏、SQLite 不可读、无匹配会话）→status=unavailable 且 exit 0（fail-open，不伪造数字）；参数错误 exit 2。
+# Output: 逐会话与合计的 token 用量统计：--json 输出单行 JSON{schema_version:1,generated_at,status:ok|unavailable,host?,reason?,totals:{calls,input,cache_read,output,peak_input,peak_cache_read,peak_output,peak_total,peak_context,peak_at,peak_context_at},sessions:[{id,host,mode,calls,input,cache_read,output,total,peak_input,peak_cache_read,peak_output,peak_total,peak_context,peak_at,peak_context_at}]}（旧五键语义不变，只增字段；peak_context＝单次调用 input+cache_read+output 最大值，peak_total 旧口径不变）；--runs 模式输出 {schema_version:1,generated_at,status,mode:"runs",tickets:[{ticket,runs,with_usage,without_usage,data_complete,billed_input,peak_billed_input,peak_run,billed_input_basis,records:[{run_id,tokens_total?,usage_source?,sessions?:{main,sub}}],observed_billed_input?,reason?}],totals:{tickets,runs,with_usage,without_usage,data_complete,billed_input,peak_billed_input,observed_billed_input?}}，billed_input＝该票 run record usage.tokens_total 求和、峰值＝单次 run 最大值；任一 run 缺 usage 即 data_complete=false 且该票记 N/A+reason（部分可用观测值另记 observed_billed_input，不计为每票成本）；默认输出人类可读行。源不可用（目录缺失、日志损坏、SQLite 不可读、无匹配会话）→status=unavailable 且 exit 0（fail-open，不伪造数字）；参数错误 exit 2。
 # Pos: 包侧多宿主用量计量器（仓侧 rules/implementation/scripts/usage-report.sh 为本件的镜像生成物，由 dev/tools/generate-mirrors.sh 生成，不得手改）：dsh 读 session.v4.jsonl.zstd 的 type=assistant/message data.usage 三键、opencode 读 SQLite message.data.tokens（先复制库与 -wal 到临时目录读副本，源目录零写入）、claude 读 *.jsonl 的 message.usage 并按 message.id 去重（含 sidechain）、codex 读累计快照取最终值并按快照去重；只读宿主存储，零写入、零网络、不输出会话正文。
 
 set -eu
@@ -652,7 +652,7 @@ def aggregate(entries, mode):
     if not entries:
         return {'calls': 0, 'input': 0, 'cache_read': 0, 'output': 0, 'total': 0,
                 'peak_input': 0, 'peak_cache_read': 0, 'peak_output': 0, 'peak_total': 0,
-                'peak_at': None}
+                'peak_context': 0, 'peak_at': None, 'peak_context_at': None}
     if mode == 'cumulative':
         best = max(entries, key=lambda e: (e[0] + e[1] + e[2]))
         tot_in, tot_cache, tot_out = best[0], best[1], best[2]
@@ -667,7 +667,9 @@ def aggregate(entries, mode):
     return {'calls': calls, 'input': tot_in, 'cache_read': tot_cache, 'output': tot_out,
             'total': tot_in + tot_cache + tot_out,
             'peak_input': peak_in, 'peak_cache_read': peak_cache, 'peak_output': peak_out,
-            'peak_total': peak_in + peak_cache + peak_out, 'peak_at': peak_entry[3]}
+            'peak_total': peak_in + peak_cache + peak_out,
+            'peak_context': peak_entry[0] + peak_entry[1] + peak_entry[2],
+            'peak_at': peak_entry[3], 'peak_context_at': peak_entry[3]}
 
 
 def collect(ids_raw, base, host_req):
@@ -772,11 +774,27 @@ def ticket_from_record(rec):
 def run_usage_total(rec):
     usage = rec.get('usage')
     if not isinstance(usage, dict):
-        return None, 'run record 缺 usage'
+        return None, None, 'run record 缺 usage'
     total = usage.get('tokens_total')
     if isinstance(total, bool) or not isinstance(total, int) or total < 0:
-        return None, 'usage.tokens_total 非非负整数'
-    return total, None
+        return None, None, 'usage.tokens_total 非非负整数'
+    source = usage.get('source')
+    if not isinstance(source, str):
+        source = None
+    return total, source, None
+
+
+def run_sessions(rec):
+    sessions = rec.get('sessions')
+    if not isinstance(sessions, dict):
+        return None
+    main = sessions.get('main')
+    sub = sessions.get('sub', [])
+    if not isinstance(main, str) or not main:
+        return None
+    if not isinstance(sub, list) or not all(isinstance(item, str) and item for item in sub):
+        return None
+    return {'main': main, 'sub': sub}
 
 
 def collect_runs(runs_dir):
@@ -807,9 +825,20 @@ def collect_runs(runs_dir):
             continue
         group = groups.setdefault(ticket, {
             'ticket': ticket, 'runs': 0, 'with_usage': 0, 'without_usage': 0,
-            'total': 0, 'peak': None, 'peak_run': None, 'reasons': []})
+            'total': 0, 'peak': None, 'peak_run': None, 'reasons': [], 'records': []})
         group['runs'] += 1
-        total, reason = run_usage_total(rec)
+        total, source, reason = run_usage_total(rec)
+        record_row = {
+            'run_id': rec.get('run_id') if isinstance(rec.get('run_id'), str) else name[:-len('.json')],
+        }
+        if total is not None:
+            record_row['tokens_total'] = total
+            if source is not None:
+                record_row['usage_source'] = source
+        sessions = run_sessions(rec)
+        if sessions is not None:
+            record_row['sessions'] = sessions
+        group['records'].append(record_row)
         if total is None:
             group['without_usage'] += 1
             group['reasons'].append('%s：%s' % (name, reason))
@@ -818,7 +847,7 @@ def collect_runs(runs_dir):
         group['total'] += total
         if group['peak'] is None or total > group['peak']:
             group['peak'] = total
-            group['peak_run'] = rec.get('run_id') if isinstance(rec.get('run_id'), str) else name[:-len('.json')]
+            group['peak_run'] = record_row['run_id']
     tickets = []
     tot_runs = tot_with = tot_without = tot_billed = 0
     tot_peak = None
@@ -833,6 +862,7 @@ def collect_runs(runs_dir):
             'with_usage': group['with_usage'],
             'without_usage': group['without_usage'],
             'billed_input_basis': 'usage.tokens_total',
+            'records': group['records'],
         }
         complete = group['without_usage'] == 0
         row['data_complete'] = complete
