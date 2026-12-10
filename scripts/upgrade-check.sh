@@ -49,6 +49,7 @@ usage() {
   末尾输出「升级事实」行：上次装机日期、新增/跟新/保留三数、备份目录、变更清单文件、
   更新日志待读日期区间。这是可核对事实，不是能力结论；能力条目由 agent 按
   references/upgrade.md 固定格式转述（三条约束见该手册）。
+  有差距时三态行后附修复指引，末尾另给「修复命令」块（安装/跟新/裁决/复跑）与退出码 1。
 退出码: 0 自动检查面无差距；1 有落后/漂移/双布局冲突；2 用法、环境或布局不明确。
 USAGE
 }
@@ -65,6 +66,15 @@ repo_root=$2
 pkg_dir=$(CDPATH='' cd "$pkg_dir" && pwd)
 # 目标项目根规范化统一经 resolve_repo_root（override 规范化为物理绝对路径）
 repo_root=$(resolve_repo_root "$repo_root") || die2 "目标项目根不可用: $repo_root"
+
+# 修复提示只给可复制命令；--follow-lag 仅用于锁证明的滞后件，不混入默认路径。
+uc_install_hint() {
+  printf '（修复: sh %s/scripts/install.sh --target %s%s；见 references/upgrade.md §4）' \
+    "$pkg_dir" "$repo_root" "${1:-}"
+}
+uc_drift_hint() {
+  printf '（修复: 逐件裁决保留/跟包/登记分歧；见 references/upgrade.md §2–§3）'
+}
 
 policy="$pkg_dir/scripts/install-policy.rules"
 [ -f "$policy" ] || die2 "包基线缺 install-policy.rules: $policy"
@@ -322,7 +332,7 @@ while IFS="$tab" read -r _f _gates; do
     uc_conflict=$((uc_conflict + 1))
   fi
   if [ "$_has_new" -eq 0 ] && [ "$_has_old" -eq 0 ]; then
-    printf '%s:   落后  %s 两种落位均缺失（门控已启用）\n' "$prog" "$_f"
+    printf '%s:   落后  %s 两种落位均缺失（门控已启用）%s\n' "$prog" "$_f" "$(uc_install_hint)"
     uc_behind=$((uc_behind + 1))
     uc_new=$((uc_new + 1))
     continue
@@ -332,10 +342,10 @@ while IFS="$tab" read -r _f _gates; do
       printf '%s:   同步  rules/implementation/scripts/%s（与包基线 cmp 一致）\n' "$prog" "$_f"
       uc_sync=$((uc_sync + 1))
     elif uc_lag_is_lag "rules/implementation/scripts/$_f" "$_new"; then
-      printf '%s:   滞后  rules/implementation/scripts/%s（与装机指纹一致，包基线已更新；可机械跟新——见 references/upgrade.md）\n' "$prog" "$_f"
+      printf '%s:   滞后  rules/implementation/scripts/%s（与装机指纹一致，包基线已更新；可机械跟新——见 references/upgrade.md）%s\n' "$prog" "$_f" "$(uc_install_hint ' --follow-lag')"
       uc_lag=$((uc_lag + 1))
     else
-      printf '%s:   漂移  rules/implementation/scripts/%s（与包基线不同）\n' "$prog" "$_f"
+      printf '%s:   漂移  rules/implementation/scripts/%s（与包基线不同）%s\n' "$prog" "$_f" "$(uc_drift_hint)"
       uc_drift=$((uc_drift + 1))
       uc_keep=$((uc_keep + 1))
     fi
@@ -345,7 +355,7 @@ while IFS="$tab" read -r _f _gates; do
       printf '%s:   同步  scripts/%s（旧布局，与包基线 cmp 一致）\n' "$prog" "$_f"
       uc_sync=$((uc_sync + 1))
     else
-      printf '%s:   漂移  scripts/%s（旧布局，与包基线不同）\n' "$prog" "$_f"
+      printf '%s:   漂移  scripts/%s（旧布局，与包基线不同）%s\n' "$prog" "$_f" "$(uc_drift_hint)"
       uc_drift=$((uc_drift + 1))
       uc_keep=$((uc_keep + 1))
     fi
@@ -365,17 +375,17 @@ if [ -s "$tmp_data" ]; then
     _dpkg="$pkg_dir/${_dsrc#agent-up/}"
     [ -f "$_dpkg" ] || die2 "install-policy 登记数据件不在包基线: $_dpkg"
     if [ ! -f "$repo_root/$_ddst" ]; then
-      printf '%s:   落后  %s 缺失（门控已启用）\n' "$prog" "$_ddst"
+      printf '%s:   落后  %s 缺失（门控已启用）%s\n' "$prog" "$_ddst" "$(uc_install_hint)"
       uc_behind=$((uc_behind + 1))
       uc_new=$((uc_new + 1))
     elif cmp -s "$_dpkg" "$repo_root/$_ddst"; then
       printf '%s:   同步  %s（与包基线 cmp 一致）\n' "$prog" "$_ddst"
       uc_sync=$((uc_sync + 1))
     elif uc_lag_is_lag "$_ddst" "$repo_root/$_ddst"; then
-      printf '%s:   滞后  %s（与装机指纹一致，包基线已更新；可机械跟新——见 references/upgrade.md）\n' "$prog" "$_ddst"
+      printf '%s:   滞后  %s（与装机指纹一致，包基线已更新；可机械跟新——见 references/upgrade.md）%s\n' "$prog" "$_ddst" "$(uc_install_hint ' --follow-lag')"
       uc_lag=$((uc_lag + 1))
     else
-      printf '%s:   漂移  %s（与包基线不同）\n' "$prog" "$_ddst"
+      printf '%s:   漂移  %s（与包基线不同）%s\n' "$prog" "$_ddst" "$(uc_drift_hint)"
       uc_drift=$((uc_drift + 1))
       uc_keep=$((uc_keep + 1))
     fi
@@ -418,7 +428,7 @@ if [ -s "$tmp_scaf" ]; then
       printf '%s:   同步  %s（脚手架件在盘；存在即跳过，内容不比较）\n' "$prog" "$_sdst"
       uc_sync=$((uc_sync + 1))
     else
-      printf '%s:   落后  %s 缺失（脚手架件，可经 install.sh 补位；存在即跳过）\n' "$prog" "$_sdst"
+      printf '%s:   落后  %s 缺失（脚手架件，可经 install.sh 补位；存在即跳过）%s\n' "$prog" "$_sdst" "$(uc_install_hint)"
       uc_behind=$((uc_behind + 1))
       uc_new=$((uc_new + 1))
     fi
@@ -503,7 +513,7 @@ if [ "$fast_enabled" -eq 0 ]; then
 else
   printf '%s: 配置面（delivery.rules 条件产物）:\n' "$prog"
   if [ ! -f "$repo_root/delivery.rules" ]; then
-    printf '%s:   落后  delivery.rules 缺失（快道脚本已装，配置缺失）\n' "$prog"
+    printf '%s:   落后  delivery.rules 缺失（快道脚本已装，配置缺失）%s\n' "$prog" "$(uc_install_hint)"
     uc_behind=$((uc_behind + 1))
   else
     grep '^# ====' "$pkg_dir/references/templates/delivery-rules.tmpl" > "$tmp_anchors"
@@ -511,7 +521,7 @@ else
     _missing_anchor=0
     while IFS= read -r _anchor; do
       if ! grep -qF "$_anchor" "$repo_root/delivery.rules"; then
-        printf '%s:   落后  delivery.rules 缺锚点: %s\n' "$prog" "$_anchor"
+        printf '%s:   落后  delivery.rules 缺锚点: %s（修复: 按 references/templates/delivery-rules.tmpl 逐节对齐，禁手抄）\n' "$prog" "$_anchor"
         _missing_anchor=1
         uc_behind=$((uc_behind + 1))
       fi
@@ -633,12 +643,12 @@ uc_check_divergence() {
     uc_diverged=$((uc_diverged + _dv_reg_n + _dv_reg_m))
   fi
   if [ -n "$_dv_bad_io" ]; then
-    printf '%s:   漂移  %s 有包模板没有的章节（未登记）:%s\n' "$prog" "$_dv_target" \
+    printf '%s:   漂移  %s 有包模板没有的章节（未登记）:%s（修复: 按 references/upgrade.md §8.3 对齐或 §8.6 登记分歧）\n' "$prog" "$_dv_target" \
       "$(printf '%s\n' "$_dv_bad_io" | LC_ALL=C awk -F'\t' 'NF { if (n++) printf " "; printf "%s", $2 }')"
     uc_drift=$((uc_drift + 1))
   fi
   if [ -n "$_dv_bad_to" ]; then
-    printf '%s:   落后  %s 缺模板章节（未登记）:%s\n' "$prog" "$_dv_target" \
+    printf '%s:   落后  %s 缺模板章节（未登记）:%s（修复: 按 references/upgrade.md §8.3 目标式追加/双写后复跑）\n' "$prog" "$_dv_target" \
       "$(printf '%s\n' "$_dv_bad_to" | LC_ALL=C awk -F'\t' 'NF { if (n++) printf " "; printf "%s", $2 }')"
     uc_behind=$((uc_behind + 1))
   fi
@@ -668,7 +678,7 @@ uc_check_chapters() {
   ' "$repo_root/$_target" "$pkg_dir/$_template")
   if [ -n "$_missing_titles" ]; then
     _missing_one=$(printf '%s\n' "$_missing_titles" | tr '\n' ' ')
-    printf '%s:   落后  %s 缺章节:%s\n' "$prog" "$_target" "$_missing_one"
+    printf '%s:   落后  %s 缺章节:%s（修复: 无重生成通路时按 references/upgrade.md §8.4 先修包；有通路走 §4 步骤 3）\n' "$prog" "$_target" "$_missing_one"
     uc_behind=$((uc_behind + 1))
   else
     _tmpl_h=$(grep -cE '^###? ' "$pkg_dir/$_template" 2>/dev/null || true)
@@ -686,7 +696,7 @@ uc_check_blocks() {
   _target=$1
   _template=$2
   if [ ! -f "$repo_root/$_target" ]; then
-    printf '%s:   落后  %s 缺失（对应包内 %s）\n' "$prog" "$_target" "$_template"
+    printf '%s:   落后  %s 缺失（对应包内 %s；修复: sh %s/scripts/install.sh --target %s）\n' "$prog" "$_target" "$_template" "$pkg_dir" "$repo_root"
     uc_behind=$((uc_behind + 1))
     return
   fi
@@ -704,11 +714,11 @@ uc_check_blocks() {
     printf '%s\n' "$_tmpl_ids" | LC_ALL=C grep -qxF "$_bid" || _extra="$_extra $_bid"
   done
   if [ -n "$_missing" ]; then
-    printf '%s:   落后  %s 缺规则块:%s\n' "$prog" "$_target" "$_missing"
+    printf '%s:   落后  %s 缺规则块:%s（修复: 按 references/upgrade.md §8.3 同步两侧规则块 ID）\n' "$prog" "$_target" "$_missing"
     uc_behind=$((uc_behind + 1))
   fi
   if [ -n "$_extra" ]; then
-    printf '%s:   漂移  %s 有包模板没有的规则块:%s\n' "$prog" "$_target" "$_extra"
+    printf '%s:   漂移  %s 有包模板没有的规则块:%s（修复: 按 references/upgrade.md §8.3 同步或先修包 §8.4）\n' "$prog" "$_target" "$_extra"
     uc_drift=$((uc_drift + 1))
   fi
   if [ -z "$_missing" ] && [ -z "$_extra" ]; then
@@ -859,7 +869,7 @@ else
       *) _uc_gov_file="$pkg_dir/$_uc_gov_target" ;;
     esac
     if [ ! -f "$_uc_gov_file" ]; then
-      printf '%s:   落后  %s 缺失（生成块无法核对）\n' "$prog" "$_uc_gov_target"
+      printf '%s:   落后  %s 缺失（生成块无法核对）%s\n' "$prog" "$_uc_gov_target" "$(uc_install_hint)"
       uc_behind=$((uc_behind + 1))
       continue
     fi
@@ -867,7 +877,7 @@ else
       printf '%s:   同步  %s（生成块与 .githooks/pre-commit 重算一致）\n' "$prog" "$_uc_gov_target"
       uc_sync=$((uc_sync + 1))
     else
-      printf '%s:   漂移  %s 生成块（与 .githooks/pre-commit 重算不一致）\n' "$prog" "$_uc_gov_target"
+      printf '%s:   漂移  %s 生成块（与 .githooks/pre-commit 重算不一致）%s\n' "$prog" "$_uc_gov_target" "$(uc_drift_hint)"
       sed -n '1,2p' "$tmp_gov" | sed 's/^/    /'
       uc_drift=$((uc_drift + 1))
     fi
@@ -930,12 +940,12 @@ else
       LC_ALL=C comm -13 "$tmp_enum_auth" "$tmp_enum_words" > "$tmp_enum_extra"
       if [ -s "$tmp_enum_missing" ] || [ -s "$tmp_enum_extra" ]; then
         if [ -s "$tmp_enum_missing" ]; then
-          printf '%s:   落后  %s 词表缺词（组 %s）：%s\n' \
+          printf '%s:   落后  %s 词表缺词（组 %s）：%s（修复: 按 references/upgrade.md §2 词表比对补齐载体）\n' \
             "$prog" "$_elabel" "$_g" "$(uc_enum_join "$tmp_enum_missing")"
           uc_behind=$((uc_behind + 1))
         fi
         if [ -s "$tmp_enum_extra" ]; then
-          printf '%s:   漂移  %s 词表含未登记词（组 %s）：%s\n' \
+          printf '%s:   漂移  %s 词表含未登记词（组 %s）：%s（修复: 逐词裁决后同步权威源或载体，见 references/upgrade.md §2）\n' \
             "$prog" "$_elabel" "$_g" "$(uc_enum_join "$tmp_enum_extra")"
           uc_drift=$((uc_drift + 1))
         fi
@@ -954,7 +964,7 @@ uc_check_presence() {
     printf '%s:   人工核对 %s（仅确认存在，不判定内容同步）\n' "$prog" "$_path"
     uc_manual=$((uc_manual + 1))
   else
-    printf '%s:   落后  %s 缺失（%s）\n' "$prog" "$_path" "$_label"
+    printf '%s:   落后  %s 缺失（%s）%s\n' "$prog" "$_path" "$_label" "$(uc_install_hint)"
     uc_behind=$((uc_behind + 1))
   fi
 }
@@ -1071,6 +1081,20 @@ printf '%s: 升级事实: 上次装机 %s；新增 %d、跟新 %d、保留 %d；
   "$prog" "$uc_last_show" "$uc_new" "$uc_lag" "$uc_keep" "$uc_backup_show" "$uc_changes_show" "$uc_cl_show"
 
 if [ "$uc_drift" -gt 0 ] || [ "$uc_behind" -gt 0 ] || [ "$uc_conflict" -gt 0 ]; then
+  printf '%s: 修复命令（上列三态；逐条可复制）:\n' "$prog"
+  if [ "$uc_behind" -gt 0 ]; then
+    printf '%s:   缺件/落后: sh %s/scripts/install.sh --target %s\n' "$prog" "$pkg_dir" "$repo_root"
+  fi
+  if [ "$uc_lag" -gt 0 ]; then
+    printf '%s:   滞后: sh %s/scripts/install.sh --target %s --follow-lag\n' "$prog" "$pkg_dir" "$repo_root"
+  fi
+  if [ "$uc_drift" -gt 0 ]; then
+    printf '%s:   漂移: 逐件裁决保留/跟包/登记分歧（references/upgrade.md §2–§3）；新章节按 §8.3 目标式追加，无通路走 §8.4\n' "$prog"
+  fi
+  if [ "$uc_conflict" -gt 0 ]; then
+    printf '%s:   双布局冲突: 先收敛到单一布局（references/upgrade.md §4 步骤 1），再复跑本器\n' "$prog"
+  fi
+  printf '%s:   复跑: sh %s/scripts/upgrade-check.sh %s %s\n' "$prog" "$pkg_dir" "$pkg_dir" "$repo_root"
   printf '%s: 有差距（处置流程见 references/upgrade.md；人工核对项仍须完成）\n' "$prog"
   exit 1
 fi

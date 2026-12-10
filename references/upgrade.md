@@ -299,3 +299,37 @@ div rules/implementation/roles/triage.md references/templates/agents-triage.md.t
 div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl template-only chapter 3. 写什么
 div rules/implementation/roles/triage.md references/templates/agents-triage.md.tmpl template-only chapter 4. 输出与停止
 <!-- agent-up:divergence-registry:end -->
+
+## 9. 本版新增面逐项升级卡（391–408）
+
+本节只给「要不要跟、动哪、怎么验」三件事，条款正文仍以各权威件为准，不在本手册复制。执行顺序＝§2 盘点、§3 确认后按表逐项；每项做完跑右侧验证命令，表后再走 §5 收尾。
+
+| 面 | 升级动作（消费仓） | 验证命令 |
+| --- | --- | --- |
+| 391 用户面输出新节 | 按 §4 步骤 3 用包模板重生成 `rules/assessment.md` 并回填项目自有条款；`AGENTS.md` 与 `rules/implementation/roles/triage.md` 只同步引用，不手写正文。 | `grep -n '^### 用户面输出' rules/assessment.md` |
+| 392 目录 README 新范围与迁移 | 取新 `generate-dir-readmes.sh`＋`dir-readme.rules`；先 `--migrate-dry-run --diff` 看清单，再显式 `--sync`，改后提交。 | `sh rules/implementation/scripts/generate-dir-readmes.sh --target <项目根> --check --blocks-only` 与同命令 `--freshness` |
+| 393 模块地图新范围与迁移 | 取新 `generate-module-map.sh` 与规则表；按 §5「模块地图存量重生成与指纹重置」三步重跑，旧指纹作废。 | `sh rules/implementation/scripts/generate-module-map.sh <项目根>` 后核对 `facts/project/architecture/module-map.json` 的 `workspace_fingerprint` 已刷新 |
+| 394 安装权限位修复 | 重跑 `install.sh`；存量 0600 脚本按源件对齐并出 `MODE-FIX` 行，只改权限不动内容。 | `find rules/implementation/scripts -name '*.sh' ! -perm -u+x -print`（应零输出） |
+| 395 审查收据残余门 | 取新 `ticket-audit.sh` 与 schema/注册表；存量票收据按祖父口径放行，新收据按 findings 版本执行。 | `sh rules/implementation/scripts/ticket-audit.sh <NN> --operation merge` |
+| 396 验证分层 | 取新 `ticket-run.sh` 与提交钩子映射；实现/审查阶段用点名单套件，合并门仍只跑一次 `verify-full`。 | `sh rules/implementation/scripts/ticket-run.sh <NN> verify-full`（票站内） |
+| 397 批量检查入口 | 取 `check-batch.sh`＋`check-batch.rules`；`verify-full` 自动经批量入口，项目级叠加表按需自备。 | `sh rules/implementation/scripts/check-batch.sh --group verify-full --repo-root <项目根>`（源仓；消费仓无 dev 套件时用 `--help` 核对落位） |
+| 398 usage 导出 | 取新 `usage-report.sh`；按宿主 `--host` 或 `--store` 指定源，源不可用记 `unavailable` 不伪造。 | `sh rules/implementation/scripts/usage-report.sh --host <宿主> --sessions <会话 id> --json` |
+| 399 worker 隔离规格 | `rules/implementation/discipline.md` 无模板→实例重生成通路：按 §8.3 两侧同改＋自证①②，或走 §8.4 源仓例外先修包；规格全文在源仓 `facts/requirements/specs/worker-process-isolation.md`，消费仓以落位章节为执行面。 | `grep -n '^## 14\.' rules/implementation/discipline.md` |
+| 400 worker 进程 | 取 `worker-run.sh`；`ticket-run <NN> implementation 或 review --worker process` 在独立进程执行，主会话只收一行路径。 | `sh rules/implementation/scripts/worker-run.sh --help`；实跑后读 stdout 的 run record 路径 |
+| 401 worker 精简与度量 | 取新 `usage-report.sh` 的 `--runs` 聚合；启动底噪与固定基线只在源仓 `agent-up/scripts/worker-config/`，不随安装闭包分发。 | `sh rules/implementation/scripts/usage-report.sh --runs facts/requirements/runs`；源仓另跑 `sh agent-up/scripts/worker-config/measure-startup.sh --phase implementation --repo-root . --json` |
+| 402 计数单源 | 消费仓无载荷动作；源仓包检 43 核文档数字与 schema 派生值。 | 源仓：`sh dev/tests/test-runner.sh --suite check-package`（消费仓记 N/A + reason） |
+| 403 派发前影响扫描 | 取 `impact-scan.sh`；编排入口 `ticket-run <NN> impact` 读票面 boundaries 逐路径扫描，未识别不猜。 | `sh rules/implementation/scripts/ticket-run.sh <NN> impact` 或 `sh rules/implementation/scripts/impact-scan.sh <路径>...` |
+| 407 成本验收报告 | 报告脚本只在源仓/包侧 `agent-up/scripts/cost-report.sh`，不随安装闭包落位；消费仓此项记 `N/A + reason`，不伪造安装命令。 | 源仓：`sh agent-up/scripts/cost-report.sh "$PWD"`；源仓套件 `sh dev/tests/test-runner.sh --suite context-cost` |
+| 408 模板与实例结构分叉口径 | 对账器已启用章节双向差集；新分叉先按 §8.3 目标式追加/双写，收敛前登记 §8.6，实例自有章节写仓侧 `rules/implementation/instance-divergence.rules`。 | `sh <包目录>/scripts/upgrade-check.sh <包目录> <项目根>` 看 `登记分歧` 与 `汇总` 行 |
+
+升级卡之外仍须完成 §5 的收据复跑、Derived 回访、历史票清洗与临时副本演练；`upgrade-check` 只自动核对可机械比对的面。
+
+## 10. 每波发布清单（出口动作，推送单独授权）
+
+每个导出波按下列顺序收口，缺一项即不出波：
+
+1. **CHANGELOG 每波一条**：在包根 `CHANGELOG.md` 顶部按日期降序加一条；只写消费者视角的新增/行为变化与「要不要跟」，溯源细节不展开。同一天多波合并为一条并在标题写波号。
+2. **export-payload 试跑**：在源仓跑 `sh dev/tools/export-payload.sh --dry-run <仓根>`，全程零远端写、零本地分支写；记录载荷件数、树比对与 check-package 结果、差异摘要。试跑不等于推送。
+3. **推送单独授权**：真跑 `export-payload.sh`（不带 `--dry-run`）与任何 `git push` 前，必须取得用户对该波的明确发令；本手册不代授权，执行体不得自行推送。
+4. **发布前套件**：`sh dev/check-package.sh`、点名单套件与镜像 `--check` 全绿；镜像生成物不得手工编辑。
+5. **发布后核对**：以消费者身份用本机技能包基线复跑 `upgrade-check.sh`，确认自动检查面无差距；人工面与 Derived 另按 §5 完成。
