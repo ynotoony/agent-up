@@ -40,7 +40,7 @@
 | `README.md` | 目录索引 | 本 README | 目录创建 | 无 | 模板 manifest 与短码登记。 |
 | `AGENTS.md.tmpl` | Seed | `AGENTS.md` | always | `AG` | 生成根 Agent 路由入口：核心规则索引（C1–C10）、先读什么、工作类型路由与最小仓库边界；不内嵌可执行条款。 |
 | `assessment.md.tmpl` | Seed | `rules/assessment.md` | always | `DP` | 生成评估规则（决策表）：工作分类与接手、需求工作三道与方案格式（五段固定：结论／现状与证据／改法／代价与风险／拍板点）、分级交付道三车道准入判据、C0–C3 定级判据、复杂度两问、派发选型（难度定模型档位、任务类型定思考等级、无能力记 N/A 并上抬档位）与拆票判据、用户面输出（对话层人读契约：摘要先行／术语白话／证据只给路径；汇报四段全文不超过 15 行；差异清单＝摘要 3 行加可跳过明细；证据边界只约束对话层；正文唯一，其余件只引用）；条款以 C1–C10 引用。 |
-| `discipline.md.tmpl` | Seed | `rules/implementation/discipline.md` | always | `DP` | 生成实现纪律：两层协作与阶段门禁、委派合同 32 占位符（implementation 19／review 9／commit 6）、验证命令要求、冲突/中断/恢复处置指针；条款以 C1–C10 引用。 |
+| `discipline.md.tmpl` | Seed | `rules/implementation/discipline.md` | always | `DP` | 生成实现纪律：两层协作与阶段门禁、委派合同占位符与各阶段必备字段（计数以 `../schemas/dispatch-contract.schema.json` 的 `placeholders`／`contract_fields` 实值为准，本 manifest 不复写计数）、验证命令要求、冲突/中断/恢复处置指针；条款以 C1–C10 引用。 |
 | `project.md.tmpl` | Seed | `rules/project.md` | always | `DP` | 生成项目规则骨架（项目协议与三张表）：读取阶梯与权威层级、目录边界、产物生命周期（五类/触发矩阵/登记）、同步门槛、状态机、会话恢复顺序、写入所有权矩阵；项目自有条款不在此件，另立 `project/rules.md` Seed。 |
 | `project-rules.md.tmpl` | Seed | `project/rules.md` | always | 无 | 生成项目自有条款 Seed（验证安全集与额外门禁/约束占位）；初始化生成、升级只补缺、存在即不覆盖。 |
 | `artifacts-yaml.tmpl` | Seed | `facts/project/artifacts.yaml` | always | 无 | 生成产物机器索引：十三字段说明与 seed 骨架初始登记。 |
@@ -79,7 +79,7 @@
 - 回灌核对义务句为源仓专属条文、模板不携带（2026-09-20，用户裁决）：源仓镜像 `docs/development-process.md` §5.4 成文的"回灌核对义务：凡是某票改了本仓治理实例 X 的收口，必须核对 X 的模板对应物……"一句不随模板分发——生成项目是纯消费者（拿模板、不养模板），无模板维护义务，该义务方向仅适用于同时维护模板与治理实例的源仓；镜像保留、模板删句为登记在案的有意分歧（登记过的分歧不破坏镜像纪律——防无意识漂移，不防源仓特权条文）；未来镜像演化若需携带该句入模板，须经用户裁决与本登记更新。
 - `development-process.md.tmpl` 拆三为 `assessment.md.tmpl`／`discipline.md.tmpl`／`project.md.tmpl`（2026-10-01，流程权威拆三）：唯一流程事实源按评估面／执行纪律面／项目协议面拆三件，节号沿用拆分前统一编号、三件共享编号空间，跨件规则块按「定义于 <件名>」外定义形态互指、不在承载件索引表重复登记；规则块定义 33 与索引行 50 并集不变（拆分前单件索引 50 行＝拆三后三件 §16 索引并集），`DP` 短码沿用（R-DP 块分散三件，一码多件登记）；Emits 定稿为 `rules/assessment.md`、`rules/implementation/discipline.md`、`rules/project.md`，seed 扩为八件（rules/、facts/ 目录 README 与三件规则文件入 seed，见上方映射表）；manifest 成员 14→16、`.tmpl` 计数 13→15，`../../scripts/check-package.sh` 检查 5 计数与检查 15 语义（三件索引并集＝规则块全集）同步。
 - `agents-triage.md.tmpl` 纳入为路由层角色合同模板（2026-10-21，用户拍板角色合同/Prompt 权威去重）：两层协作为固定不裁剪规则（discipline.md.tmpl §6），路由层合同与三阶段合同并列生成，manifest 成员 16→17、`.tmpl` 计数 15→16；新短码 `RT`（规则块 R-RT-001～002），索引行入 `discipline.md.tmpl` §16（机制列约定——路由层零写入与派发边界无机械断言无阶段卡，宿主运行时自觉承载）；能力声明只用 §2.1 九基元内的只读三基元（inspect/search/read），派发是路由职责非能力基元，治理写入许可＝需求卡与任务合同（对齐 capability-contract.md §2.2 Planning/Triage 行）。
-- 角色合同/Prompt 权威去重定稿（2026-10-21，用户拍板）：角色合同模板（`agents-implementation/review/commit/triage.md.tmpl`）是 MUST 行为规则与写入权限正文的唯一承载面；`../prompts/` 三件派发 Prompt 收敛为只承载派发参数（占位符）、上下文（票信息与权威指针）和输出槽（输出格式指针），不再复制白名单清单、关键纪律正文与阶段出口——占位符全集不变（28 占位符比对面零漂移），派发 Prompt 与合同冲突时以合同为准；机械边界由记录层 harness 的 role-prompt 套件常驻断言（正例＝四件合同模板承载 MUST/权限面＋三件 Prompt 零合同正文，负例＝duplicate-body Prompt 夹具指名角色失败）。
+- 角色合同/Prompt 权威去重定稿（2026-10-21，用户拍板）：角色合同模板（`agents-implementation/review/commit/triage.md.tmpl`）是 MUST 行为规则与写入权限正文的唯一承载面；`../prompts/` 三件派发 Prompt 收敛为只承载派发参数（占位符）、上下文（票信息与权威指针）和输出槽（输出格式指针），不再复制白名单清单、关键纪律正文与阶段出口——占位符全集不变（比对面零漂移；计数以 `../schemas/dispatch-contract.schema.json` 的 `placeholders` 实值为准），派发 Prompt 与合同冲突时以合同为准；机械边界由记录层 harness 的 role-prompt 套件常驻断言（正例＝四件合同模板承载 MUST/权限面＋三件 Prompt 零合同正文，负例＝duplicate-body Prompt 夹具指名角色失败）。
 
 ## 登记分层注记（2026-10-26，README 与历史记录分层）
 
