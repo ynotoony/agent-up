@@ -119,6 +119,12 @@ usage() {
                               结果 token：converged|repaired|pending-review（exit 0）、
                               decision-required（exit 1）。
   implementation|review       legacy 语义：渲染合同；implementation 缺站时自动建站（两行输出）。
+                              可选 --worker <inline|process>：process 时把该阶段交给
+                              同目录 worker-run.sh 在独立进程执行，stdout 只留一行 run
+                              record 路径；[--max-rounds <N>] [--token-budget <N>]
+                              [--headless <auto|required|off>] 原样透传。缺省 inline，两行
+                              输出与既有调用形态不变。commit 不接受 --worker process（收口
+                              归协调器）。
   commit                      legacy 语义不变：Review 结论位＋check-gates 后产品/记录两段提交
                               （记录提交经同目录 record-commit.sh 统一入口创建，票 288）。
                               FILE_WHITELIST 允许 HEAD 跟踪的删除件（工作树已删＝产品提交
@@ -150,6 +156,10 @@ add_path=''
 keep_copy=0
 station_path=''
 vf_repo_explicit=0
+worker_mode='inline'
+worker_max_rounds=''
+worker_token_budget=''
+worker_headless=''
 case $cmd in
   next)
     while [ $# -gt 0 ]; do
@@ -273,9 +283,46 @@ case $cmd in
     repo_root=${1:-}
     ;;
   implementation|review|commit)
-    [ $# -le 1 ] || { usage >&2; die2 'legacy 三阶段至多接受 [repo-root]'; }
+    # --worker process 把阶段执行交给 worker-run（独立进程）；缺省 inline 保持两行输出。
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --worker)
+          [ $# -ge 2 ] || { usage >&2; die2 '--worker 缺值（inline|process）'; }
+          worker_mode=$2
+          shift 2
+          ;;
+        --max-rounds)
+          [ $# -ge 2 ] || { usage >&2; die2 '--max-rounds 缺值'; }
+          worker_max_rounds=$2
+          shift 2
+          ;;
+        --token-budget)
+          [ $# -ge 2 ] || { usage >&2; die2 '--token-budget 缺值'; }
+          worker_token_budget=$2
+          shift 2
+          ;;
+        --headless)
+          [ $# -ge 2 ] || { usage >&2; die2 '--headless 缺值（auto|required|off）'; }
+          worker_headless=$2
+          shift 2
+          ;;
+        *)
+          [ -z "$repo_root" ] || { usage >&2; die2 'legacy 三阶段至多接受一个 [repo-root]'; }
+          repo_root=$1
+          shift
+          ;;
+      esac
+    done
+    case $worker_mode in
+      inline|process) ;;
+      *) die2 "--worker 须为 inline|process: ${worker_mode}" ;;
+    esac
+    if [ "$cmd" = 'commit' ] && \
+      { [ "$worker_mode" = 'process' ] || [ -n "$worker_max_rounds" ] || \
+        [ -n "$worker_token_budget" ] || [ -n "$worker_headless" ]; }; then
+      die2 'commit 由协调器收口，不接受 --worker／预算参数（阶段 process 仅 implementation|review）'
+    fi
     stage=$cmd
-    repo_root=${1:-}
     ;;
   *)
     die2 "命令须为 next|start|contract|record|add-file|impact|verify-dispatch|verify-full|repair 或 legacy implementation|review|commit: ${cmd}"
@@ -1664,6 +1711,18 @@ if [ "$stage" != commit ]; then
   fi
   [ -d "$worktree" ] || die1 "worktree 不存在: ${worktree}"
   git -C "$worktree" rev-parse --git-dir >/dev/null 2>&1 || die1 "站路径不是有效 Git worktree: ${worktree}"
+  if [ "$worker_mode" = 'process' ]; then
+    _wrun="${script_dir}/worker-run.sh"
+    [ -r "$_wrun" ] || { rm -f "$contract_file"; die2 "worker 进程入口缺失: ${_wrun}"; }
+    # worker-run stdout 恰一行 run record 路径；本件不再打印站路径/合同，保持单行契约。
+    set -- --ticket "$ticket_id" --phase "$stage" --contract "$contract_file"
+    [ -z "$worker_max_rounds" ] || set -- "$@" --max-rounds "$worker_max_rounds"
+    [ -z "$worker_token_budget" ] || set -- "$@" --token-budget "$worker_token_budget"
+    [ -z "$worker_headless" ] || set -- "$@" --headless "$worker_headless"
+    _wrc=0
+    ( cd "$repo_root" && sh "$_wrun" "$@" ) || _wrc=$?
+    exit "$_wrc"
+  fi
   printf 'ticket-run: 站路径: %s\n' "$worktree"
   printf 'ticket-run: 合同文件: %s\n' "$contract_file"
   exit 0

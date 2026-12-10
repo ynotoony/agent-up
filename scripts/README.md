@@ -63,7 +63,8 @@
 | `check-dispatch-contract.sh` | 派发合同校验器 | 派发合同五模式校验：模板/自查/前置/预算/派生；见 scripts-manual.md |
 | `impact-scan.sh` | 派发前影响扫描入口 | 只读扫描：解析提交门禁映射源的路径分支块（不另存映射表），输出受影响套件／登记文档／既有夹具；映射未命中写「未识别」；零写入。 |
 | `contract-build.sh` | 派发合同渲染器 | 按票面 dispatch 渲染派发合同；--derive 两段式派生。 |
-| `ticket-run.sh` | 主 agent 编排入口（可恢复协调器） | 可恢复协调器：含 next、verify-dispatch 与 verify-full（完整副本全量检验台，全量经同目录 check-batch.sh 一次调用）；见 scripts-manual.md |
+| `ticket-run.sh` | 主 agent 编排入口（可恢复协调器） | 可恢复协调器：含 next、verify-dispatch 与 verify-full（完整副本全量检验台，全量经同目录 check-batch.sh 一次调用）；`--worker process` 把 implementation/review 交给 worker-run 并只输出一行 run record 路径；见 scripts-manual.md |
+| `worker-run.sh` | 阶段执行进程隔离入口 | 按票与阶段监督 headless 执行器：轮次（缺省 60，上限 60）与 token 预算（只认 usage-report `totals.total`，源不可用 N/A+reason）到线即终止并落 `checkpoint.<phase>`（verdict=PARTIAL）；stdout 恰一行 run record 路径；headless 不可用按 auto/off 回退对话派发并留痕，required 则 exit 4；不改票状态/索引/投影/账本、不执行 Git 写、不嵌套 worker。 |
 | `check-batch.sh` | 批量检查单入口 | `--group` 按规则表行序把一组检查收进一次调用：stdout 恰一行结论＋日志绝对路径，完整输出落仓外日志；任一命令非零即非零退出并指名首条失败；未知组/空组 exit 2；零网络、仓内零写入。 |
 | `check-batch.rules` | 批量检查默认规则表 | `cb_group` 组声明＋`cb_cmd` 组名/标签/单引号命令文本；check-batch.sh 同目录缺省查找（缺件 exit 2），项目级叠加表 `check-batch.project.rules` 接在其后。 |
 | `ticket-audit.sh` | 证据审计引擎 | 审查收据只读审计：P01–P11 逐谓词判定＋操作面裁决；见 scripts-manual.md |
