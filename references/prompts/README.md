@@ -30,6 +30,8 @@ depends_on: rules/implementation/roles/（角色合同事实源，MUST 与权限
 | `review-prompt.md` | Review 阶段派发模板 | `rules/implementation/roles/review.md` | `{{TICKET_ID}}`, `{{TICKET_PATH}}`, `{{REVIEW_SCOPE}}`, `{{IMPLEMENTATION_SUMMARY}}`, `{{ACCEPTANCE_CRITERIA}}`, `{{DIFF_LOCATION}}` |
 | `commit-prompt.md` | Commit 阶段派发模板 | `rules/implementation/roles/commit.md` | `{{TICKET_ID}}`, `{{TICKET_PATH}}`, `{{REVIEW_PASS_CHECKPOINT}}`, `{{FILE_WHITELIST}}`, `{{COMMIT_MESSAGE}}`, `{{RECORD_FLIP_AUTHORIZATION}}` |
 
+**派发前置门范围**：`scripts/check-dispatch-contract.sh --check-dispatch` 只适用 implementation 型派发合同——该模式要求合同含 `REPOSITORY_PATH`／`TICKET_ID` 的独立占位符＋实值块，而本目录 review/commit 两份模板不承载这些块（只有 implementation 模板有 `REPOSITORY_PATH` 块）；对 review/commit 合同调用该模式会以「合同缺实值行」exit 2。这两阶段的派发前置（linked worktree＋票 `in_progress`）由主 agent 在派发前核对，合同字段完整性以 `--check` 自查。
+
 ## 使用方式
 
 1. **主 agent 派发时**：读取对应阶段的模板文件，填充占位符参数后直接派发给执行体；执行体的行为约束与权限由其首步读取的角色合同承载，不在派发消息里复述。

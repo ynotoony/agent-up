@@ -25,6 +25,8 @@ depends_on: rules/implementation/roles/commit.md（角色合同事实源，MUST 
 - 票文件：{{TICKET_PATH}}
 - 状态：{{STATUS}}
 
+**派发前置门范围**：`check-dispatch-contract.sh --check-dispatch` 只适用 implementation 型合同；本模板不承载 `REPOSITORY_PATH`／`TICKET_ID` 的独立占位符＋实值块，该模式对本阶段合同不可用。本阶段的派发前置（linked worktree＋票 `in_progress`）由主 agent 在派发前核对；合同字段完整性以 `--check` 自查。
+
 **提交合同**：
 
 ```text
