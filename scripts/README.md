@@ -72,7 +72,7 @@
 | `module-map.rules` | 数据表 | 语言提取与默认排除规则数据件：generate-module-map.sh 缺省同目录查找的规则表（mm_rule 语言行＋mm_exclude 排除行；缺件即引擎 exit 2 fail-closed，安装闭包） |
 | `progress-readme.sh` | 脚本 | README 票表生成块模块：generate-progress.sh 同目录 source（多模式生成器拆分，安装闭包） |
 | `project-dashboard.html` | 仪表盘 | 本地项目仪表盘（单文件只读 HTML：用户点击选择项目根后读 module-map.json、票索引与全部卡片并轮询刷新；零网络零写入） |
-| `record-commit.sh` | 脚本 | 回退依赖：lane-commit --record-commit 兼容入口与两段式第二段提交实现（同目录定位，安装闭包；全仓唯一提交 plumbing） |
+| `record-commit.sh` | 脚本 | 回退依赖：lane-commit --record-commit 兼容入口与两段式第二段提交实现（同目录定位，安装闭包；全仓唯一提交 plumbing；记录路径白名单，失败零提交并报首个违规行号，终段 update-ref CAS） |
 | `record-lock.sh` | 脚本 | 记录层写锁原语：ticket-ops/lane-commit/ledger-append/checkpoint-write 经 common-helpers 转发依赖（同目录定位，安装闭包） |
 | `record-store.sh` | 脚本 | 记录层写面 module：道脚本侧 checkpoint-write（User Review Checkpoint 记录块）与 ledger-append（微账本落行）运行依赖（同目录定位，安装闭包；锁/路径表/原子替换/前缀断言唯一实现） |
 | `retired-files.rules` | 数据表 | 退役件墓碑数据表：upgrade-check.sh 同目录非执行式解析（遗孤件查表单源，提示非动作；缺件查表面 N/A 退化、结构坏即 fail-closed；同目录定位，安装闭包） |

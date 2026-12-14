@@ -12,7 +12,7 @@ ip_gate module-map --module-map '用户确认启用模块地图能力时复制�
 
 ip_file agent-up/scripts/check-gates.sh Conditional fast-lane '道脚本：快道门禁核对器（白名单＋验证前后工作区快照，越界写一律失败）'
 ip_file agent-up/scripts/lane-commit.sh Conditional fast-lane '道脚本：快道合同驱动收尾（索引翻转经 ticket-ops flip-index、Review Checkpoint 经 checkpoint-write、微账本经 ledger-append 三代理承载＋两段式提交；--record-commit 委托同目录 record-commit.sh）'
-ip_file agent-up/scripts/record-commit.sh Conditional fast-lane '回退依赖：lane-commit --record-commit 兼容入口与两段式第二段提交实现（同目录定位，安装闭包；全仓唯一提交 plumbing）'
+ip_file agent-up/scripts/record-commit.sh Conditional fast-lane '回退依赖：lane-commit --record-commit 兼容入口与两段式第二段提交实现（同目录定位，安装闭包；全仓唯一提交 plumbing；记录路径白名单，失败零提交并报首个违规行号，终段 update-ref CAS）'
 ip_file agent-up/scripts/worktree-add.sh Conditional fast-lane 'worktree 栅栏化创建单命令（R-DP-036 创建面栅栏；无栅栏配置的仓不强制使用）'
 ip_file agent-up/scripts/worktree-deps.sh Conditional fast-lane '快道准备依赖：discipline §9 的 worktree 依赖准备入口（创建后准备该站真实 node_modules；同目录定位 common-helpers.sh 安装闭包）'
 ip_file agent-up/scripts/upgrade-check.sh Conditional fast-lane '落地面升级对账器（已治理仓对包新基线逐件三态 cmp，全程只读；升级流程入口 references/upgrade.md）'
