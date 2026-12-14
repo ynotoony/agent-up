@@ -8,99 +8,99 @@
 
 | 名字 | 地位 | 功能 |
 | --- | --- | --- |
-| `README.md` | 目录索引 | 载荷脚本索引：成员表、安装政策与 scripts-manual.md 指针。 |
-| `common-helpers.sh` | 共享错误处理库 | die1/die2/warn、resolve_repo_root、记录锁与只追加前缀原语；被 22 脚本 source。 | |
-| `usage-report.sh` | 多宿主用量计量器 | 四宿主（dsh zstd jsonl／opencode SQLite `message.data.tokens`／claude jsonl 含 sidechain／codex 累计快照）会话 token 用量只读计量：`--sessions`／`--session-id`／`--host`／`--sessions-dir`／`--store`／`--runs`／`--json`；源不可用 `status=unavailable` 且 exit 0 不伪造数字，参数错误 exit 2；`--json` 保持 `schema_version=1` 只增字段（逐条峰值 `peak_*`；`--runs` 按票聚合 billed_input 与峰值，缺 usage 记 N/A+reason）；仓侧同名件为 `generate-mirrors.sh` 生成的镜像。 |
-| `cost-report.sh` | 成本验收报告 | issue #6 四项指标逐票实测与判定：每票 billed input≤3000000、主会话峰值≤80000、子会话≤60、Review 独立；主会话峰值与子会话按 run record `sessions`／`--session-map` 映射到票，映射或会话源缺失记 N/A+reason；`usage.source=executor` 的自报 token 只作观测不作门禁；默认人类可读、`--json` 单行（`schema_version=1`），报告生成即 exit 0；复用 `usage-report.sh` 的 `--runs`／`--sessions` 数据源，不另造 usage 解析。 |
-| `rules-lexer.sh` | 规则表共享词法器 | 规则表词法器唯一实现；package-only，不落仓侧镜像。 |
-| `dp-load-rules.sh` | delivery.rules 共享解析库 | delivery.rules 唯一解析实现＋版本单源；缺件或漂移 fail-closed。 |
-| `json-validator.py` | 唯一 JSON 引擎 | 脚本层唯一 JSON 引擎：ticket/grade/run/json/ticket-check/schema 模式。 |
-| `jv_ticket.py` | JSON 引擎族模块（ticket） | ticket 族模块：票 schema 校验与开票门；薄 CLI 同目录导入。 |
-| `jv_grade.py` | JSON 引擎族模块（grade） | grade 族模块：票复杂度定级建议；薄 CLI 同目录导入。 |
-| `jv_run.py` | JSON 引擎族模块（run） | run 族模块：run record seal 与 stats（按截止日只统计新卡并列出历史卡排除清单）；薄 CLI 同目录导入。 |
-| `jv_json_ops.py` | JSON 引擎族模块（json） | json 族模块：get/type/fields/len/pick/count-key/rows/set。 |
-| `jv_ticket_check.py` | JSON 引擎族模块（ticket-check） | ticket-check 族模块：收口/领取/开票门与 verify-contract 谓词门。 |
-| `jv_contract.py` | JSON 引擎族模块（contract） | contract 族模块：派发合同 TICKET_ID 提取（JSON 键或模板节）。 |
-| `governance-guard.sh` | 治理层写前守卫 | 读同目录清单判待写路径：命中 exit 3 并给合法路径，放行 exit 0；--ack 双证核对。 |
-| `governance-paths.rules` | 治理层拦截路径清单 | 拦截路径单源（gp_path 行表）；guard 同目录解析，缺件 fail-closed。 |
-| `check-append-only.sh` | Record 只追加守卫 | 账本只追加（前缀门＋首违规行号）与冻结档案零 diff 守卫；「工作树缺失」判定前置 skip-worktree 检查——带该位的稀疏未物化路径按本次未改动处理，不带该位时行为不变（真删除仍必红）；见 scripts-manual.md |
-| `check-artifacts.sh` | 治理产物对账器 | artifacts.yaml 登记↔实物双向对账（缺失/未登记逐条指名）；见 scripts-manual.md |
-| `host-config.sh` | 宿主配置对账器 | 宿主用户级配置对账：dry-run 缺省，--write --confirm 才写并备份；见 scripts-manual.md |
-| `check-stale-claims.sh` | 易腐断言扫描器 | 登记表驱动 S1–S8 易腐状态句扫描（STALE/WARN，只读）；见 scripts-manual.md |
-| `check-gates.sh` | 快道门禁核对器 | 快道门禁：改动 ⊆ 白名单＋verify 前后完整快照零容忍；见 scripts-manual.md |
-| `lane-commit.sh` | 快道收尾脚本 | 快道合同收尾：门禁→产品提交→索引翻转→记录提交两段式；见 scripts-manual.md |
-| `record-commit.sh` | 记录提交单点实现（全仓唯一提交 plumbing） | --record-commit 兼容入口：白名单、零提交、首个违规行号、CAS；见 scripts-manual.md |
-| `ticket-split.sh` | 拆票批量入口 | 批量开票＋一次性记录提交；任一失败零提交并指名票；见 scripts-manual.md | |
-| `generate-progress.sh` | 现役状态投影生成器 | 由索引生成 progress-current 与 README 票表块，--check 核对；见 scripts-manual.md |
-| `progress-readme.sh` | README 票表生成块模块 | generate-progress 票表块模块：生成、替换范围、写入与核对。 |
-| `generate-module-map.sh` | 模块地图生成器 | 生成 module-map.json（导入行提取、fp-v1 指纹），规则表驱动；唯一文件清单实现（git ls-files --cached --others --exclude-standard，非 Git 目录回退 find），nodes 与指纹共用；见 scripts-manual.md |
-| `generate-dir-readmes.sh` | 目录 README 校验／同步／骨架生成、迁移预演与素材包 | 目录 README 四段校验/同步/骨架/迁移预演/素材包（只读优先）；扫描清单 Git 感知（跟踪件＋未忽略未跟踪件，无 Git 回退 os.walk）；目标根 project/dir-readme.rules 只追加 exclude 叠加；见 scripts-manual.md |
-| `dir_readmes_model.py` | 目录 README 公共 markdown 模型模块 | 目录 README 公共模型：范围解析（含项目级 exclude 叠加）、Git 感知清单与 os.walk 回退、表格原语、生成块与问题输出。 |
-| `dir_readmes_check.py` | 目录 README check／freshness 模块 | --check 与 --freshness 模块：共用应产出块生成函数。 |
-| `dir_readmes_sync.py` | 目录 README sync／init 模块 | --sync/--init 写面：只重建生成块内表，块外逐字节不动。 |
-| `dir_readmes_migrate.py` | 目录 README 迁移预演模块 | --migrate-dry-run：旧格式判定与迁移预演，零写入。 |
-| `dir_readmes_brief.py` | 目录 README 素材包模块 | --brief：四节素材只读输出；复用 artifacts-index 解析。 |
-| `artifacts-index.sh` | artifacts 索引共享解析器 | artifacts.yaml 解析唯一实现（strict 对账／brief 素材投影）。 |
-| `dir-readme.rules` | 目录 README 范围规则表 | 目录 README 范围规则：include/exclude 模式（含嵌套 node_modules／.next／.next-gate 默认排除），fail-closed。 |
-| `module-map.rules` | 模块地图语言规则表 | 模块地图语言提取与默认排除规则表：mm_rule 每语言一行、mm_exclude 每排除一行，表驱动。 |
-| `install-policy.rules` | 安装政策数据表 | 安装政策唯一承载：ip_gate/ip_file/ip_data/ip_scaffold 门控与落位、ip_ignore 目标忽略项补缺；脚手架件缺失才补位、存在即跳过。 |
-| `retired-files.rules` | 退役件墓碑数据表 | 退役分发件唯一登记面：rf_file 行表（件名＋退役波次＋去向）；upgrade-check 查表，缺件 N/A、坏行 fail-closed。 |
-| `enum-parity.rules` | 受控词表对照数据表 | 四组受控词表（票状态/提交类型/车道/定级）权威源与载体登记：ep_group/ep_source/ep_carrier 行表；upgrade-check 抽取后双向比对，抽取失败 fail-closed。 |
-| `project-dashboard.html` | 本地项目仪表盘 | 单文件只读仪表盘：零网络零依赖，读模块图、索引与卡片；卡片详情展示每票 billed input 与单次峰值（同源 `facts/requirements/runs/*.json` 的 `usage.tokens_total`，缺 usage 显式 N/A）。 |
-| `ticket-ops.sh` | 票务运维脚本 | 票务单入口：open/authorize/take/flip-index 等，索引单写；见 scripts-manual.md |
-| `ledger-append.sh` | 记录层账本写入方 | changes.jsonl 唯一写入方：行型校验＋持锁追加单点。 |
-| `checkpoint-write.sh` | Checkpoint 写入方 | User Review Checkpoint 唯一写入方（md 追加／json 独立件）；见 scripts-manual.md |
-| `record-store.sh` | 记录层写入 module | 记录层写面唯一实现：六类路径＋write/append/set 三动词。 |
-| `run-record.sh` | run record 生成器 | run record 生成与封存：new/seal/stats（stats 按截止日只统计新卡）。 |
-| `ticket-grade.sh` | 定级建议器 | 票复杂度定级建议（C0–C3＋车道候选）：只读不裁决。 |
-| `absorption-trigger.sh` | 吸收触发器 | 读 lesson 账本按 scope 出吸收候选，只读提示不裁决；见 scripts-manual.md |
-| `health-summary.sh` | 体系仪表盘 | 四分区只读汇总：打分趋势／吸收候选／扫描报警／对账；见 scripts-manual.md |
-| `json-line.sh` | 内联 JSON 行共享解析库 | 扁平 JSON 行取值原语（jval/jnum），两消费件共用。 |
-| `install.sh` | 安装脚本（包侧安装器） | 包侧安装器：缺省全装（零门控开关＝票务＋交付道＋模块地图＋升级对账），门控开关只用于只要一部分；按 install-policy 复制并逐件 cmp，写装机指纹锁；已有且与基线不同的件＝保留（逐条点名、原文件进备份目录、不覆盖）；`--follow-lag` 滞后跟新通道；脚手架件存在即跳过；首装打印固定七行提示，零变化重装只打一行；自拒按脚本自身位置判定；见 scripts-manual.md |
-| `worktree-add.sh` | worktree 栅栏化创建单命令 | 建站栅栏：主检出自拒、按票备料单建站＋双向对账（--manifest／--print-manifest／--verify-manifest）、合同取票。备料单＝票面范围＋直接依赖＋验证夹具＋运行依赖闭包（facts/、rules 三件、roles、references、dir-readme.rules、discipline.md、AGENTS.md／README.md／CLAUDE.md／delivery.rules、.githooks/、.zcode/）；闭包外仍按 scope 推，多料判定不放宽。 |
-| `worktree-prune.sh` | 工作树清理独立命令 | worktree 清理：干净且已并入 main 或 done 才删，--apply 才写。 |
-| `worktree-deps.sh` | worktree 依赖准备单命令 | worktree 依赖准备：拒 symlink node_modules，逐 workspace 安装。 |
-| `verify-contract.sh` | 结构化验收谓词执行器 | 验收谓词执行器＋--coverage 覆盖/越界对账（fail-closed）。 |
-| `check-dispatch-contract.sh` | 派发合同校验器 | 派发合同五模式校验：模板/自查/前置/预算/派生；见 scripts-manual.md |
-| `impact-scan.sh` | 派发前影响扫描入口 | 只读扫描：解析提交门禁映射源的路径分支块（不另存映射表），输出受影响套件／登记文档／既有夹具；映射未命中写「未识别」；零写入。 |
-| `contract-build.sh` | 派发合同渲染器 | 按票面 dispatch 渲染派发合同；--derive 两段式派生。 |
-| `ticket-run.sh` | 主 agent 编排入口（可恢复协调器） | 可恢复协调器：含 next、verify-dispatch 与 verify-full（完整副本全量检验台，全量经同目录 check-batch.sh 一次调用）；`--worker process` 把 implementation/review 交给 worker-run 并只输出一行 run record 路径；见 scripts-manual.md |
-| `worker-run.sh` | 阶段执行进程隔离入口 | 按票与阶段监督 headless 执行器：轮次（缺省 60，上限 60）与 token 预算（只认 usage-report `totals.total`，源不可用 N/A+reason）到线即终止并落 `checkpoint.<phase>`（verdict=PARTIAL）；stdout 恰一行 run record 路径；执行器输出超 8 KiB 或 120 行只回一行摘要＋仓外日志路径（`--summarize-output` 可独立验证）；headless 不可用按 auto/off 回退对话派发并留痕，required 则 exit 4；不改票状态/索引/投影/账本、不执行 Git 写、不嵌套 worker。 |
-| `worker-config` | worker 启动配置目录 | 启动提示、工具白名单、启动读取集清单、固定基线与阈值（`threshold_chars=15000`）及 `measure-startup.sh` 可执行测量；缺件记 N/A+reason。 |
-| `check-batch.sh` | 批量检查单入口 | `--group` 按规则表行序把一组检查收进一次调用：stdout 恰一行结论＋日志绝对路径，完整输出落仓外日志；任一命令非零即非零退出并指名首条失败；未知组/空组 exit 2；零网络、仓内零写入；见 scripts-manual.md |
-| `check-batch.rules` | 批量检查默认规则表 | `cb_group` 组声明＋`cb_cmd` 组名/标签/单引号命令文本；check-batch.sh 同目录缺省查找（缺件 exit 2），项目级叠加表 `check-batch.project.rules` 接在其后；见 scripts-manual.md |
-| `ticket-audit.sh` | 证据审计引擎 | 审查收据只读审计：P01–P11 逐谓词判定＋操作面裁决；见 scripts-manual.md |
-| `merge-ticket.sh` | 合并站脚本（合并与收尾原子化） | 站分支→main 合并与收尾原子化：持合并锁，ff-only。 |
-| `evidence-rebind.sh` | 审查证据重绑单点实现 | 审查证据复绑：--authorize 必填，锁内改写三 sha 并留痕；见 scripts-manual.md |
-| `upgrade-check.sh` | 落地面升级对账器 | 升级对账：modern/legacy/mixed 识别、门控落位比对与装机指纹滞后分类；见 scripts-manual.md |
-| `generate-governance-gates.sh` | 治理门禁清单生成器 | 由 `.githooks/pre-commit` 的「门禁 N/M」横幅行生成 project.md 块；--write 只改块内、--check 漂移即红。 |
-| `artifacts-fix.sh` | 包检 --fix 写面模块 | check-artifacts --fix：未登记条目骨架生成，--apply 才写。 |
-| `dispatch-contract-modes.sh` | 派发合同四模式实现模块 | 派发合同四模式实现（模板/自查/前置/预算）；CLI 不变。 |
-| `evidence-gate.sh` | 证据门策略模块 | 证据门策略：Review Checkpoint 允许集判定唯一实现。 |
-| `record-lock.sh` | 记录层写锁原语模块 | 记录层写锁原语：取锁/等待/夺锁/归属/释放唯一实现。 |
-| `module-map-fingerprint.sh` | 模块地图指纹算法模块 | module-map fp-v1 指纹算法：输入集取调用方唯一文件清单，字节+mtime，SHA-256 前 16 位。 |
-| `run-record-cmds.sh` | run record 子命令模块 | run record 三子命令实现：stats/new/seal 分层模块。 |
-| `audit-predicates.rules` | 证据审计谓词注册表 | 审计谓词注册表：pr 行定执行顺序与分片，fail-closed。 |
-| `audit-p01-receipt-parseable.sh` | 证据审计谓词分片 P01 | 收据可解析（halt 门）；check_p01 只报判定与行号，不出汇总。 |
-| `audit-p02-evidence-committed.sh` | 证据审计谓词分片 P02 | 证据已提交；check_p02 只报判定与行号，不出汇总。 |
-| `audit-p03-base-sha-present.sh` | 证据审计谓词分片 P03 | base 可溯；check_p03 只报判定与行号，不出汇总。 |
-| `audit-p04-review-boundary-clean.sh` | 证据审计谓词分片 P04 | 审阅边界干净；check_p04 只报判定与行号，不出汇总。 |
-| `audit-p05-diff-sha-bound.sh` | 证据审计谓词分片 P05 | diff 指纹绑定；check_p05 只报判定与行号，不出汇总。 |
-| `audit-p06-reviewer-identity-present.sh` | 证据审计谓词分片 P06 | 审查者字段在场；check_p06 只报判定与行号，不出汇总。 |
-| `audit-p07-reviewer-identity-corroborated.sh` | 证据审计谓词分片 P07 | 审查者身份可佐证；check_p07 只报判定与行号，不出汇总。 |
-| `audit-p08-reviewer-distinct-from-implementer.sh` | 证据审计谓词分片 P08 | 审查者非实现者；check_p08 只报判定与行号，不出汇总。 |
-| `audit-p09-reviewed-at-valid.sh` | 证据审计谓词分片 P09 | 审查时间有效；check_p09 只报判定与行号，不出汇总。 |
-| `audit-p10-acceptance-results-present.sh` | 证据审计谓词分片 P10 | 验收结果完备；check_p10 只报判定与行号，不出汇总。 |
-| `audit-p11-policy-applicable.sh` | 证据审计谓词分片 P11 | 策略适用；check_p11 只报判定与行号，不出汇总。 |
-| `stale-claims-checks.rules` | 易腐断言组注册表 | 易腐断言组注册表：sc 行定顺序与点亮位；随 ticket-ops 落位。 |
-| `stale-s1-git-status.sh` | 易腐断言组分片 S1 | Git 状态句；check_s1 只报 STALE/WARN 与计数。 |
-| `stale-s2-release-status.sh` | 易腐断言组分片 S2 | 发布状态句；check_s2 只报 STALE/WARN 与计数。 |
-| `stale-s3-frontier-projection.sh` | 易腐断言组分片 S3 | frontier 句（投影 vs 索引）；check_s3 只报 STALE/WARN 与计数。 |
-| `stale-s4-count-drift.sh` | 易腐断言组分片 S4 | 计数漂移哨兵；check_s4 只报 STALE/WARN 与计数。 |
-| `stale-s5-conclusion-annotation.sh` | 易腐断言组分片 S5 | 方案结论标注句；check_s5 只报 STALE/WARN 与计数。 |
-| `stale-s6-terminal-state.sh` | 易腐断言组分片 S6 | 终态哨兵；check_s6 只报 STALE/WARN 与计数。 |
-| `stale-s7-superseded-marker.sh` | 易腐断言组分片 S7 | 替代标记存在性；check_s7 只报 STALE/WARN 与计数。 |
-| `stale-s8-lesson-pointer.sh` | 易腐断言组分片 S8 | 复盘沉淀指针；check_s8 只报 STALE/WARN 与计数。 |
+| `README.md` | 目录索引 | 见源仓 reference/scripts-manual.md。 |
+| `absorption-trigger.sh` | 脚本 | 吸收触发器（R-DP-041 吸收面：分数聚合出固化/禁区候选提示，提示不裁决；行型地基＝教训账本分数键） |
+| `artifacts-fix.sh` | 脚本 | 见源仓 reference/scripts-manual.md。 |
+| `artifacts-index.sh` | 脚本 | 共享 artifacts 索引解析器：generate-dir-readmes --brief 素材证据解析运行依赖（同目录定位，安装闭包；与 check-artifacts 严格对账解析同源） |
+| `audit-p01-receipt-parseable.sh` | 脚本 | 证据审计谓词分片 P01（收据可解析；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p02-evidence-committed.sh` | 脚本 | 证据审计谓词分片 P02（证据已提交；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p03-base-sha-present.sh` | 脚本 | 证据审计谓词分片 P03（base 可溯；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p04-review-boundary-clean.sh` | 脚本 | 证据审计谓词分片 P04（审阅边界干净；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p05-diff-sha-bound.sh` | 脚本 | 证据审计谓词分片 P05（diff 指纹绑定；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p06-reviewer-identity-present.sh` | 脚本 | 证据审计谓词分片 P06（审查者字段在场；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p07-reviewer-identity-corroborated.sh` | 脚本 | 证据审计谓词分片 P07（审查者身份可佐证；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p08-reviewer-distinct-from-implementer.sh` | 脚本 | 证据审计谓词分片 P08（审查者非实现者；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p09-reviewed-at-valid.sh` | 脚本 | 证据审计谓词分片 P09（审查时间有效；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p10-acceptance-results-present.sh` | 脚本 | 证据审计谓词分片 P10（验收结果完备；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-p11-policy-applicable.sh` | 脚本 | 证据审计谓词分片 P11（策略适用；ticket-audit 同目录 source，缺件即 exit 2 fail-closed） |
+| `audit-predicates.rules` | 数据表 | 证据审计引擎谓词注册表（谓词分片定位与执行顺序单源；缺件即 ticket-audit exit 2 fail-closed） |
+| `check-append-only.sh` | 脚本 | 只追加守卫：记录层账本与索引的字节前缀核对（common-helpers 的 RECORD_APPEND_ONLY_PATHS／record_prefix_ok 运行入口；lane-commit 记录提交门同门控闭包；同目录定位） |
+| `check-artifacts.sh` | 脚本 | 见源仓 reference/scripts-manual.md。 |
+| `check-batch.rules` | 数据表 | 批量检查默认规则表：check-batch.sh 同目录非执行式解析（缺件即 exit 2 fail-closed；项目级叠加表 check-batch.project.rules 由消费项目自备，不随包分发；同目录定位，安装闭包） |
+| `check-batch.sh` | 脚本 | 批量检查单入口：ticket-run verify-full 在副本内经其一次调用跑全量（--group verify-full；stdout 恰一行结论＋日志绝对路径，完整输出落仓外日志；同目录定位 check-batch.rules 安装闭包） |
+| `check-dispatch-contract.sh` | 脚本 | 派发合同校验器：contract-build 输出前自校验依赖（同目录定位，安装闭包） |
+| `check-gates.sh` | 脚本 | 道脚本：快道门禁核对器（白名单＋验证前后工作区快照，越界写一律失败） |
+| `check-stale-claims.sh` | 脚本 | 易腐断言扫描器引擎本体：票收口 gate 与会话启动 session 两模式（S1-S8 登记表驱动）；health-summary 报警区运行依赖（同目录定位，安装闭包） |
+| `checkpoint-write.sh` | 脚本 | 回退依赖：lane-commit user-review 道 User Review Checkpoint 写入代理（唯一写入方，同目录定位，安装闭包） |
+| `common-helpers.sh` | 脚本 | 共享错误处理库：道脚本运行依赖（同目录定位，安装闭包） |
+| `contract-build.sh` | 脚本 | 派发合同渲染器：票 dispatch 节→stdout 派发合同（ticket-run 编排入口消费；同目录定位，安装闭包） |
+| `cost-report.sh` | 脚本 | 见源仓 reference/scripts-manual.md。 |
+| `dir-readme.rules` | 数据表 | 范围规则数据件：generate-dir-readmes.sh 缺省同目录查找的 include/exclude 行表（收口门禁范围唯一承载点，含嵌套 node_modules／.next／.next-gate 默认排除；同目录定位，安装闭包） |
+| `dir_readmes_brief.py` | Python 模块 | 目录 README 生成器 brief 模块：generate-dir-readmes.sh 同目录 import（多模式生成器拆分，安装闭包） |
+| `dir_readmes_check.py` | Python 模块 | 目录 README 生成器 check／freshness 模块：generate-dir-readmes.sh 同目录 import（多模式生成器拆分，安装闭包） |
+| `dir_readmes_migrate.py` | Python 模块 | 目录 README 生成器 migrate 模块：generate-dir-readmes.sh 同目录 import（多模式生成器拆分，安装闭包） |
+| `dir_readmes_model.py` | Python 模块 | 目录 README 生成器公共 markdown 模型模块：generate-dir-readmes.sh 同目录 import（多模式生成器拆分，安装闭包；范围解析含项目级 exclude 叠加与 Git 感知清单、无 Git 回退 os.walk） |
+| `dir_readmes_sync.py` | Python 模块 | 目录 README 生成器 sync／init 模块：generate-dir-readmes.sh 同目录 import（多模式生成器拆分，安装闭包） |
+| `dispatch-contract-modes.sh` | 脚本 | 派发合同四模式实现模块：check-dispatch-contract 运行依赖（同目录定位，安装闭包） |
+| `dp-load-rules.sh` | 脚本 | delivery.rules 共享解析库：worktree-add 运行依赖（同目录定位，安装闭包；解析版本唯一来源 DP_PARSER_VERSION） |
+| `enum-parity.rules` | 数据表 | 受控词表对照数据表：upgrade-check.sh 同目录非执行式解析（四组词表权威源抽取＋载体全集双向比对，抽取失败 fail-closed exit 2；缺件词表比对 N/A 退化、结构坏即 fail-closed；同目录定位，安装闭包） |
+| `evidence-gate.sh` | 脚本 | 证据门策略模块：common-helpers 转发依赖（同目录定位，安装闭包） |
+| `evidence-rebind.sh` | 脚本 | 回退依赖：merge-ticket main 已前进时 rebase 后审查证据重绑（显式授权＋账本留痕；同目录定位，安装闭包） |
+| `generate-dir-readmes.sh` | 脚本 | 回退依赖：lane-commit 索引翻转至 done 的目录 README 收口预检运行依赖同目录生成器（经 ticket-ops flip-index 代理调用：结构 --check 与生成块 --freshness 两检；扫描清单 Git 感知＋目标根 project/dir-readme.rules 追加 exclude 叠加；同目录定位，安装闭包） |
+| `generate-governance-gates.sh` | 脚本 | 治理门禁清单生成器（upgrade-check 同目录重算比对 .githooks/pre-commit 生成块；模板与实例共用；同目录定位，安装闭包） |
+| `generate-module-map.sh` | 脚本 | 模块地图生成器：静态导入行提取生成 facts/project/architecture/module-map.json（templates/scripts-README.md.tmpl 落位承诺的兑现件；同目录定位，安装闭包） |
+| `generate-progress.sh` | 脚本 | 现役状态投影生成器（收尾链由 ticket-ops 独占调用，快道随 lane-commit 翻转代理链一并依赖） |
+| `governance-guard.sh` | 脚本 | 治理层写前守卫：按同目录治理路径清单判定待写路径（拦截面 exit 3／放行面 exit 0，消费者与源仓两套话术，知情覆盖双证核对；同目录定位，安装闭包） |
+| `governance-paths.rules` | 数据表 | 治理层拦截路径清单单源：governance-guard.sh 同目录非执行式解析（缺件即 exit 2 fail-closed，安装闭包） |
+| `health-summary.sh` | 脚本 | 体系仪表盘（四分区只读汇总，打分/候选/报警/对账一屏看；视图非门禁） |
+| `host-config.sh` | 脚本 | 见源仓 reference/scripts-manual.md。 |
+| `impact-scan.sh` | 脚本 | 派发前影响扫描只读入口（编排入口 impact 子步委派；同目录定位，安装闭包） |
+| `install-policy.rules` | 数据表 | 见源仓 reference/scripts-manual.md。 |
+| `install.sh` | 脚本 | 见源仓 reference/scripts-manual.md。 |
+| `json-line.sh` | 脚本 | 共享内联 JSON 行解析库：absorption-trigger 与 health-summary 运行依赖（同目录定位，安装闭包） |
+| `json-validator.py` | Python 模块 | 唯一 JSON 引擎：generate-progress 投影再生与 worktree-add 合同入口运行依赖（同目录定位，安装闭包） |
+| `jv_contract.py` | Python 模块 | 唯一 JSON 引擎 contract 族模块：json-validator.py 同目录 import 的七族之一（多模式生成器拆分，安装闭包） |
+| `jv_grade.py` | Python 模块 | 唯一 JSON 引擎 grade 族模块：json-validator.py 同目录 import 的七族之一（多模式生成器拆分，安装闭包） |
+| `jv_json_ops.py` | Python 模块 | 唯一 JSON 引擎 json 族模块：json-validator.py 同目录 import 的七族之一（多模式生成器拆分，安装闭包） |
+| `jv_run.py` | Python 模块 | 唯一 JSON 引擎 run 族模块：json-validator.py 同目录 import 的七族之一（多模式生成器拆分，安装闭包） |
+| `jv_ticket.py` | Python 模块 | 唯一 JSON 引擎 ticket 族模块：json-validator.py 同目录 import 的七族之一（多模式生成器拆分，安装闭包） |
+| `jv_ticket_check.py` | Python 模块 | 唯一 JSON 引擎 ticket-check 族模块：json-validator.py 同目录 import 的七族之一（多模式生成器拆分，安装闭包） |
+| `lane-commit.sh` | 脚本 | 道脚本：快道合同驱动收尾（索引翻转经 ticket-ops flip-index、Review Checkpoint 经 checkpoint-write、微账本经 ledger-append 三代理承载＋两段式提交；--record-commit 委托同目录 record-commit.sh） |
+| `ledger-append.sh` | 脚本 | 回退依赖：lane-commit micro 道微账本落行唯一写入方（同目录定位，安装闭包） |
+| `merge-ticket.sh` | 脚本 | 合并站脚本：票分支→main（ff→--no-ff→冲突 abort 停等，成功清 worktree/分支）；合并前证据门调同目录 ticket-audit --operation merge，缺 conformant 即拒绝（done/merge 证据门）；main 已前进的重绑须 --authorize-rebind 显式授权并由 evidence-rebind.sh 落账留痕 |
+| `module-map-fingerprint.sh` | 脚本 | 指纹算法模块：generate-module-map.sh 同目录 source 的 fp-v1 工作区指纹实现（输入集取调用方唯一文件清单；安装闭包） |
+| `module-map.rules` | 数据表 | 语言提取与默认排除规则数据件：generate-module-map.sh 缺省同目录查找的规则表（mm_rule 语言行＋mm_exclude 排除行；缺件即引擎 exit 2 fail-closed，安装闭包） |
+| `progress-readme.sh` | 脚本 | README 票表生成块模块：generate-progress.sh 同目录 source（多模式生成器拆分，安装闭包） |
+| `project-dashboard.html` | 仪表盘 | 本地项目仪表盘（单文件只读 HTML：用户点击选择项目根后读 module-map.json、票索引与全部卡片并轮询刷新；零网络零写入） |
+| `record-commit.sh` | 脚本 | 回退依赖：lane-commit --record-commit 兼容入口与两段式第二段提交实现（同目录定位，安装闭包；全仓唯一提交 plumbing） |
+| `record-lock.sh` | 脚本 | 记录层写锁原语：ticket-ops/lane-commit/ledger-append/checkpoint-write 经 common-helpers 转发依赖（同目录定位，安装闭包） |
+| `record-store.sh` | 脚本 | 记录层写面 module：道脚本侧 checkpoint-write（User Review Checkpoint 记录块）与 ledger-append（微账本落行）运行依赖（同目录定位，安装闭包；锁/路径表/原子替换/前缀断言唯一实现） |
+| `retired-files.rules` | 数据表 | 退役件墓碑数据表：upgrade-check.sh 同目录非执行式解析（遗孤件查表单源，提示非动作；缺件查表面 N/A 退化、结构坏即 fail-closed；同目录定位，安装闭包） |
+| `rules-lexer.sh` | 脚本 | 规则表共享词法器：generate-module-map.sh 同目录 source 的非执行式规则表词法唯一实现（安装闭包） |
+| `run-record-cmds.sh` | 脚本 | run record 子命令模块：run-record 运行依赖（同目录定位，安装闭包） |
+| `run-record.sh` | 脚本 | run record 生成器（new/seal/stats，记录层标配；本仓交付后存量清算入包采纳） |
+| `stale-claims-checks.rules` | 数据表 | 断言组注册表：易腐断言组执行顺序与分片定位单源（check-stale-claims 同目录非执行式解析，缺件即 exit 2 fail-closed） |
+| `stale-s1-git-status.sh` | 脚本 | 断言组分片 S1（Git 状态句；check-stale-claims 同目录 source，缺件即 exit 2 fail-closed） |
+| `stale-s2-release-status.sh` | 脚本 | 断言组分片 S2（发布状态句；check-stale-claims 同目录 source，缺件即 exit 2 fail-closed） |
+| `stale-s3-frontier-projection.sh` | 脚本 | 断言组分片 S3（frontier 投影 vs 索引；check-stale-claims 同目录 source，缺件即 exit 2 fail-closed） |
+| `stale-s4-count-drift.sh` | 脚本 | 断言组分片 S4（计数漂移哨兵；check-stale-claims 同目录 source，缺件即 exit 2 fail-closed） |
+| `stale-s5-conclusion-annotation.sh` | 脚本 | 断言组分片 S5（方案结论标注句；check-stale-claims 同目录 source，缺件即 exit 2 fail-closed） |
+| `stale-s6-terminal-state.sh` | 脚本 | 断言组分片 S6（终态哨兵；check-stale-claims 同目录 source，缺件即 exit 2 fail-closed） |
+| `stale-s7-superseded-marker.sh` | 脚本 | 断言组分片 S7（替代标记存在性；check-stale-claims 同目录 source，缺件即 exit 2 fail-closed） |
+| `stale-s8-lesson-pointer.sh` | 脚本 | 断言组分片 S8（复盘沉淀指针；check-stale-claims 同目录 source，缺件即 exit 2 fail-closed） |
+| `ticket-audit.sh` | 脚本 | 证据审计引擎：<NN> 票审查收据＋十一谓词只读审计（操作面 analyze/read 放行未知，merge/push 以 conformant 为门，P04 允许集显式传入；同目录定位 common-helpers.sh 与 json-validator.py 安装闭包） |
+| `ticket-grade.sh` | 脚本 | 票定级建议器（建议不裁决，记录层标配；本仓交付后存量清算入包采纳） |
+| `ticket-ops.sh` | 脚本 | 回退依赖：lane-commit 索引翻转代理 flip-index 运行依赖同目录 ticket-ops（index.json 唯一写入方，目标项目未落位时一并复制） |
+| `ticket-run.sh` | 脚本 | 主 agent 编排入口（可恢复协调器）：next/start/contract/record/verify-dispatch 五子命令＋legacy implementation/review/commit；next 只读且 decision-required 时 exit 1（--clear-intent 为残留 intent 登记清除路径）、start 建站＋领取幂等收敛、contract 产出站路径＋合同文件、record 幂等落位收据、verify-dispatch 三类拒绝；commit 自动两段提交（同目录原子层闭包；纯记录提交经 record-commit.sh 统一入口）；--worker process 经同目录 worker-run.sh 执行 implementation/review 阶段 |
+| `ticket-split.sh` | 脚本 | 拆票批量入口：批量 open＋一次性记录提交（fail-closed／幂等；同目录定位安装闭包，依赖 ticket-ops／record-commit／record-store／common-helpers／json-validator／ledger-append／generate-progress） |
+| `upgrade-check.sh` | 脚本 | 落地面升级对账器（已治理仓对包新基线逐件三态 cmp，全程只读；升级流程入口 references/upgrade.md） |
+| `usage-report.sh` | 脚本 | 多宿主用量计量器：成本治理「预算到线」计量口（dsh／opencode／claude／codex 四宿主只读读取与去重；源不可用 status=unavailable 且 exit 0 不伪造数字，参数错误 exit 2；无同目录依赖） |
+| `verify-contract.sh` | 脚本 | 结构化验收谓词执行器：ticket-ops done 收口谓词复跑门机械复跑运行依赖（票面 verification 对象数组逐条执行并断言 expect／expect_exit；同目录定位 json-validator.py 安装闭包，引擎缺失即执行器自身 fail-closed 非零退出） |
+| `worker-config` | 目录 | 见源仓 reference/scripts-manual.md。 |
+| `worker-run.sh` | 脚本 | 阶段执行进程隔离入口：ticket-run --worker process 运行依赖（轮次/token 预算监督、run record 与 budget checkpoint 落盘、headless 回退留痕；同目录定位 run-record/usage-report/check-dispatch-contract/record-store 安装闭包） |
+| `worktree-add.sh` | 脚本 | worktree 栅栏化创建单命令（R-DP-036 创建面栅栏；无栅栏配置的仓不强制使用） |
+| `worktree-deps.sh` | 脚本 | 快道准备依赖：discipline §9 的 worktree 依赖准备入口（创建后准备该站真实 node_modules；同目录定位 common-helpers.sh 安装闭包） |
+| `worktree-prune.sh` | 脚本 | 见源仓 reference/scripts-manual.md。 |
 
 旧项目已有 `<target>/scripts/` 副本属于兼容布局，安装器不搬迁、覆盖或删除。
 
