@@ -2,7 +2,7 @@
 <!-- Output: 规则索引投影：每块一行（ID｜标题｜所属文件｜Level｜机制），按 ID 升序 -->
 <!-- Pos: 包内规则块导航投影（Derived）；规则块格式权威＝references/protocol/governance-format.md -->
 <!-- generated_from: 包内规则块扫描 ＋ 源仓生成器 dev/tools/generate-docs-index.sh（非载荷） -->
-<!-- generated_at: 2026-12-15T08:59:42Z -->
+<!-- generated_at: 2026-12-15T09:54:25Z -->
 <!-- coverage: 包内 36 个规则块（36 节登记机制值），每块一行 -->
 <!-- invalidation: Derived 投影，可由生成器整文件重建；与规则块正文不一致时以正文为准 -->
 
@@ -34,12 +34,12 @@
 | R-CP-006 | 快道准入与声明 | references/protocol/complexity-profile.md | MUST | 机械（check-gates.sh、lane-commit.sh） |
 | R-GF-001 | 规则块字段齐备 | references/protocol/governance-format.md | MUST | 机械（检查 22） |
 | R-GF-002 | Level 取值与适用性评估 | references/protocol/governance-format.md | MUST | 机械（检查 22） |
-| R-GF-003 | 条件表达 | references/protocol/governance-format.md | MUST | 约定（理由：表达是否可判真伪属语义判断，机器词表只覆盖模糊词） |
+| R-GF-003 | 条件表达 | references/protocol/governance-format.md | MUST | 机械（检查 22） |
 | R-GF-004 | 硬规则与状态结构化 | references/protocol/governance-format.md | MUST | 约定（理由：内容是否适合结构化及表达完整性需语义判断） |
 | R-GF-005 | 清单索引关系机器格式 | references/protocol/governance-format.md | MUST | 机械（check-artifacts.sh、json-validator.py、ledger-append.sh） |
 | R-GF-006 | 语义与背景保留自然语言 | references/protocol/governance-format.md | MUST | 约定（理由：语义与背景的归属层属语义判断，无固定产物形态） |
 | R-GF-007 | 三层组织 | references/protocol/governance-format.md | MUST | 约定（理由：三层组织与摘要是否超载需阅读判断，脚本难以可靠核验） |
-| R-GF-008 | 元数据九字段与承载形态 | references/protocol/governance-format.md | MUST | 约定（理由：九字段类型与字段序可部分机检，但治理文件集合与导航边界仍靠人工核对） |
+| R-GF-008 | 元数据九字段与承载形态 | references/protocol/governance-format.md | MUST | 机械（检查 44） |
 | R-GF-009 | 分工绑定 | references/protocol/governance-format.md | MUST | 约定（理由：内容应归属哪个治理文件需语义判断） |
 | R-GF-010 | 关键规则禁用模糊措辞 | references/protocol/governance-format.md | MUST NOT | 机械（检查 12） |
 | R-GF-011 | 索引投影纪律 | references/protocol/governance-format.md | MUST | 机械（检查 17） |
