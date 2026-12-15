@@ -49,7 +49,7 @@
 | `generate-dir-readmes.sh` | 脚本 | 回退依赖：lane-commit 索引翻转至 done 的目录 README 收口预检运行依赖同目录生成器（经 ticket-ops flip-index 代理调用：结构 --check 与生成块 --freshness 两检；扫描清单 Git 感知＋目标根 project/dir-readme.rules 追加 exclude 叠加；同目录定位，安装闭包） |
 | `generate-governance-gates.sh` | 脚本 | 治理门禁清单生成器（upgrade-check 同目录重算比对 .githooks/pre-commit 生成块；模板与实例共用；同目录定位，安装闭包） |
 | `generate-module-map.sh` | 脚本 | 模块地图生成器：静态导入行提取生成 facts/project/architecture/module-map.json（templates/scripts-README.md.tmpl 落位承诺的兑现件；同目录定位，安装闭包） |
-| `generate-progress.sh` | 脚本 | 现役状态投影生成器（收尾链由 ticket-ops 独占调用，快道随 lane-commit 翻转代理链一并依赖） |
+| `generate-progress.sh` | 脚本 | 现役状态投影生成器（收尾链由 ticket-ops 独占调用，快道随 lane-commit 翻转代理链一并依赖；--brief 只读输出 ≤10 行票务进展摘要） |
 | `governance-guard.sh` | 脚本 | 治理层写前守卫：按同目录治理路径清单判定待写路径（拦截面 exit 3／放行面 exit 0，消费者与源仓两套话术，知情覆盖双证核对；同目录定位，安装闭包） |
 | `governance-paths.rules` | 数据表 | 治理层拦截路径清单单源：governance-guard.sh 同目录非执行式解析（缺件即 exit 2 fail-closed，安装闭包） |
 | `health-summary.sh` | 脚本 | 体系仪表盘（四分区只读汇总，打分/候选/报警/对账一屏看；视图非门禁） |
@@ -93,7 +93,7 @@
 | `ticket-ops.sh` | 脚本 | 回退依赖：lane-commit 索引翻转代理 flip-index 运行依赖同目录 ticket-ops（index.json 唯一写入方，目标项目未落位时一并复制） |
 | `ticket-run.sh` | 脚本 | 主 agent 编排入口（可恢复协调器）：next/start/contract/record/verify-dispatch 五子命令＋legacy implementation/review/commit；next 只读且 decision-required 时 exit 1（--clear-intent 为残留 intent 登记清除路径）、start 建站＋领取幂等收敛、contract 产出站路径＋合同文件、record 幂等落位收据、verify-dispatch 三类拒绝；commit 自动两段提交（同目录原子层闭包；纯记录提交经 record-commit.sh 统一入口）；--worker process 经同目录 worker-run.sh 执行 implementation/review 阶段 |
 | `ticket-split.sh` | 脚本 | 拆票批量入口：批量 open＋一次性记录提交（fail-closed／幂等；同目录定位安装闭包，依赖 ticket-ops／record-commit／record-store／common-helpers／json-validator／ledger-append／generate-progress） |
-| `upgrade-check.sh` | 脚本 | 落地面升级对账器（已治理仓对包新基线逐件三态 cmp，全程只读；升级流程入口 references/upgrade.md） |
+| `upgrade-check.sh` | 脚本 | 落地面升级对账器（已治理仓对包新基线逐件三态 cmp，全程只读；--brief 输出 ≤5 行结论/风险/下一步摘要且退出码不变；升级流程入口 references/upgrade.md） |
 | `usage-report.sh` | 脚本 | 多宿主用量计量器：成本治理「预算到线」计量口（dsh／opencode／claude／codex 四宿主只读读取与去重；源不可用 status=unavailable 且 exit 0 不伪造数字，参数错误 exit 2；无同目录依赖） |
 | `verify-contract.sh` | 脚本 | 结构化验收谓词执行器：ticket-ops done 收口谓词复跑门机械复跑运行依赖（票面 verification 对象数组逐条执行并断言 expect／expect_exit；同目录定位 json-validator.py 安装闭包，引擎缺失即执行器自身 fail-closed 非零退出） |
 | `worker-config` | 目录 | 见源仓 reference/scripts-manual.md。 |

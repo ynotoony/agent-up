@@ -1,6 +1,6 @@
 #!/bin/sh
-# Input: facts/requirements/tickets/index.json（票状态真相源）与 --check／--check-readme 开关、仓库根目录。
-# Output: 两处索引派生投影（progress-current.md 四标注头部＋每票一行；README 票表生成块）；--check 不一致 exit 1 不落盘。
+# Input: facts/requirements/tickets/index.json（票状态真相源）、--check／--check-readme／--brief 开关与仓库根目录。
+# Output: 两处索引派生投影（progress-current.md 四标注头部＋每票一行；README 票表生成块）；--check 不一致 exit 1 不落盘；--brief 只读人读进展摘要（≤10 行，不写文件）。
 # Pos: 本仓记录层投影生成器（生成器独占写两处投影，agent 不手写）；JSON 解析经唯一引擎；fail-closed。
 
 # projection-version: 2（投影列形态＋票表生成块；机制版本注记）
@@ -33,29 +33,33 @@ fi
 
 usage() {
   cat <<'USAGE'
-用法: sh rules/implementation/scripts/generate-progress.sh [--check|--check-readme] [repo-root]
+用法: sh rules/implementation/scripts/generate-progress.sh [--check|--check-readme|--brief] [repo-root]
 参数:
   --check         dry-run 模式：与既有 facts/requirements/tickets/progress-current.md 比对（规范化
                   generated_at 行后逐字节比对），一致 exit 0，不一致 exit 1；不写任何文件。
   --check-readme  dry-run 模式：核对 README 票表生成块是否等于索引派生结果（逐行比对）；
                   不一致或块缺失但目录清单表在场（未迁移）exit 1；README 缺失或既无块亦无表 exit 0。
+  --brief         只读人读摘要：按索引输出计数、在途、待审、下一步与最近完成，≤10 行；
+                  与 --check／--check-readme 互斥，不写任何文件。
   repo-root      仓库根目录；缺省按脚本落位分派推导（agent-up/scripts/ 与
                   rules/implementation/scripts/ 两布局可正确推导，其余落位兜底上两级，
                  亦可显式传入）。
   -h / --help    打印本用法。
-退出码: 0 生成成功或核对一致；1 核对不一致（投影 stale／生成块漂移或未迁移）；
+退出码: 0 生成成功、核对一致或摘要输出成功；1 核对不一致（投影 stale／生成块漂移或未迁移）；
         2 用法错误、索引文件缺失/不可读或条目行不合预期（fail-closed，不写投影）。
 USAGE
 }
 
 check_mode=0
 readme_check_mode=0
+brief_mode=0
 repo_root=''
 for arg in "$@"; do
   case "$arg" in
     -h|--help) usage; exit 0 ;;
     --check) check_mode=1 ;;
     --check-readme) readme_check_mode=1 ;;
+    --brief) brief_mode=1 ;;
     --*) die2 "未知参数: $arg" ;;
     -*) usage >&2; exit 2 ;;
     *) if [ -n "$repo_root" ]; then die2 "多余参数: ${arg}（只接受一个仓库根）"; fi; repo_root=$arg ;;
@@ -63,6 +67,9 @@ for arg in "$@"; do
 done
 if [ "$check_mode" -eq 1 ] && [ "$readme_check_mode" -eq 1 ]; then
   die2 '--check 与 --check-readme 互斥（一个模式一类投影）'
+fi
+if [ "$brief_mode" -eq 1 ] && { [ "$check_mode" -eq 1 ] || [ "$readme_check_mode" -eq 1 ]; }; then
+  die2 '--brief 与 --check／--check-readme 互斥（摘要只读，不参与核对模式）'
 fi
 
 # 缺省根＝落位分派推导（仓库根推导统一经 resolve_repo_root）
@@ -94,6 +101,143 @@ entries=$(grep '"id": "[0-9]' "$index_file") || {
 NL='
 '
 TAB=$(printf '\t')
+
+if [ "$brief_mode" -eq 1 ]; then
+  _brief_rows=$(python3 "$_engine_file" json rows "$index_file" issues id status updated_at blocked_by) || die2 "索引解析失败或条目行不合预期: $index_file"
+  printf '%s\n' "$_brief_rows" | LC_ALL=C awk -F '\t' 'BEGIN { bad = 0 } { if ($1 == "" || $2 == "" || $3 == "") bad = 1 } END { if (bad) exit 2 }' >/dev/null \
+    || die2 '条目行缺必备字段或不合预期'
+  _brief_sorted=$(printf '%s\n' "$_brief_rows" | LC_ALL=C sort)
+  _brief_plan=$(printf '%s\n' "$_brief_sorted" | LC_ALL=C awk -F '\t' '
+    {
+      n++
+      id[n] = $1; st[n] = $2; up[n] = $3; bl[n] = $4
+      if ($2 == "in_progress") bucket[n] = "inflight"
+      else if ($2 == "review_ready" || $2 == "review_pass" || $2 == "review_fail") bucket[n] = "review"
+      else if ($2 == "ready") bucket[n] = "ready"
+      else if ($2 == "planned") bucket[n] = "planned"
+      else if ($2 == "done") { bucket[n] = "done"; done_ids[$1] = 1 }
+      else if ($2 == "blocked") bucket[n] = "blocked"
+      else if ($2 == "superseded") bucket[n] = "superseded"
+      else bucket[n] = "other"
+    }
+    function blockers_ok(b,   m, j, s, arr) {
+      gsub(/^\[|\]$/, "", b)
+      if (b == "") return 1
+      m = split(b, arr, ",")
+      for (j = 1; j <= m; j++) {
+        s = arr[j]
+        gsub(/^[ \t\"]+|[ \t\"]+$/, "", s)
+        if (s != "" && !(s in done_ids)) return 0
+      }
+      return 1
+    }
+    function emit_bucket(kind, name,   out, shown, total, i) {
+      out = ""; shown = 0; total = 0
+      for (i = 1; i <= n; i++) {
+        if (bucket[i] != name) continue
+        total++
+        if (shown < 5) {
+          if (shown > 0) out = out "|"
+          out = out id[i] "|" st[i]
+          shown++
+        }
+      }
+      if (total == 0) printf "C\t%s：无\n", kind
+      else printf "L\t%s\t%s\t%d\t%d\n", kind, out, shown, total
+    }
+    END {
+      c_in = c_rv = c_rd = c_pl = c_dn = c_bl = c_sp = 0
+      for (i = 1; i <= n; i++) {
+        if (bucket[i] == "inflight") c_in++
+        else if (bucket[i] == "review") c_rv++
+        else if (bucket[i] == "ready") c_rd++
+        else if (bucket[i] == "planned") c_pl++
+        else if (bucket[i] == "done") c_dn++
+        else if (bucket[i] == "blocked") c_bl++
+        else if (bucket[i] == "superseded") c_sp++
+      }
+      line = "进展：在途 " c_in "、待审 " c_rv "、待办 " c_rd "、计划 " c_pl "、已完成 " c_dn
+      if (c_bl > 0) line = line "、阻塞 " c_bl
+      if (c_sp > 0) line = line "、替代 " c_sp
+      printf "C\t%s（共 %d）\n", line, n
+      emit_bucket("在途", "inflight")
+      emit_bucket("待审", "review")
+      if (c_bl > 0) emit_bucket("阻塞", "blocked")
+
+      out = ""; shown = 0; total = 0
+      for (i = 1; i <= n; i++) {
+        if (bucket[i] != "ready" || !blockers_ok(bl[i])) continue
+        total++
+        if (shown < 5) {
+          if (shown > 0) out = out "|"
+          out = out id[i] "|" st[i]
+          shown++
+        }
+      }
+      if (total == 0) printf "C\t下一步：无（先授权 planned 卡）\n"
+      else printf "L\t下一步\t%s\t%d\t%d\n", out, shown, total
+
+      dn = 0
+      for (i = 1; i <= n; i++) if (bucket[i] == "done") { dn++; di[dn] = i }
+      for (i = 2; i <= dn; i++) {
+        key = di[i]; j = i - 1
+        while (j >= 1 && (up[di[j]] < up[key] || (up[di[j]] == up[key] && id[di[j]] < id[key]))) {
+          di[j + 1] = di[j]; j--
+        }
+        di[j + 1] = key
+      }
+      out = ""; shown = 0
+      for (i = 1; i <= dn; i++) {
+        if (shown >= 3) break
+        if (shown > 0) out = out "|"
+        out = out id[di[i]] "|" st[di[i]]
+        shown++
+      }
+      if (dn == 0) printf "C\t最近完成：无\n"
+      else printf "L\t最近完成\t%s\t%d\t%d\n", out, shown, shown
+    }
+  ') || die2 '索引条目分类失败'
+
+  _selected=$(printf '%s\n' "$_brief_plan" | LC_ALL=C awk -F '\t' '$1 == "L" { k = split($3, a, "|"); for (i = 1; i <= k; i += 2) print a[i] }' | LC_ALL=C sort -u)
+  _title_lines=''
+  while IFS= read -r _id; do
+    [ -n "$_id" ] || continue
+    _ticket_file="$repo_root/facts/requirements/tickets/${_id}.json"
+    _title=''
+    if [ -f "$_ticket_file" ]; then
+      _title=$(python3 "$_engine_file" json get "$_ticket_file" title 2>/dev/null) || _title=''
+    fi
+    [ -n "$_title" ] || _title=$_id
+    _title=$(printf '%s' "$_title" | tr '\n\r\t' '   ')
+    _title_lines="${_title_lines}T${TAB}${_id}${TAB}${_title}${NL}"
+  done <<EOF
+$_selected
+EOF
+
+  {
+    printf '%s' "$_title_lines"
+    printf '%s\n' "$_brief_plan"
+  } | LC_ALL=C awk -F '\t' '
+    $1 == "T" { title[$2] = $3; next }
+    $1 == "C" { print $2; next }
+    $1 == "L" {
+      kind = $2; items = $3; shown = $4; total = $5
+      out = ""; k = split(items, arr, "|"); count = 0
+      for (i = 1; i <= k; i += 2) {
+        if (count > 0) out = out "、"
+        id = arr[i]; st = arr[i + 1]
+        t = (id in title) ? title[id] : ""
+        if (t == "" || t == id) out = out id "（" st "）"
+        else out = out id " " t "（" st "）"
+        count++
+      }
+      line = kind "：" out
+      if (total > shown) line = line " 等 " (total - shown) " 张"
+      print line
+    }
+  '
+  exit 0
+fi
 
 # 每条目行投影一行状态表；字段解析经唯一 JSON 引擎 json fields（TAB 分列，一行一返回）；
 # 必备字段（id/status/updated_at）值均非空（schema minLength），故空值即判缺失；

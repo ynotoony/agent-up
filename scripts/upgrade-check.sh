@@ -1,6 +1,6 @@
 #!/bin/sh
-# Input: 包基线目录 <pkg-dir> 与目标项目根 <repo-root>（升级意图由调用者确认）。
-# Output: 只读核对布局、已启用脚本、脚手架件、delivery.rules 锚点、规则块 ID 集（标题与粗体两形态）、章节结构分叉与登记面、受控词表全集；末尾一行升级事实。
+# Input: 包基线目录 <pkg-dir>、目标项目根 <repo-root>（升级意图由调用者确认）与 --brief 开关。
+# Output: 只读核对布局、已启用脚本、脚手架件、delivery.rules 锚点、规则块 ID 集（标题与粗体两形态）、章节结构分叉与登记面、受控词表全集；末尾一行升级事实；--brief 输出 ≤5 行摘要（结论/风险/下一步）并原样返回退出码。
 # Pos: Agent Up 已治理仓升级对账器；模糊布局与包基线缺件返回 2；受控词表比对数据件 enum-parity.rules。
 
 set -eu
@@ -21,8 +21,10 @@ tab=$(printf '\t')
 
 usage() {
   cat <<'USAGE'
-用法: sh upgrade-check.sh <pkg-dir> <repo-root>
+用法: sh upgrade-check.sh [--brief] <pkg-dir> <repo-root>
 参数:
+  --brief    只读简要摘要：捕获对账输出并只打印 ≤5 行（结论／最大风险／下一步），
+             退出码与原路径一致，不倾倒明细。
   pkg-dir    包基线目录（含 scripts/ 与 references/）。
   repo-root  已由用户选择升级模式的目标项目根目录。
 对账口径（全程只读）:
@@ -54,6 +56,11 @@ usage() {
 USAGE
 }
 
+brief_mode=0
+if [ "${1:-}" = "--brief" ]; then
+  brief_mode=1
+  shift
+fi
 [ $# -ge 1 ] || { usage >&2; exit 2; }
 case $1 in
   -h|--help) usage; exit 0 ;;
@@ -61,6 +68,62 @@ esac
 [ $# -eq 2 ] || { usage >&2; exit 2; }
 pkg_dir=$1
 repo_root=$2
+if [ "$brief_mode" -eq 1 ]; then
+  _self_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd) || exit 2
+  _self="$_self_dir/$(basename "$0")"
+  _brief_tmp=$(mktemp "${TMPDIR:-/tmp}/upchk-brief.XXXXXX") || exit 2
+  # shellcheck disable=SC2329  # cleanup_brief 经 trap 引用，运行期生效
+  cleanup_brief() { rm -f "$_brief_tmp"; }
+  trap cleanup_brief 0 HUP INT TERM
+  _brief_rc=0
+  sh "$_self" "$pkg_dir" "$repo_root" > "$_brief_tmp" 2>&1 || _brief_rc=$?
+  _sum_line=$(grep -F '汇总: 自动同步' "$_brief_tmp" | tail -n 1 || true)
+  _fp_line=$(grep -F '装机指纹:' "$_brief_tmp" | tail -n 1 || true)
+  _b_sync=''; _b_behind=''; _b_drift=''; _b_conflict=''; _b_manual=''; _b_lag=''
+  if [ -n "$_sum_line" ]; then
+    _b_sync=$(printf '%s\n' "$_sum_line" | sed -n 's/.*自动同步 \([0-9][0-9]*\).*/\1/p')
+    _b_behind=$(printf '%s\n' "$_sum_line" | sed -n 's/.*落后 \([0-9][0-9]*\).*/\1/p')
+    _b_drift=$(printf '%s\n' "$_sum_line" | sed -n 's/.*漂移 \([0-9][0-9]*\).*/\1/p')
+    _b_conflict=$(printf '%s\n' "$_sum_line" | sed -n 's/.*双布局冲突 \([0-9][0-9]*\).*/\1/p')
+    _b_manual=$(printf '%s\n' "$_sum_line" | sed -n 's/.*人工核对 \([0-9][0-9]*\).*/\1/p')
+  fi
+  if [ -n "$_fp_line" ]; then
+    _b_lag=$(printf '%s\n' "$_fp_line" | sed -n 's/.*滞后 \([0-9][0-9]*\).*/\1/p')
+  fi
+  if [ -n "$_b_sync" ] && [ -n "$_b_behind" ] && [ -n "$_b_drift" ] && [ -n "$_b_conflict" ] && [ -n "$_b_manual" ]; then
+    if [ "$_brief_rc" -eq 0 ]; then
+      printf '结论：自动检查面无差距（自动同步 %s，exit 0）\n' "$_b_sync"
+      if [ -n "$_b_lag" ] && [ "$_b_lag" -gt 0 ]; then
+        printf '最大风险：无自动差距；装机指纹滞后 %s，人工核对项仍需完成\n' "$_b_lag"
+      else
+        printf '最大风险：无自动差距，人工核对项仍需完成\n'
+      fi
+      printf '下一步：按 references/upgrade.md 完成人工核对与 Derived 回访\n'
+    elif [ "$_brief_rc" -eq 1 ]; then
+      printf '结论：有差距（自动同步 %s，落后 %s，漂移 %s，双布局冲突 %s，exit 1）\n' \
+        "$_b_sync" "$_b_behind" "$_b_drift" "$_b_conflict"
+      _risk="最大风险：落后 ${_b_behind}、漂移 ${_b_drift}、双布局冲突 ${_b_conflict}；人工核对 ${_b_manual} 项仍需完成"
+      if [ -n "$_b_lag" ] && [ "$_b_lag" -gt 0 ]; then
+        _risk="${_risk}；装机指纹滞后 ${_b_lag}"
+      fi
+      printf '%s\n' "$_risk"
+      printf '下一步：去掉 --brief 重跑并按修复命令处理\n'
+    else
+      printf '结论：upgrade-check 退出码 %s（未完成自动检查）\n' "$_brief_rc"
+      printf '最大风险：参数、环境或布局错误导致对账未完成\n'
+      printf '下一步：修正参数或布局后重跑\n'
+    fi
+  elif [ "$_brief_rc" -eq 2 ]; then
+    printf '结论：upgrade-check 退出码 2（用法、环境或布局错误）\n'
+    printf '最大风险：参数、环境或布局错误导致对账未完成\n'
+    printf '下一步：修正参数或布局后重跑\n'
+  else
+    printf '结论：upgrade-check 退出码 %s（摘要解析失败）\n' "$_brief_rc"
+    printf '最大风险：未能从输出解析汇总行，无法给出差距计数\n'
+    printf '下一步：去掉 --brief 重跑并查看完整输出\n'
+  fi
+  exit "$_brief_rc"
+fi
 [ -d "$pkg_dir" ] || die2 "包基线目录不存在: $pkg_dir"
 [ -d "$repo_root" ] || die2 "目标项目根不存在: $repo_root"
 pkg_dir=$(CDPATH='' cd "$pkg_dir" && pwd)
