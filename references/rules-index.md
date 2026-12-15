@@ -2,7 +2,7 @@
 <!-- Output: 规则索引投影：每块一行（ID｜标题｜所属文件｜Level｜机制），按 ID 升序 -->
 <!-- Pos: 包内规则块导航投影（Derived）；规则块格式权威＝references/protocol/governance-format.md -->
 <!-- generated_from: 包内规则块扫描 ＋ 源仓生成器 dev/tools/generate-docs-index.sh（非载荷） -->
-<!-- generated_at: 2026-12-15T06:23:11Z -->
+<!-- generated_at: 2026-12-15T08:59:42Z -->
 <!-- coverage: 包内 36 个规则块（36 节登记机制值），每块一行 -->
 <!-- invalidation: Derived 投影，可由生成器整文件重建；与规则块正文不一致时以正文为准 -->
 
@@ -13,8 +13,8 @@
 | R-AT-001 | 宿主差异面齐备 | references/adapters/adapter-template.md | MUST | 机械（检查 27） |
 | R-CC-001 | 能力声明 | references/adapters/capability-contract.md | MUST | 门禁 |
 | R-CC-002 | 只读约束等级与降级如实记录 | references/adapters/capability-contract.md | MUST | 门禁 |
-| R-CC-003 | 档位语义 | references/adapters/capability-contract.md | MUST | 约定（理由：档位语义是资源加载范围声明，无机器可断言的产物形态） |
-| R-CC-004 | 未测量不声明 | references/adapters/capability-contract.md | MUST NOT | 约定（理由：收益声明的真实性取决于实验数据是否真实，静态脚本无法判定有无数据支撑） |
+| R-CC-003 | 档位语义 | references/adapters/capability-contract.md | MUST | 机械（检查 45） |
+| R-CC-004 | 未测量不声明 | references/adapters/capability-contract.md | MUST NOT | 机械（检查 46） |
 | R-CC-005 | 新宿主扩展登记 | references/adapters/capability-contract.md | MUST | 机械（检查 26） |
 | R-CO-001 | 授权先于写入（G1） | references/templates/core.md.tmpl | MUST | 门禁 |
 | R-CO-002 | 无验证证据不算完成（G2） | references/templates/core.md.tmpl | MUST | 门禁 |
@@ -42,7 +42,7 @@
 | R-GF-008 | 元数据九字段与承载形态 | references/protocol/governance-format.md | MUST | 约定（理由：九字段类型与字段序可部分机检，但治理文件集合与导航边界仍靠人工核对） |
 | R-GF-009 | 分工绑定 | references/protocol/governance-format.md | MUST | 约定（理由：内容应归属哪个治理文件需语义判断） |
 | R-GF-010 | 关键规则禁用模糊措辞 | references/protocol/governance-format.md | MUST NOT | 机械（检查 12） |
-| R-GF-011 | 索引投影纪律 | references/protocol/governance-format.md | MUST | 约定（理由：生成器 --check 只校验索引新鲜度，机制列语义与先改登记表顺序需审查核对） |
+| R-GF-011 | 索引投影纪律 | references/protocol/governance-format.md | MUST | 机械（检查 17） |
 | R-RP-001 | 按阶梯读取 | references/protocol/read-policy.md | MUST | 约定（理由：会话读取顺序与必读集合遵守属过程行为，运行中无稳定机检信号） |
 | R-RP-002 | 冲突即停 | references/protocol/read-policy.md | MUST | 约定（理由：冲突报告与等待裁决与会话交互行为，无机器可判产物） |
-| R-RP-003 | 档位加载范围 | references/protocol/read-policy.md | MUST | 约定（理由：档位实际加载范围只能核对会话声明，执行过程无稳定机检信号） |
+| R-RP-003 | 档位加载范围 | references/protocol/read-policy.md | MUST | 机械（检查 45） |
