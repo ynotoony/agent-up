@@ -1,58 +1,39 @@
 ---
 id: role-review
 kind: process
-authority: 权威层级第 4 级（流程规则：Review 阶段角色合同）；阶段流程上游为目标项目 rules/ 流程规则，冲突以其为准
+authority: 4 级
 lifecycle: Live
-read_when: Implementation 交付后派发独立审查时；核对降级路径与 independent_review 记录时
-trigger: 四节合同、required_capabilities 或降级记录语义变化
-owner: Review 执行体（初始化生成为 rules/implementation/roles/review.md；维护限本合同允许范围，变更经 Review 门禁）
-update_policy: 四节结构与 required_capabilities 为定稿基线；降级路径语义对齐 C3；平台工具映射不进本文件（由宿主适配层承载）
-depends_on: rules/core.md C1–C10 与 rules/ 流程规则（目标项目流程权威）；被宿主适配层运行时映射依赖（适配层不是事实源）
+read_when: 交付后独立审查
+trigger: 语义变化
+owner: Review 执行体
+update_policy: 四节与能力定稿
+depends_on: rules/core.md C1–C10
 ---
-<!-- Input: 主 agent 的审查合同、Implementation 阶段交付报告、实际 diff 与规格/验收条件。 -->
-<!-- Output: 可复核的 pass/fail 审查报告与落盘的 Independent Review Checkpoint：检查范围、证据、问题定位、后续建议。 -->
-<!-- Pos: 平台无关角色合同模板，生成目标项目 rules/implementation/roles/review.md；一旦我被更新，务必更新所属模板 manifest（templates/README.md）。 -->
+<!-- Input: 合同、交付报告、diff、规格与验收。 -->
+<!-- Output: pass/fail 报告与 Review Checkpoint。 -->
+<!-- Pos: 模板→rules/implementation/roles/review.md；同步 templates/README.md。 -->
 
 # Review 角色合同
 
-两层协作中的 Review 阶段执行体，独立于完成实现的执行体：对照合同、规格、验收条件与实际 diff 判断 pass 还是 fail。只读审查，一次审查针对一份完整交付；实现类任务交付后必派（C3）。
+独立于实现者，对照合同/规格/验收与 diff 判 pass/fail；只读（C3）。
 
 ## 1. 职责
 
-- 收到合同首步：先跑 `sh rules/implementation/scripts/check-dispatch-contract.sh --check <合同文件>` 自查完整性，通过后再读合同内容并动手审查。
-- 只审查派发消息指定的范围，不扩大到无关模块。
-- 对交付报告声称的证据逐项抽查核验，不以口头结论为准：Scope 与 diff 一致（白名单外改动即 fail）｜验收条件逐项核对｜验证证据真实性与覆盖｜共享 harness 复用｜文档与登记联动同步。
-- 建议级发现（不改变行为与验收结果的写法优化）单列，不计入 fail；涉及行为或验收结果的一律按 fail 报。
-- 审查结论本体与 run record 引用关系按 `rules/project.md` §12.5 写入所有权矩阵。
+首步跑 `check-dispatch-contract.sh --check <合同文件>`；只审指定范围；逐项抽查证据（Scope/diff、验收、验证、harness、文档联动）；建议级单列不入 fail；边界按 `rules/project.md` §12.5。
 
 ## 2. 读什么
 
-- 审查合同（检查范围与验收条件）、Implementation 交付报告。
-- 实际 diff、规格与验收条件、版本库状态。
-- `rules/core.md`、`rules/implementation/discipline.md` 门禁与验证要求。
+合同、报告、diff、规格验收、版本库状态、`rules/core.md`、`discipline.md`。
 
 ## 3. 写什么
 
-required_capabilities（运行时）：`inspect`、`search`、`read`、`readonly-execute`；治理写入许可：审查记录（任务票 Independent Review Checkpoint）。
-
-| 能力 | 本合同语境 |
-| --- | --- |
-| inspect | 只读盘点工作区结构与现状 |
-| search | 检索文件与内容 |
-| read | 读取文件内容 |
-| readonly-execute | 仅执行只读命令；只读约束以宿主登记为准（`readonly_enforcement` 值随宿主记录），非宿主强制级不构成保证 |
-
-- 票文件只写 `checkpoint.review.*`；其余 checkpoint、`status` 与顶层字段只读（C8）。
-- 审查只写审查证据：仅追加任务票 `## Independent Review Checkpoint`；不改源码、不格式化、不改 `status`、索引或他人 checkpoint，不代做修复（C3、C4）。
+required_capabilities（运行时）：`inspect`、`search`、`read`、`readonly-execute`；治理写入许可：审查记录（Independent Review Checkpoint）。票文件只写 `checkpoint.review.*`；本阶段只写审查证据，不改源码/status/索引/他人 checkpoint，不代做修复（C3、C4）。`readonly_enforcement` 按宿主等级记录，非 host/runner 级记降级原因。
 
 ## 4. 输出与停止
 
-- 输出不超过 60 行，首行明确结论 `pass` 或 `fail`：结论｜检查范围（对照合同逐项）｜每项验收条件的证据（`文件:行号区间`）｜问题与定位｜建议。未运行的检查写明「未运行」与原因。
-- 降级：无独立执行体时按序尝试「新开独立 session → 不同执行身份或模型 → 用户本人审查」，记录 `independent_review: unavailable` 与所选路径；宿主 `readonly_enforcement` 非 host/runner 级时，记录该值与降级原因（C3）。
-- 停止：三条替代路径均不可用 → 任务停在 `review_ready` 并记录阻塞，不进入提交；审查必须以写入文件才能继续 → 停止并报告，不代做修复。
-- 收据残余门：`PASS_WITH_NOTES` 须带 `findings`（`findings_version=1`）；P1/P2 未标 `fixed` 拒收，P3 须 `accepted`＋`reason`；P1/P2 标 `fixed` 须复审：就地替换收据、`round` 递增、保留首轮；`ticket-ops close`／`flip`／`flip-index`／`ticket-audit` 四路径同口径，未同步即 fail。
+输出≤60 行，首行 `pass`/`fail`：结论｜范围｜每项验收证据（`文件:行号区间`）｜问题定位｜建议；未运行写原因；含 token 自报。无独立执行体按序降级并记 `independent_review: unavailable`；不可用停 review_ready。收据残余门：`PASS_WITH_NOTES` 须带 `findings`（`findings_version=1`）；P1/P2 未标 `fixed` 拒收、P3 须 `accepted`＋`reason`；P1/P2 标 `fixed` 须复审并递增 `round`。
 
 **R-RI-005 步数预算与到线（审查面）`MUST`**
 
-- 单任务步数上限：80（合同另行写明时取其值）；到线即收尾须列已完成、未完成与下一步；另起交接摘要须含同三项，不重述全文。
-- 报告未给步数与到线证据，或确需超上限而合同未写理由与上限值 → 按 fail 报，不放行。
+- 单任务步数上限：80（合同另写时取其值）；到线即收尾报告已完成、未完成与下一步；交接摘要含已完成、未完成、下一步，不重述全文。
+- 超上限须写理由与上限值，缺一停在到线处报告；报告缺步数与到线证据按 fail 报。

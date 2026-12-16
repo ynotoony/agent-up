@@ -1,26 +1,22 @@
-<!-- Input: 目录边界、产物清单与项目条款。 -->
-<!-- Output: 项目协议：读取阶梯、权威、生命周期、状态机与所有权。 -->
-<!-- Pos: 项目规则（rules/project.md，流程权威拆三之一）。 -->
+<!-- Input: 目录边界、产物与条款。 -->
+<!-- Output: 读取阶梯、权威、生命周期与所有权。 -->
+<!-- Pos: 项目规则（rules/project.md）。 -->
 
 # 项目规则
 
-本文与 `rules/assessment.md`、`rules/implementation/discipline.md` 构成流程权威；条款唯一在 `rules/core.md`。
+本文与 `rules/assessment.md`、`rules/implementation/discipline.md` 为流程权威；条款在 `core.md`。
 
 ## 2. 读取阶梯与权威层级
 
 | Level | 内容 |
 | --- | --- |
-| L0 | 根目录 `AGENTS.md` |
-| L1 | `facts/requirements/tickets/progress-current.md` ＋各目录 `README.md` |
-| L2 | 当前任务票、相关规格、`facts/project/artifacts.yaml` |
-| L3 | 与改动相关的源码、测试 |
-| L4 | 协议手册、冻结历史、架构资料（按需） |
+| L0 | `AGENTS.md` |
+| L1 | `progress-current.md`＋目录 `README.md` |
+| L2 | 当前票、规格、`facts/project/artifacts.yaml` |
+| L3 | 相关源码、测试 |
+| L4 | 手册、冻结历史、架构资料（按需） |
 
-最小读取：问答 L0；文档治理 L0-L2；实施 L0-L3；Review L0/L2/diff；Commit L0/L2＋Git 状态。
-
-权威层级：用户决策＞代码/测试/事实＞规格/合同＞流程规则＞Agent Up 模板＞派生；冲突即停（C5）；写入边界见 §12.5。
-
-治理层直改前先读 C1；须改包升级，知情覆盖用 `Governance-Override:` 尾注＋账本行双证。
+读取：问答 L0；文档 L0-L2；实施 L0-L3；Review L0/L2/diff；Commit L0/L2＋Git。权威：用户决策＞代码/测试/事实＞规格/合同＞流程规则＞模板＞派生；冲突停（C5）；边界 §12.5；直改治理层前读 C1，覆盖须 `Governance-Override:` 尾注＋账本行。
 
 <!-- governance-gates: generated from=.githooks/pre-commit -->
 本清单由 .githooks/pre-commit 的「门禁 N/M」横幅行生成，共 8 门；块由 generate-governance-gates.sh 重建，勿手改。
@@ -41,85 +37,62 @@
 
 | 层 | 路径 | 变更规则 |
 | --- | --- | --- |
-| 治理文件 | `AGENTS.md`、`rules/` 等包生成件 | 禁止直改；只能从包同步/升级 |
-| 项目自有条款 | `project/rules.md` | Seed：生成、升级补缺、存在即不覆盖 |
-| 测试文件 | 消费项目自有代码（如 `tests/`） | 允许开票修改 |
-| 包文件 | `agent-up/` | 变更源＝发布内容 |
+| 治理文件 | `AGENTS.md`、`rules/` | 禁直改；包同步/升级 |
+| 项目自有条款 | `project/rules.md` | Seed：生成/补缺/不覆盖 |
+| 测试文件 | `tests/` | 允许开票修改 |
+| 包文件 | `agent-up/` | 变更源 |
 
-`facts/` 不在三层内：按 §12.5 由 owner 写；包只 seed README。
-
-【按项目填写：目录划分表（目录/用途/是否进 Git）。】
-
-不进 Git：依赖、构建产物、覆盖率、日志、真实 `.env`、密钥、真实数据、临时文件。
+`facts/` 按 §12.5 写；包只 seed README。【按项目填写：目录表。】不进 Git：依赖/产物/覆盖率/日志/密钥/真实数据/临时件。
 
 ### 3.1 工作隔离门槛
 
-命中任一即在分支或 worktree 内执行：
-
-| 触发 | 判据 |
-| --- | --- |
-| 写入面大 | 改动 ≥5 个文件 |
-| 触及记录 | 涉及 `facts/`、票、账本、投影 |
-| 跨会话 | 预计需要两次以上会话交接 |
-| 全量验收 | 需运行全量 harness |
-
-验收须在静止树：先记 `git status` 摘要，指纹变则前结论作废。
+改动≥5 文件/触及记录/跨会话/全量验收→分支或 worktree；验收静止树记 `git status`（变则作废）。
 
 ## 5. 产物生命周期
 
 ### 5.1 生命周期五类
-
 | 类别 | 含义 | 默认策略 |
 | --- | --- | --- |
-| Seed | 初始化即生成 | 语义变化经确认后修改 |
-| Conditional | 命中触发矩阵才创建 | 默认不创建 |
-| Record | 事实记录 | 只追加或按状态机更新，禁覆盖（C9） |
-| Derived | 派生投影 | 可重建；标注来源/时间/覆盖/失效条件 |
-| Adapter | 宿主绑定件 | 宿主支持且需要才生成；否则 deferred |
+| Seed | 初始化生成 | 语义变化确认后改 |
+| Conditional | 命中矩阵创建 | 默认不创建 |
+| Record | 事实记录 | 只追加/状态机（C9） |
+| Derived | 派生投影 | 可重建 |
+| Adapter | 宿主绑定 | 需要才生成 |
 
 ### 5.2 条件产物触发矩阵
-
-【按项目填写：逐行登记条件产物与触发条件。】
-
 | 产物 | 创建触发条件（满足其一） |
 | --- | --- |
-| `facts/project/CONTEXT.md` | 确认了项目特有术语、角色或状态 |
-| `facts/requirements/specs/` | 修改公共行为或接口；多验收路径；跨会话；用户要求 |
-| `facts/requirements/tickets/` | 需 ≥2 张票；有 Blocked by 依赖；跨会话 |
-| `facts/requirements/runs` | C2/C3；跨会话；发生中断；无 Git 基线 |
-| `facts/project/changes.jsonl` | 记录层首条事实（懒创建） |
-| `rules/implementation/scripts/` | 可重复验证沉淀为共享 harness |
+| `facts/project/CONTEXT.md` | 确认术语/角色/状态 |
+| `facts/requirements/specs/` | 改行为/接口/多路径/跨会话 |
+| `facts/requirements/tickets/` | ≥2 票/Blocked by/跨会话 |
+| `facts/requirements/runs` | C2/C3/跨会话/中断 |
+| `facts/project/changes.jsonl` | 首条事实（懒创建） |
+| `rules/implementation/scripts/` | 验证沉淀为 harness |
 
 ### 5.3 产物登记
-
 逐件登记 `facts/project/artifacts.yaml`（十三字段），缺值写 `N/A + reason`。
 
 ### 5.4 同步门槛
-
-契约、拓扑、行为、派生四类变化触发级联同步；错别字与纯追加不触发。
+契约/拓扑/行为/派生变化触发级联同步；错别字与纯追加除外。
 
 ### 5.5 产物状态机
-
 `absent→proposed→approved→generated→stale→refreshed/superseded`；拒绝记 `deferred` 附原因。
 
 ## 12. 会话恢复
 
-状态取值固定（C7）——Session：`active`/`interrupted`/`unknown`/`recovering`/`closed`；Task：`planned`/`ready`/`in_progress`/`blocked`/`review_ready`/`review_pass`/`review_fail`/`done`/`superseded`。
+状态（C7）——Session：`active`/`interrupted`/`unknown`/`recovering`/`closed`；Task：`planned`/`ready`/`in_progress`/`blocked`/`review_ready`/`review_pass`/`review_fail`/`done`/`superseded`。
 
-恢复顺序：`AGENTS.md`→状态投影→任务票与 Checkpoint→run record→实际文件与 Git→重跑最后验证→判定 resume/blocked/conflict→补审。事实优先级：实际文件/测试/Git＞Checkpoint/run record＞投影＞聊天记录。
+顺序：`AGENTS.md`→投影→票与 Checkpoint→run record→文件与 Git→重跑末条验证→补审；实际文件/测试/Git 优先。
 
 ### 12.5 写入所有权矩阵
-
-按路径、字段或命令界定唯一写入者（C8）。
-
 | 产物 | 唯一写入者 |
 | --- | --- |
 | 任务合同与需求卡（`tickets/*.json`） | 开票命令单写（语义归用户） |
 | 票状态索引 `tickets/index.json` | `ticket-ops.sh` 单写（C8） |
-| 阶段 checkpoint | 阶段执行体写本阶段字段；commit 只写 `checkpoint.commit` |
+| 阶段 checkpoint | 阶段执行体写本阶段；commit 写 `checkpoint.commit` |
 | 阶段 receipt | `ticket-run.sh record` 落位 |
-| 审查证据 `facts/requirements/tickets/<id>.review-evidence.json` | Review 执行体单写（C3、C8） |
-| 变更账本 `changes.jsonl` | `ticket-ops.sh` 单入口（C9） |
-| 派生投影 `progress-current.md` 与 issues 状态行 | 生成器独占写 |
+| 审查证据 `facts/requirements/tickets/<id>.review-evidence.json` | Review 单写（C3、C8） |
+| 变更账本 `changes.jsonl` | `ticket-ops.sh`（C9） |
+| 派生投影 `progress-current.md` 与 issues 状态行 | 生成器独占 |
 | run record | 所属阶段执行体（C7、C8） |
 | `artifacts.yaml` | 产物 owner |
