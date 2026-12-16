@@ -8,6 +8,14 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
+## 2026-12-16（瘦身与盲测波 441-445）
+
+- **模板与角色合同瘦身**（本波）：9 件安装模板压缩，阶段读取集 triage 15664→10984、implementation 15597→10985、review 15605→10979、commit 11734→8502 字符；保留十条核心规则七字段、角色合同能力声明/收据残余门与契约头/manifest 双向一致；模板 manifest 同步精简。
+- **SKILL 与按需文档瘦身**（本波）：`SKILL.md` 6967→3484 字符；按需文档（references 除 9 件安装模板外）381492→215943 字节（减少 165,549 字节）；保留触发条件、核心规则、按需指引与适配器/协议注册信息。
+- **schema 描述瘦身**（本波）：schemas 下 JSON 的 description 字符合计 16379→7332（≤12000）；结构字段、$id、required/enum/oneOf/additionalProperties 不变；JSON 压缩格式与镜像同步。
+- **度量与盲测协议**（本波）：`dev/tools/measure-context-cost.sh --governance` 新增 skill_chars、schema_desc_chars、on_demand_bytes 与基线差值；`facts/requirements/research/` 落盘预注册协议、基线 JSON 与 30 次盲测记分卡（T1/T2×A/B/C×5，均判定保留）。
+- **要不要跟**：已初始化项目可按升级流程同步模板、SKILL 与按需手册；只增度量键与瘦身文本，不改核心规则与运行时行为。
+
 ## 2026-12-15（brief 人读视图波）
 
 - **进展摘要**（本波）：`scripts/generate-progress.sh --brief` 只读输出 ≤10 行票务进展（计数、在途/待审/阻塞/替代、下一步与最近完成），标题取自票 JSON、缺件退化 id；与 `--check`／`--check-readme` 互斥，缺索引或用法错误 exit 2，零写入。

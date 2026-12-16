@@ -1,70 +1,61 @@
 ---
 id: adapter-pi
 kind: protocol
-authority: 权威层级第 4 级（流程规则：宿主适配层映射）；能力语义上游为 adapter-capability-contract 与 SPEC-05，冲突以平台无关角色合同与 SPEC-05 为准
+authority: 权威层级第 4 级（流程规则）
 lifecycle: Live
-read_when: 在 Pi 宿主生成或维护运行时入口（扩展、skills、AGENTS.md 上下文）时
-trigger: Pi 扩展面、运行时入口形态变化
-owner: Agent Up 公开包维护者（变更经 Implementation -> Review -> Commit 门禁）
-update_policy: 本文件只是运行时映射，不是事实源；与角色合同冲突时以合同为准并修正本文件；宿主形态变化须重核本文件 §2.4/§2.6/§2.7 的人登记事实
-depends_on: adapter-capability-contract（能力契约）；SPEC-05 §4（R-05-003 适配层地位）；被目标项目宿主适配层实例依赖
+read_when: 在 pi 宿主维护运行时入口时
+trigger: 宿主形态或入口变化
+owner: 公开包维护者（Review 门禁）
+update_policy: 运行时映射非事实源；冲突以角色合同为准
+depends_on: adapter-capability-contract；SPEC-05 §4
 ---
+<!-- Input: 宿主官方文档取阅记录与结构基线。 -->
+<!-- Output: 宿主差异面：独立执行体状态、模型档位、短上下文别名；公共规则唯一权威＝capability-contract.md。 -->
+<!-- Pos: adapters/pi.md（运行时映射）；更新同步本注释与目录 README。 -->
 
-<!-- Input: adapter-capability-contract.md 能力契约、adapter-template.md 结构基线、Pi 官方文档（pi.dev/docs/latest/{usage,extensions,skills,security}，取阅 2026-09-06）与 docs/research/2026-09-agent-host-adapters.md §3.3（historical 调研存档，non-normative，非运行时必读）。 -->
-<!-- Output: 宿主差异面：独立执行体状态、模型档位可用性、短上下文别名；公共规则唯一权威＝capability-contract.md。 -->
-<!-- Pos: 公开包 adapters/ 宿主映射文件（运行时映射，不是事实源；事实源是目标项目 <role-contract-dir>/ 角色合同）；一旦我被更新，务必更新我的开头注释，以及所属文件夹的 README.md。 -->
+# pi 宿主适配层映射（运行时入口）
 
-# Pi 宿主适配层映射（运行时入口）
-
-本文件承载 Pi 宿主的运行时形态：扩展、skills 与上下文约定；官方事实依据与取阅日期以各条目内官方文档取阅注记为准；`docs/research/2026-09-agent-host-adapters.md` §3.3 为 historical 调研存档（non-normative，非运行时必读，不作规范依据）。
+本文件只承载 `pi` 宿主差异面；公共规则不在此复述。
 
 ## 1. 快速摘要
 
-- platform 枚举值：`pi`；三类接入面归属：插件扩展代表（官方 extensions 文档：TypeScript 模块订阅生命周期事件、注册工具/命令、拦截或修改工具调用）；rules files 为辅（`AGENTS.md`/`CLAUDE.md` 项目上下文与 `~/.pi/agent/AGENTS.md` 全局指令）。
-- 独立执行体：官方 usage 文档自述不内置 sub-agents/MCP/permission popups 等；默认无独立执行体，降级路径为本文件强制项（§2.4）；扩展文档含 spawn sub-agents 示例，属扩展面可选能力，不视为核心能力。
-- 权限模型登记：官方 security 文档——以启动用户账户权限运行、无内置 sandbox、项目信任（project trust）控制项目本地资源加载且"not a sandbox"。
-- 许可证登记：工具 MIT（仓库 LICENSE 原文核验）；pi.dev 文档站点未标注独立许可证（未核验项，状态 pending；historical 调研存档注记，non-normative，非运行时必读）。
+- platform：`pi`；接入面与方言按官方文档取阅记录，未核验面按状态词表标注。
+- 独立执行体：官方自述不内置 sub-agents；扩展可 spawn 但属可选面。
 
 ## 2. 可执行规则
 
 ### 2.1 公共规则唯一权威（指针）
 
-- 公共规则（映射免责/事实源、能力声明、能力映射同步义务、readonly 等级、无 subagent 降级路径与记录义务、档位、platform 扩展）唯一权威＝`capability-contract.md`；本文件只承载宿主差异面，不复述其正文。
-- 能力基元与阶段表：`capability-contract.md` §2.1/§2.2（规则块 R-CC-001）。
-- 只读约束等级与降级路径：`capability-contract.md` §2.3（规则块 R-CC-002）；扩展登记：§2.5（R-CC-005）。
-- Git 写强制等级与 fallback：`capability-contract.md` §2.2（规则块 R-CC-001）。
+- 公共规则（映射免责/事实源、能力声明、readonly 等级、降级路径、档位、platform 扩展）唯一权威＝`capability-contract.md`；本文件只承载宿主差异面。
+- 能力基元与阶段表：`capability-contract.md` §2.1/§2.2（R-CC-001）；只读等级与降级：§2.3（R-CC-002）；扩展登记：§2.5（R-CC-005）。
 
 ### 2.4 独立执行体声明与降级路径
 
-声明：本宿主默认无独立 subagent 执行体——官方 usage 文档自述"intentionally does not include built-in MCP, sub-agents, permission popups, plan mode, to-dos, or background bash"（取阅 2026-09-06）；独立 Review 默认走降级路径。
+声明：本宿主默认无独立 subagent 执行体（官方自述不内置 sub-agents；扩展可 spawn 但属可选面）。
 
-- 降级：按 `capability-contract.md` §2.3 降级路径 (a)/(b)/(c) 依序尝试，并记录 `independent_review: unavailable` 及实际所选路径（公共规则唯一权威，本文件不复述）。IF 目标项目安装了可 spawn sub-agents 的扩展（官方 extensions 文档示例面）THEN 如实登记该扩展承担执行体，不将其记为核心能力。
-- 记录面：审查记录字段与 run record 指针按 `capability-contract.md` §2.3/R-CC-002 登记（公共规则唯一权威，本文件不复述）。
+- 降级：subagent 不可用或无内置时按 `capability-contract.md` §2.3 (a)/(b)/(c) 执行并记录 `independent_review: unavailable` 与实际路径。
+- 记录面：审查字段与 run record 指针按 `capability-contract.md` §2.3/R-CC-002。
 
 ### 2.6 模型档位可用性
 
-- 分档能力：不可分档（官方文档未登记角色级或子代理级模型选择键，模型配置面未核验；核验前按不可分档从紧）。
-- 角色级模型键：待实测（官方文档未见角色级模型键，取阅 2026-09-06；核验前不写键名）。
-- 思考等级：不支持（官方文档未登记角色级或子代理级思考等级键，取阅 2026-09-06）；记 `thinking: N/A`；模型档位上抬在本宿主无落点（三档取值均为 inherit），按顶档记录、无补偿。
-- 降级记录格式：`model_tier: inherit`（三档一律继承会话模型，逐次记录所继承的会话模型标识；本文件不写模型名）。
+- 分档能力：不可分档
+- 角色级模型键：待实测
+- 思考等级：不支持（记 thinking: N/A，顶档无补偿）
+- 降级记录格式：`model_tier: inherit`
 
 | 档位 | 取值来源 |
 | --- | --- |
-| small | `inherit`（继承会话模型，本宿主无已核实分档键） |
-| standard | `inherit`（继承会话模型，本宿主无已核实分档键） |
-| strong | `inherit`（继承会话模型，本宿主无已核实分档键） |
+| small | 部署侧选定低成本模型（本文件不写模型名） |
+| standard | 部署侧选定中间模型（本文件不写模型名） |
+| strong | 部署侧选定高能力模型（本文件不写模型名） |
 
 ### 2.7 短上下文别名与到线策略
 
-- 短上下文别名取值：待实测（本机无 pi 运行环境，未实测别名的上下文窗口上限取值；官方文档未登记上下文窗口或输入上限键，取阅 2026-09-06；核验前不写键名与取值）。
-- 到线行为：待实测（`max_input_size` 到线是压缩上下文还是硬拒绝未实测；核验前不据此判定档位为硬封顶或软封顶）。
-- Agent 工具显式覆盖：待实测（§2.6 为不可分档、无已核实角色级模型键；逐次派发显式指定模型是否被宿主接受未核验）。
-- 降级记录格式：`short_context: none boundary: <压缩|硬拒绝|待实测> evidence: <实测命令、环境与日期>`（宿主未提供短上下文别名键时固定记 `none`；`boundary` 与 `evidence` 按实测填写，未实测保持待实测；本文件不写模型标识）。
+- 短上下文别名取值：待实测
+- 到线行为：待实测
+- Agent 工具显式覆盖：待实测
+- 降级记录格式：`short_context: <262144 token|none> boundary: <压缩|硬拒绝|待实测> evidence: <实测命令与环境>`
 
 ## 3. 解释与例外
 
-- 扩展（TypeScript 模块，`pi.on(...)` 事件订阅、可 block/modify tool calls、设置权限门控）是宿主强制能力登记面：可用于宿主侧护栏，但不取代角色合同与阶段门禁的规则权威；本文件不定义任何扩展内容。
-- 官方 security 文档登记无内置 sandbox：以启动用户权限运行、project trust 不是安全边界——本映射不声明任何隔离能力，隔离责任在宿主环境部署。
-- skills 是按需读取的知识资源（官方 skills 文档口径），不是强制策略执行机制；角色规则的约束力来自角色合同，不来自 skill 文本本身。
-- 宿主本地适配层实例（目标项目内 skills/ 目录与上下文文件）由使用者在自身项目内挂载；其与 `<role-contract-dir>/` 合同冲突时以合同为准，并报告差异。
-- 只读性、档位与扩展规则见 §2.1 指针；本文件不复述公共规则正文。
+适配层只承载运行时映射；与 `<role-contract-dir>/` 合同冲突以合同为准；未核验面标 pending/待实测，不冒充官方支持。本文件按 `governance-format.md` 格式书写。

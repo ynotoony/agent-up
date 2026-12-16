@@ -9,30 +9,27 @@ owner: Agent Up 公开包维护者（变更经 Implementation -> Review -> Commi
 update_policy: 能力基元与能力表对齐 SPEC-05 §2/§3；档位加载范围权威在 read-policy.md §2.4；语义变化须用户确认并同步 SPEC-05 与 read-policy.md；本文件是 adapters/ 内宿主映射文件的共同上游
 depends_on: SPEC-05（能力协议上游）；protocol-read-policy（档位加载范围权威）；被 adapters/ 内宿主映射文件依赖
 ---
-<!-- Input: SPEC-05 §2-§7 能力协议、platform 枚举定稿（neutral/zcode）、independent_review 与 run record 指针字段定稿、read-policy.md 档位表。 -->
-<!-- Output: 宿主能力契约手册：九能力基元、两层协作→能力表（路由层 Triage＋编码层三阶段；历史 Intake 行退役 2026-10-23）、required_capabilities 声明规则、无 subagent 降级路径（含车道衔接注记）、readonly_enforcement 只读约束等级模型（四级＋pending 标注）与只读约束降级路径、分级交付道微任务道能力束、capability profile 档位定稿与 platform 枚举扩展规则。 -->
-<!-- Pos: 公开包 adapters/ 能力契约手册，adapters/ 内宿主映射文件的共同上游；能力语义上游为 SPEC-05；一旦我被更新，务必更新我的开头注释，以及所属文件夹的 README.md（references/README.md）。 -->
+<!-- Input: SPEC-05 §2-§7 能力协议、platform 枚举、independent_review 与 run record 指针定稿、read-policy 档位表。 -->
+<!-- Output: 能力基元清单、两层协作能力表、required_capabilities 规则、降级路径、readonly_enforcement 等级、档位语义、platform 枚举与扩展登记。 -->
+<!-- Pos: adapters/ 能力契约手册（宿主映射共同上游）；更新须同步开头注释与目录 README。 -->
 
 # 宿主能力契约
 
-本手册定义宿主必须满足的能力契约：角色合同以 `required_capabilities` 声明所需能力，平台适配层按宿主实际形态满足这些能力。本文件不绑定任何平台的工具形态，也不预映射工具名：宿主工具名与方言形态由使用者在自己项目的宿主实例里按官方文档处理。
+本手册定义宿主能力契约：角色合同以 `required_capabilities` 声明能力，平台适配层按宿主形态满足；不绑定平台工具名。
 
 ## 1. 快速摘要
 
-- 运行时能力基元九个固定：inspect / search / read / edit / write / execute / readonly-execute / vcs-read / vcs-write。
-- `create-spec` / `create-task` 是治理写入许可，不是宿主运行时能力；历史治理写入许可 `create-request` 已退役（2026-10-23）：新需求一律走任务票（卡片），不再创建 request（REQ），存量 REQ 冻结只读。
-- 两层协作→能力表固定两层底线（路由层 Triage＋编码层三阶段；历史 Intake 行随 `create-request` 退役 2026-10-23 移除，见 §2.2 legacy 注记）：路由层 Triage（inspect、search、execute（仅登记编排命令）；create-spec、create-task）、编码层 Implementation（inspect、search、edit、write、execute）、Review（inspect、search、readonly-execute）、Commit（inspect、vcs-read、vcs-write（提交仅限提交合同白名单））。
-- 能力表未列 read：edit/write/inspect 组合已蕴含所需读取面；平台无关角色合同把 read 显式列入 `required_capabilities` 是显式化，不是扩权。
-- `required_capabilities` 取值限于 §2.1 清单；核心协议与角色合同不得写死平台工具名或 frontmatter 方言。
-- 无独立 subagent 执行体时依序走降级路径 a/b/c，记录 `independent_review: unavailable`；同一执行体自检不得标 pass；三条路径均不可用停在 review_ready。
-- readonly-execute 的只读约束按宿主声明的 `readonly_enforcement` 等级承载（host-enforced / runner-enforced / policy-only / unavailable，未核验标 pending）：仅 host/runner 级可作宿主保证的正式 Review 能力；policy-only 必须记录降级，unavailable 只能走独立 session、不同执行身份或用户 Review，pending 按 policy-only 从紧处理。
-- execute 的 git 写子面按宿主声明的 `git_write_enforcement` 等级承载（独立于 readonly_enforcement，同词表）：仅 host/runner 级为宿主强制拒绝；policy-only/pending/unavailable 为软约束，Implementation 交付报告必须记录该值与降级原因。
-- 分级交付道快道（C0，rules/assessment.md §6 R-DP-031）：用户即 Review 车道内降级路径 (c) 升格为合法审查方式；微任务道能力束 = Implementation 束 + vcs-write（经道脚本行使），pass 证据 = 机械门禁输出。
-- capability profile 分 `minimum` / `full` 两档：minimum 为读取阶梯 L0-L2 最小集（定稿清单见 `read-policy.md` §2.4），full 按任务型范围执行并按需加载至 L4。
-- 档位只描述治理资源加载范围，不是宿主性能、可靠性或功能承诺。
-- platform 枚举已知集合 `neutral` / `zcode` / `claude-code` / `codex` / `pi` / `dsh`；新增宿主值先在 artifacts-yaml 模板 platform 注释区登记，再建 `adapters/<host>.md` 映射文件。
-- 未测量不声明：无实验数据不得声称 token 节省、速度或可靠性提升。
-- 本文件规则块前缀 `R-CC-`；宿主映射文件不设规则块，公共规则只留指向本契约的指针，宿主短码仅作注册表与 README 导航标识。
+- 运行时能力基元九个：inspect / search / read / edit / write / execute / readonly-execute / vcs-read / vcs-write。
+- `create-spec`/`create-task` 是治理写入许可非宿主能力；历史治理写入许可 `create-request` 已退役（2026-10-23）：新需求走任务票，存量 REQ 冻结只读。
+- 两层协作能力表见 §2.2；未列 read 因 edit/write/inspect 已蕴含，角色合同显式列 read 属显式化非扩权。
+- `required_capabilities` 取值限 §2.1；协议与角色合同不写平台工具名/frontmatter 方言。
+- 无独立 subagent 执行体按序降级 (a)/(b)/(c) 并记 `independent_review: unavailable`；三路径皆不可用停 review_ready。
+- `readonly_enforcement` 四级+pending：仅 host/runner 级作宿主保证；policy-only 须记降级；unavailable 走降级路径；pending 按 policy-only 从紧。
+- execute 的 git 写子面按 `git_write_enforcement` 登记（同词表），仅 host/runner 为宿主强制，其余为软约束且交付报告须记值与降级原因。
+- 分级交付道快道（C0，rules/assessment.md §6 R-DP-031）：用户即 Review 降级 (c) 升格合法；微任务道能力束=Implementation+vcs-write（经道脚本），pass 证据=机械门禁输出。
+- capability profile 分 `minimum`/`full`，清单权威 read-policy §2.4；只描述资源范围，非性能承诺。
+- platform 枚举已知集合 `neutral` / `zcode` / `claude-code` / `codex` / `pi` / `dsh`；新增宿主先登记 artifacts-yaml 注释区，再建 `<host>.md` 适配文件。
+- 未测量不声明：无实验数据不得声称 token 节省、速度或可靠性提升（R-CC-004）；规则块前缀 `R-CC-`。
 
 ## 2. 可执行规则
 
@@ -46,30 +43,22 @@ depends_on: SPEC-05（能力协议上游）；protocol-read-policy（档位加�
 | edit | 修改既有文件 |
 | write | 创建新文件 |
 | execute | 执行命令（可变更工作区状态） |
-| readonly-execute | 执行命令，只读约束按 readonly_enforcement 等级保证（等级表见 §2.3） |
+| readonly-execute | 执行命令，只读约束按 readonly_enforcement 等级保证（§2.3） |
 | vcs-read | 读取版本库状态与历史 |
 | vcs-write | 创建提交等版本库写操作 |
 
-`create-spec` / `create-task` 是治理写入许可（允许创建哪类治理文件，对齐目标项目写入所有权矩阵），不是宿主运行时能力。历史治理写入许可 `create-request` 自 2026-10-23 退役：新需求一律走任务票（卡片），不再创建 request（REQ）；存量 REQ 冻结只读（读取面兼容，见 `../schemas/ticket-record.schema.json` 退役标注）。
+`create-spec`/`create-task` 是治理写入许可；`create-request` 自 2026-10-23 退役，存量 REQ 冻结只读。
 
 ### 2.2 两层协作→能力表（路由层 Triage＋编码层三阶段）
 
-| 层 | 角色／阶段 | required_capabilities（运行时） | 治理写入许可 |
+| 层 | 角色/阶段 | required_capabilities（运行时） | 治理写入许可 |
 | --- | --- | --- | --- |
 | 路由层 | Triage（主 agent） | inspect、search、execute（仅登记编排命令） | create-spec、create-task |
 | 编码层 | Implementation | inspect、search、edit、write、execute | 任务 Scope 内文件 + Implementation Checkpoint |
 | 编码层 | Review | inspect、search、readonly-execute | 审查证据（Independent Review Checkpoint） |
-| 编码层 | Commit | inspect、vcs-read、vcs-write（提交仅限提交合同白名单） | 编排器产出 + 提交合同明列的记录翻转 |
+| 编码层 | Commit | inspect、vcs-read、vcs-write（提交仅限提交合同白名单） | 编排器产出 + 提交合同明列记录翻转 |
 
-注：本表未列 read——edit/write/inspect 组合已蕴含所需读取面（SPEC-05 §7）；平台无关角色合同可把 read 显式列入 `required_capabilities`，属显式化而非扩权，能力表基线不变。Review 行 readonly-execute 的正式保证力随宿主 `readonly_enforcement` 等级而定（§2.3 等级表）：仅 host/runner 级为宿主保证，policy-only/unavailable/pending 按降级记录处理。
-
-Triage 的 execute 只用于登记过的编排命令（ticket-run、ticket-ops、check-dispatch-contract、worktree-add、lane-commit、check-package、generate-progress），不得直接编辑产品或治理状态。Commit 持有 vcs-read/vcs-write：vcs-read 用于读取版本库状态与历史，vcs-write 仅按提交合同白名单执行暂存/提交与明列记录翻转；编排器仍可代行，微任务道 vcs-write 经道脚本行使（见下方能力束注记）。
-
-git_write_enforcement 等级（独立于 readonly_enforcement，同四级＋pending 词表）：宿主 execute 子面按本等级登记——host-enforced/runner-enforced 表示宿主或执行器在命令层拒绝 git 写，须注明实施机制；policy-only/pending/unavailable 不构成宿主保证，Implementation 交付报告必须记 `git_write_enforcement: <值>` 与降级原因，不得声称已强制撤权。登记面在消费项目自身的宿主适配层实例与交付报告（本包不预登记）；需硬隔离时以独立系统用户或只读挂载运行实现会话，或按宿主机制登记 deny 规则后复核升级等级。
-
-legacy 注记（单列，不混入当前流程）：历史 Intake 阶段（required_capabilities：inspect、search；治理写入许可：create-request）随 `create-request` 退役（2026-10-23）移出本表。Triage 是路由层角色，不是编码层三阶段之一：新需求一律走任务票（卡片，由路由层 Triage 开 task 票），不再创建 request（REQ）；存量 REQ 冻结只读。
-
-微任务道能力束注记（分级交付道，rules/assessment.md §6 R-DP-031）：准入判据内的微任务道由单执行体全程完成，能力束 = Implementation 束（inspect、search、edit、write、execute）+ vcs-write。vcs-write 经道脚本行使：调用权在主 agent，微执行体不组装提交合同、不自行执行 git 写；快道收尾（门禁重跑、白名单提交、记录翻转、账本落行）由道脚本按提交合同执行（rules/project.md §12.5 道脚本承载注记），脚本权限边界 = 提交合同白名单。
+注：Review 行 readonly-execute 保证力随 `readonly_enforcement` 等级而定（§2.3）；Triage execute 仅限登记编排命令，不得直接编辑。git 写强制等级（host-enforced/runner-enforced/policy-only/unavailable/pending）登记在消费项目适配层实例或交付报告；host/runner 须注机制，其余软约束须记值与降级原因。
 
 #### R-CC-001 能力声明 `MUST`
 
@@ -109,6 +98,16 @@ readonly_enforcement 等级表：
 
 车道衔接注记（分级交付道，rules/assessment.md §6 R-DP-031）：用户即 Review 车道（C0 且含语义判断）内，自降级路径 (c)（用户本人执行 Review）升格为该车道的合法审查方式——用户在主对话对实际 diff 裁决，裁决原文、时间与 diff 摘要由道脚本落盘为 User Review Checkpoint；微任务道（C0 且全机械可验）内，pass 证据 = 道脚本机械门禁输出而非审查结论——"同一执行体自检不得标 pass"的禁令按车道语义重述为：门禁重跑输出可作 pass 证据，审查结论仍不得由微执行体自签；C1+ 任务降级路径与禁令不变。readonly_enforcement 为 host/runner 级的宿主，readonly-execute 可作宿主保证的正式 Review 能力；policy-only/unavailable/pending 须按本节记录降级原文，任何车道不因等级标注放宽只读约束。
 
+| 等级 | 定义 | Review 审查方式 | 降级路径 |
+| --- | --- | --- | --- |
+| host-enforced | 宿主在命令层强制只读（进程/文件系统隔离） | 可作宿主保证正式 Review 能力 | 无降级；失效即停记录 |
+| runner-enforced | 执行器在 readonly-execute 调用栈强制只读 | 可作宿主保证正式 Review 能力 | 不可用降级 policy-only 并记录 |
+| policy-only | 只读由调用者自律；执行器同 execute，不受宿主保证 | 不得作正式保证；记录 `readonly_enforcement: policy-only` 与降级原因 | 按降级路径 (a)/(b)/(c) 并记录 |
+| unavailable | 无 readonly-execute 等价能力 | 不得作 Review 能力；走独立 session/不同身份/用户审查 | 同上 |
+| pending | 等级未核验（R-AT-001） | 按 policy-only 从紧，核验后落定 | 落定前按 policy-only 记录 |
+
+降级记录义务：policy-only/unavailable/pending 须在审查记录记该值与原因及所选方式；审查本体落任务票 `## Independent Review Checkpoint`，run record `independent_review` 仅承载指针。车道衔接：用户即 Review 内降级 (c) 为合法方式（User Review Checkpoint）；微任务道 pass 证据=机械门禁输出，审查结论不得自签。
+
 ### 2.4 capability profile 档位（定稿）
 
 #### R-CC-003 档位语义 `MUST`
@@ -133,9 +132,11 @@ readonly_enforcement 等级表：
 - **Owner**：所有执行体。
 - **Authority**：SPEC-05 §6（R-05-006）、SPEC-06 §7（R-06-009）。
 
+收敛记录：`minimum` 精确清单定稿于 `read-policy.md` §2.4。
+
 ### 2.5 platform 枚举与宿主扩展
 
-platform 取值描述产物或文件的平台绑定面：`neutral` 表示平台无关；宿主值仅用于宿主适配层实例与绑定产物。已知集合 `neutral` / `zcode` / `claude-code` / `codex` / `pi` / `dsh`（与 artifacts-yaml 模板 platform 字段注释区一致）。
+platform 取值描述产物或文件的平台绑定面：`neutral` 表示平台无关；宿主值用于宿主适配层实例与绑定产物。已知集合 `neutral` / `zcode` / `claude-code` / `codex` / `pi` / `dsh`（与 artifacts-yaml 模板 platform 字段注释区一致）。
 
 #### R-CC-005 新宿主扩展登记 `MUST`
 
@@ -149,12 +150,8 @@ platform 取值描述产物或文件的平台绑定面：`neutral` 表示平台�
 
 ## 3. 解释与例外
 
-- 本文件位于 adapters/，承载能力契约与档位语义的包内登记；能力语义的规格上游是 SPEC-05，档位加载范围的精确清单权威是 `read-policy.md` §2.4——两者都不是本文件的派生物；核心流程权威（rules/ 流程规则三件、SPEC-04）不依赖本文件。
-- 宿主映射文件（`zcode.md` 等）单向依赖本文件；本文件不引用任何宿主映射的宿主特有事实内容。
-- 能力表未列 read 的蕴含说明（SPEC-05 §7）：Implementation 的 edit/write/inspect、Review 的 inspect 已蕴含所需读取面；角色合同显式声明 read 是把蕴含面写明，不改变 §2.2 能力表基线。
-- 宿主本地适配层实例（如目标项目内的宿主运行时入口目录）由使用者按宿主映射自行挂载，不属包产物；其与 `<role-contract-dir>/` 角色合同冲突时以合同为准（SPEC-05 R-05-003）。
-- 本文件与宿主映射文件按 `governance-format.md` 定稿的 frontmatter、三层结构与规则块格式书写（自举合规）；`CC`/`ZC` 短码登记于 `../README.md`，governance-format §2.1 手册短码表的补记归后续包结构任务。
-- 宿主映射同步义务（承载面单源化）：适配层的运行时映射（独立执行体声明、模型档位、短上下文别名）须随角色合同 `required_capabilities` 声明与宿主形态变化同步更新（宿主文件、`adapter-diffs.rules` 与 README 投影为同一变更面）。
-- 映射免责（承载面单源化）：适配层只承载运行时映射，不是事实源；与角色合同冲突时以合同为准并修正适配文件（SPEC-05 R-05-003）。
-- 适配层禁止面（承载面单源化）：禁止在适配层新增流程规则或门禁；禁止核心协议或角色合同反向引用适配层内容作为规则依据；适配层不得写死能力清单之外的工具语义。
-- 适配层验收证据（承载面单源化）：宿主映射文件不承载角色合同与门禁内容，冲突核查以角色合同为基准通过；唯一权威指针段之外不承载公共规则正文。
+- 能力语义上游 SPEC-05；档位精确清单权威 `read-policy.md` §2.4；宿主映射单向依赖本文件，本文件不引用宿主事实。
+- 能力表未列 read 因 edit/write/inspect 已蕴含；角色合同显式列 read 为显式化。
+- 宿主本地适配层实例由使用者挂载，不属包产物；与角色合同冲突以合同为准。
+- 适配层只承载运行时映射、不是事实源；不新增流程规则/门禁，核心协议与角色合同不反引适配层作规则依据。
+- 本文件与宿主映射按 `governance-format.md` 格式书写。
