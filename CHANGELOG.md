@@ -11,10 +11,10 @@
 ## 2026-12-16（瘦身与盲测波 441-445）
 
 - **模板与角色合同瘦身**（本波）：9 件安装模板压缩，阶段读取集 triage 15664→10984、implementation 15597→10985、review 15605→10979、commit 11734→8502 字符；保留十条核心规则七字段、角色合同能力声明/收据残余门与契约头/manifest 双向一致；模板 manifest 同步精简。
-- **SKILL 与按需文档瘦身**（本波）：`SKILL.md` 6967→3484 字符；按需文档（references 除 9 件安装模板外）381492→215943 字节（减少 165,549 字节）；保留触发条件、核心规则、按需指引与适配器/协议注册信息。
-- **schema 描述瘦身**（本波）：schemas 下 JSON 的 description 字符合计 16379→7332（≤12000）；结构字段、$id、required/enum/oneOf/additionalProperties 不变；JSON 压缩格式与镜像同步。
-- **度量与盲测协议**（本波）：`dev/tools/measure-context-cost.sh --governance` 新增 skill_chars、schema_desc_chars、on_demand_bytes 与基线差值；`facts/requirements/research/` 落盘预注册协议、基线 JSON 与 30 次盲测记分卡（T1/T2×A/B/C×5，均判定保留）。
-- **要不要跟**：已初始化项目可按升级流程同步模板、SKILL 与按需手册；只增度量键与瘦身文本，不改核心规则与运行时行为。
+- **SKILL 与按需文档瘦身**（本波）：`SKILL.md` 6967→3484 字符；按需文档（`references/` 除 9 件安装模板外）381492→215943 字节（减少 165,549 字节）；保留触发条件、核心规则、按需指引与适配器/协议注册信息。
+- **schema 描述瘦身**（本波）：`references/schemas/` 各 JSON 的 description 字符合计 16379→7332；结构字段、`$id`、required/enum/oneOf/additionalProperties 与镜像一致性不变；JSON 改为压缩格式。
+- **瘦身度量与盲测结论**（本波）：度量口径新增 skill_chars、schema_desc_chars、on_demand_bytes 与基线差值；预注册协议、基线 JSON 与 30 次盲测记分卡落盘（T1/T2×A/B/C×5），T1/T2 均判定保留，未触发裁剪或格式改造。
+- **要不要跟**：已初始化项目建议按升级流程同步模板、SKILL、按需手册与 schema；本波只压缩文本与描述，核心规则条款、结构契约与脚本运行时行为不变。
 
 ## 2026-12-15（brief 人读视图波）
 
