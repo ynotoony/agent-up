@@ -8,13 +8,16 @@
 
 已按本体系初始化的项目要跟上新版：跑 `sh <包目录>/scripts/upgrade-check.sh <包目录> <你的项目根>` 看你仓里已装部分与包新版的差距，按 `references/upgrade.md` 走升级流程。
 
-## 2026-12-16（瘦身与盲测波 441-445）
+## 2026-12-16（治理自动化与瘦身盲测波：434、441-445）
 
-- **模板与角色合同瘦身**（本波）：9 件安装模板压缩，阶段读取集 triage 15664→10984、implementation 15597→10985、review 15605→10979、commit 11734→8502 字符；保留十条核心规则七字段、角色合同能力声明/收据残余门与契约头/manifest 双向一致；模板 manifest 同步精简。
-- **SKILL 与按需文档瘦身**（本波）：`SKILL.md` 6967→3484 字符；按需文档（`references/` 除 9 件安装模板外）381492→215943 字节（减少 165,549 字节）；保留触发条件、核心规则、按需指引与适配器/协议注册信息。
-- **schema 描述瘦身**（本波）：`references/schemas/` 各 JSON 的 description 字符合计 16379→7332；结构字段、`$id`、required/enum/oneOf/additionalProperties 与镜像一致性不变；JSON 改为压缩格式。
-- **瘦身度量与盲测结论**（本波）：度量口径新增 skill_chars、schema_desc_chars、on_demand_bytes 与基线差值；预注册协议、基线 JSON 与 30 次盲测记分卡落盘（T1/T2×A/B/C×5），T1/T2 均判定保留，未触发裁剪或格式改造。
-- **要不要跟**：已初始化项目建议按升级流程同步模板、SKILL、按需手册与 schema；本波只压缩文本与描述，核心规则条款、结构契约与脚本运行时行为不变。
+- **规则机制登记与索引改写**（434／436-438）：`references/protocol/governance-format.md` 约定行须带非空 Reason 并在 `references/rules-index.md` 渲染为 `约定（理由：…）`，机械行出处支持已登记的 `.sh`／`.py` 脚本；R-CP-003、R-GF-005、R-CO-010、R-GF-003、R-GF-008、R-CC-003、R-RP-003、R-CC-004、R-GF-011 共 9 条规则转入机械机制并重生成索引。
+- **静态检查扩充**（434／437-440）：源仓检查 22 补规则块条件表达（IF/THEN/ELSE）配对校验；新增检查 44（治理文件 frontmatter 九字段固定序）、45（capability profile 档位闭包）、46（包内文档与模板未测量收益声明）、47（规则负例覆盖台账与机制预算：机械+门禁 ≥26、约定 ≤10 且带 Reason、机械/门禁规则至少 1 条负例夹具覆盖率 ≥80%）。
+- **提交门禁**（434／439）：源仓新增 `commit-msg` 钩子校验 `<type>(<scope>): <结果>` 提交格式，`references/templates/discipline.md.tmpl` §13 提交格式 type 增 `review`；脚本改动提交接入 shellcheck 套件门禁。
+- **模板与角色合同瘦身**（441-442）：9 件安装模板压缩，阶段读取集 triage 15664→10984、implementation 15597→10985、review 15605→10979、commit 11734→8502 字符；保留十条核心规则七字段、角色合同能力声明/收据残余门与契约头/manifest 双向一致；模板 manifest 同步精简。
+- **SKILL 与按需文档瘦身**（441-443）：`SKILL.md` 6967→3484 字符；按需文档（`references/` 除 9 件安装模板外）381492→215943 字节（减少 165,549 字节）；保留触发条件、核心规则、按需指引与适配器/协议注册信息。
+- **schema 描述瘦身**（441-444）：`references/schemas/` 各 JSON 的 description 字符合计 16379→7332；结构字段、`$id`、required/enum/oneOf/additionalProperties 与镜像一致性不变；JSON 改为压缩格式。
+- **瘦身度量与盲测结论**（441-445）：度量口径新增 skill_chars、schema_desc_chars、on_demand_bytes 与基线差值；预注册协议、基线 JSON 与 30 次盲测记分卡落盘（T1/T2×A/B/C×5），T1/T2 均判定保留，未触发裁剪或格式改造。
+- **要不要跟**：已初始化项目建议按升级流程同步模板、SKILL、按需手册、schema 与更新后的规则索引／治理格式文档；规则块条目、结构契约与运行时脚本行为不变，检查项属源仓维护者工具。
 
 ## 2026-12-15（brief 人读视图波）
 
