@@ -1,0 +1,42 @@
+# AGENTS.md — 工作入口
+
+本文件是路由入口。所有流程动作都走 `.agent-up/agent-up` 命令，不要手改状态文件。
+
+## 读取顺序
+
+1. 本文件
+2. `rules.md`（五条底线）
+3. `project.md`（项目事实）
+4. 当前工单 `facts/tickets/<id>.json` 与 `facts/progress.md`
+5. 相关源码与测试
+
+## 命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `.agent-up/agent-up init` | 播种骨架并安装本 CLI，不覆盖已有文件 |
+| `.agent-up/agent-up open <id> --goal ... --why ... --scope ... --accept ... --verify ...` | 新建工单（proposed） |
+| `.agent-up/agent-up authorize <id> --by ... --note ...` | 用户授权（authorized） |
+| `.agent-up/agent-up start <id> --by ...` | 开始实现（in_progress） |
+| `.agent-up/agent-up verify <id> --by ...` | 运行验证并记录 |
+| `.agent-up/agent-up review <id> --by ... --verdict pass\|fail` | 独立审查 |
+| `.agent-up/agent-up commit <id> --message ...` | 提交并收口（done） |
+| `.agent-up/agent-up brief [--json]` / `.agent-up/agent-up next <id>` | 接手简报与下一步命令 |
+| `.agent-up/agent-up doctor` | 自检状态与记录 |
+
+## 流程
+
+`open → authorize → start → verify → review → commit → done`。`.agent-up/agent-up next <id>` 给出下一步唯一命令。
+
+`--by` 是自由填写的执行者标签；实现者与审查者必须用不同标签（review 拒绝同名）。
+
+## 留痕位置
+
+- CLI：`.agent-up/agent-up`（由 init 安装，不手改）
+- 工单：`facts/tickets/<id>.json`
+- 事件账本：`facts/events.jsonl`（只追加）
+- 进度视图：`facts/progress.md`（脚本生成）
+
+## 项目事实
+
+<!-- 按项目填写：技术栈、运行与测试命令、目录约定、外部依赖。 -->

@@ -1,0 +1,2558 @@
+#!/usr/bin/env python3
+"""agent-up v2: single CLI for the ticket state machine (stdlib only)."""
+
+import argparse
+import errno
+import hashlib
+import json
+import math
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+if os.name == "posix":
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+ID_RE = re.compile(r"^[0-9]{2,}-[a-z0-9-]+$")
+STATUSES = (
+    "proposed",
+    "authorized",
+    "in_progress",
+    "review_ready",
+    "review_pass",
+    "review_fail",
+    "done",
+    "blocked",
+    "cancelled",
+)
+TICKET_KEYS = (
+    "id",
+    "goal",
+    "why",
+    "scope",
+    "acceptance",
+    "verification",
+    "status",
+    "created_at",
+    "authorization",
+    "implementer",
+    "records",
+)
+OPTIONAL_TICKET_KEYS = ("blocked_from", "record_only")
+RECORD_KEYS = ("verifications", "review", "commit")
+BLOCKABLE_STATUSES = (
+    "proposed",
+    "authorized",
+    "in_progress",
+    "review_ready",
+    "review_fail",
+    "review_pass",
+)
+SCOPE_ALLOWED_STATUSES = (
+    "proposed",
+    "authorized",
+    "in_progress",
+    "review_ready",
+    "review_fail",
+)
+TERMINAL_STATUSES = ("done", "cancelled")
+ZERO_HASH = "0" * 64
+TEMPLATE_NAMES = ("AGENTS.md.tmpl", "rules.md.tmpl", "project.md.tmpl")
+V1_MARKERS = ("rules/core.md", "rules/project.md", "facts/requirements/tickets")
+V1_SEED_PROJECT_MARKERS = ("project/README.md", "project/rules.md")
+V1_RETIRE_PATHS = (
+    "rules",
+    "facts/requirements",
+    "facts/project",
+    "facts/README.md",
+    ".zcode",
+    ".githooks",
+    "delivery.rules",
+)
+AGENT_UP_GITIGNORE = "state.lock\n"
+
+
+def canonical_json(obj):
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def sha256_text(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def ticket_digest(ticket):
+    return sha256_text(canonical_json(ticket))
+
+
+def utc_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def die(msg):
+    sys.stderr.write("error: " + msg + "\n")
+    sys.exit(1)
+
+
+def env_fail(msg):
+    sys.stderr.write("error: environment: " + msg + "\n")
+    sys.exit(2)
+
+
+def check_git():
+    try:
+        proc = subprocess.run(
+            ["git", "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+    except (FileNotFoundError, OSError) as exc:
+        return False, "git executable not found or failed to run (%s)" % exc
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip()
+        return False, "git --version failed (%s)" % (detail or "exit %d" % proc.returncode)
+    version = proc.stdout.decode("utf-8", "replace").strip() or "git"
+    return True, version
+
+
+def find_sh():
+    return shutil.which("sh")
+
+
+def is_git_repo(path):
+    target = Path(path)
+    if not target.exists():
+        return False
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--is-inside-work-tree"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except (FileNotFoundError, OSError):
+        return False
+    return (
+        proc.returncode == 0
+        and proc.stdout.decode("utf-8", "replace").strip() == "true"
+    )
+
+
+def missing_git_identity(repo):
+    missing = []
+    for key in ("user.name", "user.email"):
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(repo), "config", "--get", key],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+        except (FileNotFoundError, OSError):
+            missing.append(key)
+            continue
+        value = proc.stdout.decode("utf-8", "replace").strip()
+        if proc.returncode != 0 or not value:
+            missing.append(key)
+    return missing
+
+
+def identity_hint_text(missing):
+    commands = []
+    if "user.name" in missing:
+        commands.append('git config user.name "Your Name"')
+    if "user.email" in missing:
+        commands.append('git config user.email "you@example.com"')
+    if not commands:
+        commands = [
+            'git config user.name "Your Name"',
+            'git config user.email "you@example.com"',
+        ]
+    return " && ".join(commands)
+
+
+def fail_missing_identity(repo, missing):
+    env_fail(
+        "missing git identity (%s) in %s; configure with: %s"
+        % (", ".join(missing), repo, identity_hint_text(missing))
+    )
+
+
+def path_writable(path, must_exist=False):
+    try:
+        target = Path(path)
+        if target.exists():
+            return target.is_dir() and os.access(str(target), os.W_OK)
+        if must_exist:
+            return False
+        probe = target.resolve()
+        while not probe.exists():
+            parent = probe.parent
+            if parent == probe:
+                return False
+            probe = parent
+        return probe.is_dir() and os.access(str(probe), os.W_OK)
+    except OSError:
+        return False
+
+
+def preflight_repo():
+    git_ok, git_detail = check_git()
+    if not git_ok:
+        env_fail(git_detail + "; git is required (install git and ensure it is on PATH)")
+    if find_sh() is None:
+        env_fail("sh executable not found (required for verify commands)")
+    repo = repo_root()
+    if not path_writable(repo, must_exist=True):
+        env_fail("target repo path not writable: %s" % repo)
+    missing = missing_git_identity(repo)
+    if missing:
+        fail_missing_identity(repo, missing)
+    return repo
+
+
+def preflight_path(target, must_exist=False):
+    git_ok, git_detail = check_git()
+    if not git_ok:
+        env_fail(git_detail + "; git is required (install git and ensure it is on PATH)")
+    if find_sh() is None:
+        env_fail("sh executable not found (required for verify commands)")
+    if not path_writable(target, must_exist=must_exist):
+        env_fail("target path not writable: %s" % target)
+    if is_git_repo(target):
+        missing = missing_git_identity(target)
+        if missing:
+            fail_missing_identity(target, missing)
+
+
+def templates_dir():
+    script = Path(__file__).resolve()
+    candidates = [script.parent.parent / "templates", script.parent / "templates"]
+    for candidate in candidates:
+        if candidate.is_dir() and all((candidate / name).is_file() for name in TEMPLATE_NAMES):
+            return candidate
+    die(
+        "templates directory not found (looked in: %s)"
+        % ", ".join(str(candidate) for candidate in candidates)
+    )
+
+
+def lock_path(repo):
+    return Path(repo) / ".agent-up" / "state.lock"
+
+
+@contextmanager
+def state_lock(repo, command="agent-up"):
+    try:
+        import fcntl
+    except ImportError as exc:
+        env_fail(
+            "POSIX file locking module fcntl is unavailable (%s); "
+            "agent-up requires POSIX (Linux/macOS) with git and sh" % exc
+        )
+    repo = Path(repo)
+    path = lock_path(repo)
+    try:
+        existed = path.exists()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(path), os.O_RDWR | os.O_CREAT, 0o644)
+        if not existed:
+            os.fchmod(fd, 0o644)
+    except OSError as exc:
+        die("cannot open state lock %s: %s" % (path, exc))
+    try:
+        timeout = float(os.environ.get("AGENT_UP_LOCK_TIMEOUT", "10"))
+    except ValueError:
+        timeout = 10.0
+    deadline = time.monotonic() + max(timeout, 0.0)
+    acquired = False
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            acquired = True
+            break
+        except OSError as exc:
+            if getattr(exc, "errno", None) in (
+                errno.EAGAIN,
+                errno.EACCES,
+                errno.EWOULDBLOCK,
+            ):
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
+                continue
+            os.close(fd)
+            die("cannot lock state lock %s: %s" % (path, exc))
+    if not acquired:
+        holder = ""
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                holder = handle.read().strip()
+        except OSError:
+            pass
+        os.close(fd)
+        msg = "state lock is held: %s (another agent-up command is running" % path
+        if holder:
+            msg += "; holder: %s" % holder
+        msg += ")"
+        die(msg)
+    try:
+        os.ftruncate(fd, 0)
+        info = {
+            "pid": os.getpid(),
+            "command": command,
+            "started_at": utc_now(),
+        }
+        payload = (json.dumps(info, ensure_ascii=False) + "\n").encode("utf-8")
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, payload)
+        yield
+    finally:
+        try:
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+        except OSError:
+            pass
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(fd)
+
+
+def git(repo, args, check=True):
+    proc = subprocess.run(
+        ["git"] + list(args),
+        cwd=str(repo),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if check and proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip()
+        die("git %s failed: %s" % (" ".join(args), detail or "exit %d" % proc.returncode))
+    return proc
+
+
+def repo_root():
+    proc = git(Path.cwd(), ["rev-parse", "--show-toplevel"], check=False)
+    if proc.returncode == 0:
+        out = proc.stdout.decode("utf-8", "replace").strip()
+        if out:
+            return Path(out)
+    return Path.cwd()
+
+
+def tickets_dir(repo):
+    return repo / "facts" / "tickets"
+
+
+def ticket_path(repo, tid):
+    return tickets_dir(repo) / (tid + ".json")
+
+
+def events_path(repo):
+    return repo / "facts" / "events.jsonl"
+
+
+def progress_path(repo):
+    return repo / "facts" / "progress.md"
+
+
+def verify_event_chain(path):
+    """Return (valid_events, problems, next_seq, prev_hash_for_next)."""
+    events = []
+    problems = []
+    expected_seq = 1
+    expected_prev = ZERO_HASH
+    if not path.exists():
+        return events, problems, expected_seq, expected_prev
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.readlines()
+    except OSError as exc:
+        return events, ["events.jsonl unreadable (%s)" % exc], expected_seq, expected_prev
+    for lineno, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            obj = json.loads(stripped)
+        except ValueError as exc:
+            problems.append("events.jsonl line %d: invalid JSON (%s)" % (lineno, exc))
+            break
+        if not isinstance(obj, dict):
+            problems.append("events.jsonl line %d: not a JSON object" % lineno)
+            break
+        seq = obj.get("seq")
+        if not isinstance(seq, int) or isinstance(seq, bool) or seq != expected_seq:
+            problems.append(
+                "events.jsonl line %d: seq mismatch (expected %d, got %r)"
+                % (lineno, expected_seq, seq)
+            )
+            break
+        prev = obj.get("prev")
+        if not isinstance(prev, str) or prev != expected_prev:
+            problems.append(
+                "events.jsonl line %d: prev mismatch (expected %s, got %r)"
+                % (lineno, expected_prev[:12], prev)
+            )
+            break
+        stored_hash = obj.get("hash")
+        body = dict(obj)
+        body.pop("hash", None)
+        computed_hash = sha256_text(canonical_json(body))
+        if not isinstance(stored_hash, str) or stored_hash != computed_hash:
+            problems.append(
+                "events.jsonl line %d: hash mismatch (stored %r, computed %s)"
+                % (lineno, stored_hash, computed_hash[:12])
+            )
+            break
+        events.append(obj)
+        expected_prev = sha256_text(canonical_json(obj))
+        expected_seq += 1
+    return events, problems, expected_seq, expected_prev
+
+
+def write_text_atomic(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, str(path))
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def load_ticket(repo, tid):
+    if not isinstance(tid, str) or not ID_RE.match(tid):
+        die("invalid ticket id %r: expected ^[0-9]{2,}-[a-z0-9-]+$ (e.g. 01-demo)" % (tid,))
+    path = ticket_path(repo, tid)
+    if not path.exists():
+        die(
+            "ticket %s not found; run: .agent-up/agent-up open %s --goal ... --why ... --scope ... --accept ... --verify ..."
+            % (tid, tid)
+        )
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (ValueError, OSError) as exc:
+        die("ticket %s is not valid JSON (%s); run: .agent-up/agent-up doctor" % (tid, exc))
+    if not isinstance(data, dict):
+        die("ticket %s JSON is not an object; run: .agent-up/agent-up doctor" % tid)
+    return data
+
+
+def save_ticket(repo, ticket):
+    path = ticket_path(repo, ticket["id"])
+    write_text_atomic(path, json.dumps(ticket, ensure_ascii=False, indent=2) + "\n")
+
+
+def append_event(repo, event):
+    path = events_path(repo)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing, problems, next_seq, prev_hash = verify_event_chain(path)
+    if problems:
+        die("events ledger is invalid (%s); run: .agent-up/agent-up doctor" % problems[0])
+    base = dict(event)
+    for key in ("seq", "prev", "hash", "ticket_hash"):
+        base.pop(key, None)
+    tid = base.get("ticket")
+    if tid:
+        tpath = ticket_path(repo, tid)
+        if not tpath.exists():
+            die("ticket %s missing while appending event" % tid)
+        try:
+            with open(tpath, encoding="utf-8") as handle:
+                ticket_obj = json.load(handle)
+        except (ValueError, OSError) as exc:
+            die("ticket %s unreadable while appending event (%s)" % (tid, exc))
+        base["ticket_hash"] = ticket_digest(ticket_obj)
+    base["seq"] = next_seq
+    base["prev"] = prev_hash
+    base["hash"] = sha256_text(canonical_json(base))
+    line = canonical_json(base) + "\n"
+    existed = path.exists()
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        if not existed:
+            os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "a", encoding="utf-8") as handle:
+            fd = None
+            handle.write(line)
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def render_progress(repo):
+    rows = []
+    tdir = tickets_dir(repo)
+    if tdir.is_dir():
+        for path in sorted(tdir.glob("*.json")):
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    data = json.load(handle)
+            except (ValueError, OSError):
+                continue
+            if isinstance(data, dict):
+                rows.append(data)
+    rows.sort(key=lambda row: str(row.get("id", "")))
+    lines = [
+        "# 进度",
+        "",
+        "| ID | 状态 | 目标 |",
+        "| --- | --- | --- |",
+    ]
+    for row in rows:
+        goal = str(row.get("goal", "")).replace("|", "\\|").replace("\n", " ")
+        lines.append("| %s | %s | %s |" % (row.get("id", ""), row.get("status", ""), goal))
+    return "\n".join(lines) + "\n"
+
+
+def regenerate_progress(repo):
+    write_text_atomic(progress_path(repo), render_progress(repo))
+
+
+def changed_entries(repo):
+    proc = git(repo, ["status", "--porcelain", "-z", "-uall"])
+    raw = proc.stdout.decode("utf-8", "surrogateescape")
+    tokens = raw.split("\0")
+    entries = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if not token:
+            i += 1
+            continue
+        if len(token) < 4:
+            i += 1
+            continue
+        code = token[:2]
+        path = token[3:]
+        entry = {"status": code, "path": path}
+        if code[0] in ("R", "C") or code[1] in ("R", "C"):
+            if i + 1 < len(tokens) and tokens[i + 1]:
+                entry["old"] = tokens[i + 1]
+            i += 1
+        entries.append(entry)
+        i += 1
+    return entries
+
+
+def entry_paths(entry):
+    paths = [entry["path"]]
+    old = entry.get("old")
+    if old and old not in paths:
+        paths.append(old)
+    return paths
+
+
+def is_facts(path):
+    return (
+        path == "facts/events.jsonl"
+        or path == "facts/progress.md"
+        or path == "facts/tickets"
+        or path.startswith("facts/tickets/")
+    )
+
+
+def is_internal_state(path):
+    return path == ".agent-up/state.lock"
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def changed_paths(repo):
+    paths = []
+    for entry in changed_entries(repo):
+        for path in entry_paths(entry):
+            if is_facts(path) or is_internal_state(path):
+                continue
+            if path not in paths:
+                paths.append(path)
+    paths.sort()
+    return paths
+
+
+def worktree_fingerprint(repo):
+    content_by_path = {}
+    for entry in changed_entries(repo):
+        for path in entry_paths(entry):
+            if is_facts(path) or is_internal_state(path):
+                continue
+            full = repo / path
+            if full.is_file():
+                content_by_path[path] = file_sha256(full)
+            else:
+                content_by_path[path] = "deleted"
+    items = sorted(content_by_path.items(), key=lambda item: item[0])
+    digest = hashlib.sha256()
+    for path, content in items:
+        digest.update((path + "\0" + content + "\n").encode("utf-8", "surrogateescape"))
+    return digest.hexdigest()
+
+
+def parse_scope_values(raw_list, allow_empty=False, flag="--scope"):
+    paths = []
+    for value in raw_list or []:
+        for part in str(value).split(","):
+            item = part.strip().replace("\\", "/")
+            while item.startswith("./"):
+                item = item[2:]
+            item = item.rstrip("/")
+            if not item:
+                continue
+            if item.startswith("/") or ".." in item.split("/"):
+                die("invalid scope path %r: must be repo-relative without '..'" % part)
+            if item not in paths:
+                paths.append(item)
+    if not paths and not allow_empty:
+        die("at least one non-empty %s path is required" % flag)
+    return paths
+
+
+def normalize_scope(raw_list):
+    return parse_scope_values(raw_list, allow_empty=False, flag="--scope")
+
+
+def in_scope(path, scope):
+    for item in scope:
+        if path == item or path.startswith(item + "/"):
+            return True
+    return False
+
+
+def passing_verification_for(ticket, fingerprint):
+    records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+    verifications = records.get("verifications")
+    if not isinstance(verifications, list):
+        return None
+    for rec in reversed(verifications):
+        if isinstance(rec, dict) and rec.get("ok") is True and rec.get("fingerprint") == fingerprint:
+            return rec
+    return None
+
+
+def validate_ticket(ticket, expect_id=None):
+    problems = []
+    if not isinstance(ticket, dict):
+        return ["ticket is not a JSON object"]
+    keys = set(ticket.keys())
+    required = set(TICKET_KEYS)
+    allowed = required | set(OPTIONAL_TICKET_KEYS)
+    missing = sorted(required - keys)
+    extra = sorted(keys - allowed)
+    if missing:
+        problems.append("missing keys: %s" % ",".join(missing))
+    if extra:
+        problems.append("unexpected keys: %s" % ",".join(extra))
+    tid = ticket.get("id")
+    if not isinstance(tid, str) or not ID_RE.match(tid):
+        problems.append("invalid or missing id")
+    if expect_id is not None and tid != expect_id:
+        problems.append("id %r does not match filename %r" % (tid, expect_id))
+    for key in ("goal", "why"):
+        value = ticket.get(key)
+        if not isinstance(value, str) or not value.strip():
+            problems.append("%s must be a non-empty string" % key)
+    if not isinstance(ticket.get("created_at"), str):
+        problems.append("created_at must be an ISO UTC string")
+    scope = ticket.get("scope")
+    record_only = ticket.get("record_only")
+    if record_only is not None and not isinstance(record_only, bool):
+        problems.append("record_only must be a boolean")
+    if "blocked_from" in ticket:
+        blocked_from = ticket.get("blocked_from")
+        if not isinstance(blocked_from, str) or blocked_from not in BLOCKABLE_STATUSES:
+            problems.append(
+                "blocked_from must be one of %s" % "/".join(BLOCKABLE_STATUSES)
+            )
+    if not isinstance(scope, list) or not all(isinstance(x, str) and x for x in scope):
+        problems.append("scope must be a list of path strings")
+    elif not scope and record_only is not True:
+        problems.append("scope must be non-empty unless record_only is true")
+    acceptance = ticket.get("acceptance")
+    if not isinstance(acceptance, list) or not acceptance:
+        problems.append("acceptance must be a non-empty list")
+    else:
+        for i, item in enumerate(acceptance):
+            if (
+                not isinstance(item, dict)
+                or set(item.keys()) != {"id", "text"}
+                or not isinstance(item.get("id"), str)
+                or not isinstance(item.get("text"), str)
+            ):
+                problems.append("acceptance[%d] must be {id,text}" % i)
+    verification = ticket.get("verification")
+    if (
+        not isinstance(verification, list)
+        or not verification
+        or not all(isinstance(x, str) and x for x in verification)
+    ):
+        problems.append("verification must be a non-empty list of command strings")
+    if ticket.get("status") not in STATUSES:
+        problems.append(
+            "unknown status %r (allowed: %s)" % (ticket.get("status"), "/".join(STATUSES))
+        )
+    auth = ticket.get("authorization")
+    if auth is not None:
+        if (
+            not isinstance(auth, dict)
+            or set(auth.keys()) != {"by", "at", "note"}
+            or not all(isinstance(auth.get(k), str) and auth.get(k) for k in ("by", "at", "note"))
+        ):
+            problems.append("authorization must be null or {by,at,note}")
+    implementer = ticket.get("implementer")
+    if implementer is not None and (not isinstance(implementer, str) or not implementer):
+        problems.append("implementer must be null or a non-empty string")
+    records = ticket.get("records")
+    if not isinstance(records, dict):
+        problems.append("records must be an object")
+    else:
+        if set(records.keys()) != set(RECORD_KEYS):
+            problems.append("records keys must be exactly %s" % ",".join(RECORD_KEYS))
+        verifications = records.get("verifications")
+        if not isinstance(verifications, list):
+            problems.append("records.verifications must be a list")
+        else:
+            for i, rec in enumerate(verifications):
+                if (
+                    not isinstance(rec, dict)
+                    or not isinstance(rec.get("ok"), bool)
+                    or not isinstance(rec.get("fingerprint"), str)
+                    or not isinstance(rec.get("at"), str)
+                    or ("timed_out" in rec and not isinstance(rec.get("timed_out"), bool))
+                    or (rec.get("timed_out") is True and rec.get("ok") is not False)
+                ):
+                    problems.append("records.verifications[%d] malformed" % i)
+        review = records.get("review")
+        if review is not None:
+            if (
+                not isinstance(review, dict)
+                or review.get("verdict") not in ("pass", "fail")
+                or not isinstance(review.get("by"), str)
+                or not isinstance(review.get("at"), str)
+                or not isinstance(review.get("findings"), list)
+                or not isinstance(review.get("base_sha"), str)
+                or not isinstance(review.get("diff_sha"), str)
+            ):
+                problems.append("records.review malformed")
+        commit = records.get("commit")
+        if commit is not None:
+            if (
+                not isinstance(commit, dict)
+                or not isinstance(commit.get("sha"), str)
+                or not isinstance(commit.get("at"), str)
+            ):
+                problems.append("records.commit malformed")
+    if not problems:
+        problems.extend(consistency_problems(ticket))
+    return problems
+
+
+def consistency_problems(ticket):
+    problems = []
+    status = ticket.get("status")
+    records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+    verifications = (
+        records.get("verifications") if isinstance(records.get("verifications"), list) else []
+    )
+    review = records.get("review")
+    commit = records.get("commit")
+    auth = ticket.get("authorization")
+    implementer = ticket.get("implementer")
+    record_only = ticket.get("record_only") is True
+
+    def has_pass_for(sha):
+        return any(
+            isinstance(rec, dict) and rec.get("ok") is True and rec.get("fingerprint") == sha
+            for rec in verifications
+        )
+
+    def status_rule_problems(rule_status):
+        out = []
+        if rule_status == "proposed":
+            if auth is not None:
+                out.append("proposed but authorization present")
+            if implementer is not None:
+                out.append("proposed but implementer present")
+            if verifications:
+                out.append("proposed but verification records present")
+            if review is not None:
+                out.append("proposed but review record present")
+            if commit is not None:
+                out.append("proposed but commit record present")
+        elif rule_status == "authorized":
+            if auth is None:
+                out.append("authorized but missing authorization")
+            if implementer is not None:
+                out.append("authorized but implementer present")
+            if verifications:
+                out.append("authorized but verification records present")
+            if review is not None:
+                out.append("authorized but review record present")
+            if commit is not None:
+                out.append("authorized but commit record present")
+        elif rule_status == "in_progress":
+            if auth is None:
+                out.append("in_progress but missing authorization")
+            if implementer is None:
+                out.append("in_progress but missing implementer")
+            if commit is not None:
+                out.append("in_progress but commit record present")
+            if isinstance(review, dict) and review.get("verdict") == "pass":
+                out.append("in_progress but a pass review record is present")
+        elif rule_status == "review_ready":
+            if auth is None:
+                out.append("review_ready but missing authorization")
+            if implementer is None:
+                out.append("review_ready but missing implementer")
+            if commit is not None:
+                out.append("review_ready but commit record present")
+            if not verifications:
+                out.append("review_ready but no verification records")
+            elif not (
+                isinstance(verifications[-1], dict)
+                and verifications[-1].get("ok") is True
+            ):
+                out.append("review_ready but last verification is not passing")
+        elif rule_status == "review_fail":
+            if auth is None:
+                out.append("review_fail but missing authorization")
+            if implementer is None:
+                out.append("review_fail but missing implementer")
+            if not isinstance(review, dict) or review.get("verdict") != "fail":
+                out.append("review_fail but no fail review record")
+            if commit is not None:
+                out.append("review_fail but commit record present")
+        elif rule_status == "review_pass":
+            if auth is None:
+                out.append("review_pass but missing authorization")
+            if implementer is None:
+                out.append("review_pass but missing implementer")
+            if not isinstance(review, dict) or review.get("verdict") != "pass":
+                out.append("review_pass but no pass review record")
+            elif not has_pass_for(review.get("diff_sha")):
+                out.append(
+                    "review_pass but no passing verification matches review diff_sha"
+                )
+            if commit is not None:
+                out.append("review_pass but commit record present")
+        elif rule_status == "done":
+            if auth is None:
+                out.append("done but missing authorization")
+            if implementer is None:
+                out.append("done but missing implementer")
+            if not isinstance(review, dict) or review.get("verdict") != "pass":
+                out.append("done but no pass review record")
+            elif not has_pass_for(review.get("diff_sha")):
+                out.append(
+                    "done but no passing verification matches review diff_sha"
+                )
+            if (
+                not isinstance(commit, dict)
+                or not isinstance(commit.get("sha"), str)
+                or not commit.get("sha")
+            ):
+                out.append("done but missing commit record")
+        if rule_status in ("review_pass", "done") and record_only and isinstance(
+            commit, dict
+        ):
+            commit_paths = commit.get("paths")
+            if not isinstance(commit_paths, list) or commit_paths:
+                out.append(
+                    "%s record_only requires commit paths empty (got %r)"
+                    % (rule_status, commit_paths)
+                )
+        return out
+
+    if status != "blocked" and "blocked_from" in ticket:
+        problems.append("%s must not have blocked_from" % status)
+    if status == "blocked":
+        if "blocked_from" not in ticket:
+            problems.append("blocked but missing blocked_from")
+        else:
+            blocked_from = ticket.get("blocked_from")
+            if not isinstance(blocked_from, str) or blocked_from not in BLOCKABLE_STATUSES:
+                problems.append("blocked but invalid blocked_from %r" % (blocked_from,))
+            else:
+                for item in status_rule_problems(blocked_from):
+                    problems.append("blocked from %s: %s" % (blocked_from, item))
+    elif status == "cancelled":
+        if commit is not None:
+            problems.append("cancelled must not have commit record")
+    else:
+        problems.extend(status_rule_problems(status))
+    return problems
+
+
+STATUS_HINTS = {
+    "proposed": "run: .agent-up/agent-up authorize <id> --by <NAME> --note <TEXT>",
+    "authorized": "run: .agent-up/agent-up start <id> --by <NAME>",
+    "in_progress": "run: .agent-up/agent-up verify <id> --by <NAME>",
+    "review_ready": "run: .agent-up/agent-up review <id> --by <REVIEWER> --verdict pass|fail",
+    "review_fail": "run: fix findings, then .agent-up/agent-up verify <id> --by <NAME>",
+    "review_pass": "run: .agent-up/agent-up commit <id> --message <TEXT>",
+    "done": "ticket is done; nothing further",
+    "blocked": "ticket is blocked; user decision required",
+    "cancelled": "ticket is cancelled; nothing further",
+}
+
+
+def hint_for_status(ticket):
+    status = ticket.get("status")
+    hint = STATUS_HINTS.get(status, "run: .agent-up/agent-up doctor")
+    return hint.replace("<id>", str(ticket.get("id", "")))
+
+
+def next_command_for_ticket(repo, ticket):
+    status = ticket.get("status")
+    tid = ticket.get("id", "")
+    if status == "proposed":
+        return ".agent-up/agent-up authorize %s --by <NAME> --note <TEXT>" % tid, None
+    if status == "authorized":
+        return ".agent-up/agent-up start %s --by <NAME>" % tid, None
+    if status == "in_progress":
+        fingerprint = worktree_fingerprint(repo)
+        if passing_verification_for(ticket, fingerprint) is not None:
+            return ".agent-up/agent-up review %s --by <REVIEWER> --verdict pass|fail" % tid, None
+        return ".agent-up/agent-up verify %s --by <NAME>" % tid, None
+    if status == "review_ready":
+        return ".agent-up/agent-up review %s --by <REVIEWER> --verdict pass|fail" % tid, None
+    if status == "review_fail":
+        return ".agent-up/agent-up verify %s --by <NAME>" % tid, None
+    if status == "review_pass":
+        return ".agent-up/agent-up commit %s --message <TEXT>" % tid, None
+    if status == "done" or status == "cancelled":
+        return "none", None
+    if status == "blocked":
+        return None, "ticket %s is blocked; user decision required" % tid
+    return None, "ticket %s has unknown status %r" % (tid, status)
+
+
+def commit_empty(repo, message):
+    head_proc = git(repo, ["rev-parse", "HEAD"], check=False)
+    if head_proc.returncode != 0:
+        die("cannot create empty commit: repository has no HEAD commit")
+    head = head_proc.stdout.decode("utf-8", "replace").strip()
+    tree = git(repo, ["rev-parse", "HEAD^{tree}"]).stdout.decode(
+        "utf-8", "replace"
+    ).strip()
+    sha = git(repo, ["commit-tree", tree, "-p", head, "-m", message]).stdout.decode(
+        "utf-8", "replace"
+    ).strip()
+    git(repo, ["update-ref", "HEAD", sha, head])
+    return sha
+
+
+def commit_whitelisted(repo, paths, message):
+    index_fd, index_path = tempfile.mkstemp(prefix="agent-up-index-")
+    os.close(index_fd)
+    os.unlink(index_path)
+    env = dict(os.environ)
+    env["GIT_INDEX_FILE"] = index_path
+
+    def git_index(args):
+        proc = subprocess.run(
+            ["git"] + list(args),
+            cwd=str(repo),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if proc.returncode != 0:
+            detail = proc.stderr.decode("utf-8", "replace").strip()
+            die("git %s failed: %s" % (" ".join(args), detail or "exit %d" % proc.returncode))
+        return proc
+
+    try:
+        git_index(["read-tree", "HEAD"])
+        git_index(["add", "-A", "--"] + list(paths))
+        tree = git_index(["write-tree"]).stdout.decode("utf-8", "replace").strip()
+        head_proc = git(repo, ["rev-parse", "HEAD"], check=False)
+        old_head = (
+            head_proc.stdout.decode("utf-8", "replace").strip()
+            if head_proc.returncode == 0
+            else ""
+        )
+        commit_args = ["commit-tree", tree]
+        if old_head:
+            commit_args += ["-p", old_head]
+        commit_args += ["-m", message]
+        sha = git_index(commit_args).stdout.decode("utf-8", "replace").strip()
+    finally:
+        try:
+            os.unlink(index_path)
+        except OSError:
+            pass
+    if old_head:
+        git(repo, ["update-ref", "HEAD", sha, old_head])
+    else:
+        git(repo, ["update-ref", "HEAD", sha])
+    git(repo, ["reset", "-q", "HEAD", "--"] + list(paths))
+    return sha
+
+
+def install_missing_or_keep(target, relpath, data, kind="doc"):
+    dst = target / relpath
+    if not dst.exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
+        dst.chmod(0o755 if kind == "cli" else 0o644)
+        return "created"
+    try:
+        identical = dst.is_file() and dst.read_bytes() == data
+    except OSError:
+        identical = False
+    return "skipped" if identical else "kept"
+
+
+def cmd_init(args):
+    target = Path(args.target).resolve()
+    present_markers = [
+        rel for rel in V1_MARKERS if (target / rel).exists()
+    ]
+    if present_markers:
+        die(
+            "target contains v1 governance markers (%s); refusing to init. "
+            "Use: .agent-up/agent-up upgrade --migrate-v2 --target %s "
+            "(or python3 bin/agent-up upgrade --migrate-v2 --target %s)"
+            % (", ".join(present_markers), target, target)
+        )
+    preflight_path(target, must_exist=False)
+    templates = templates_dir()
+    mapping = [
+        ("AGENTS.md.tmpl", "AGENTS.md"),
+        ("rules.md.tmpl", "rules.md"),
+        ("project.md.tmpl", "project.md"),
+    ]
+    template_bytes = {}
+    for src_name, _ in mapping:
+        src = templates / src_name
+        if not src.is_file():
+            die("missing template: %s" % src)
+        template_bytes[src_name] = src.read_bytes()
+    cli_src = Path(__file__).resolve()
+    cli_bytes = cli_src.read_bytes()
+    target.mkdir(parents=True, exist_ok=True)
+    with state_lock(target, "init"):
+        created = []
+        skipped = []
+        kept = []
+        for src_name, dst_name in mapping:
+            dst = target / dst_name
+            if dst.exists():
+                skipped.append(dst_name)
+                continue
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(template_bytes[src_name])
+            dst.chmod(0o644)
+            created.append(dst_name)
+        for relpath, data, kind in (
+            (".agent-up/agent-up", cli_bytes, "cli"),
+            (".agent-up/.gitignore", AGENT_UP_GITIGNORE.encode("utf-8"), "doc"),
+        ) + tuple(
+            (".agent-up/templates/%s" % name, template_bytes[name], "doc")
+            for name in TEMPLATE_NAMES
+        ):
+            outcome = install_missing_or_keep(target, relpath, data, kind)
+            if outcome == "created":
+                created.append(relpath)
+            elif outcome == "skipped":
+                skipped.append(relpath)
+            else:
+                kept.append(relpath)
+        for name in created:
+            print("created: %s" % name)
+        for name in skipped:
+            print("skipped (exists): %s" % name)
+        for name in kept:
+            print("kept (differs, not overwritten): %s" % name)
+    if all(
+        (target / name).exists()
+        for name in ("AGENTS.md", "rules.md", "project.md", ".agent-up")
+    ):
+        print(
+            'next: commit seeded files first: git add AGENTS.md rules.md project.md .agent-up && git commit -m "chore(agent-up): init"'
+        )
+    else:
+        print("next: review seeded files and commit them before opening the first ticket")
+    return 0
+
+
+def cmd_open(args):
+    repo = repo_root()
+    tid = args.id
+    if not isinstance(tid, str) or not ID_RE.match(tid):
+        die("invalid ticket id %r: expected ^[0-9]{2,}-[a-z0-9-]+$ (e.g. 01-demo)" % (tid,))
+    path = ticket_path(repo, tid)
+    if path.exists():
+        die(
+            "ticket %s already exists at %s; choose a new id"
+            % (tid, path.relative_to(repo).as_posix())
+        )
+    goal = (args.goal or "").strip()
+    why = (args.why or "").strip()
+    if not goal:
+        die("--goal must be non-empty")
+    if not why:
+        die("--why must be non-empty")
+    record_only = bool(getattr(args, "record_only", False))
+    if record_only:
+        scope = parse_scope_values(args.scope, allow_empty=True, flag="--scope")
+    else:
+        scope = normalize_scope(args.scope or [])
+    acceptance = []
+    for index, text in enumerate(args.accept, 1):
+        value = (text or "").strip()
+        if not value:
+            die("--accept values must be non-empty")
+        acceptance.append({"id": "AC%d" % index, "text": value})
+    verification = [v.strip() for v in args.verify if v and v.strip()]
+    if not verification:
+        die("at least one non-empty --verify command is required")
+    ticket = {
+        "id": tid,
+        "goal": goal,
+        "why": why,
+        "scope": scope,
+        "acceptance": acceptance,
+        "verification": verification,
+        "status": "proposed",
+        "created_at": utc_now(),
+        "authorization": None,
+        "implementer": None,
+        "records": {"verifications": [], "review": None, "commit": None},
+    }
+    if record_only:
+        ticket["record_only"] = True
+    save_ticket(repo, ticket)
+    event = {
+        "at": ticket["created_at"],
+        "event": "opened",
+        "ticket": tid,
+        "goal": goal,
+        "why": why,
+        "scope": scope,
+    }
+    if record_only:
+        event["record_only"] = True
+    append_event(repo, event)
+    regenerate_progress(repo)
+    print("opened %s (status=proposed)" % tid)
+    print("next: .agent-up/agent-up authorize %s --by <NAME> --note <TEXT>" % tid)
+    return 0
+
+
+def cmd_authorize(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    by = (args.by or "").strip()
+    note = (args.note or "").strip()
+    if not by:
+        die("--by must be non-empty")
+    if not note:
+        die("--note must be non-empty")
+    if ticket.get("status") != "proposed":
+        die(
+            "cannot authorize %s in status %s; %s"
+            % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
+        )
+    at = utc_now()
+    ticket["authorization"] = {"by": by, "at": at, "note": note}
+    ticket["status"] = "authorized"
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "authorized",
+            "ticket": ticket["id"],
+            "by": by,
+            "note": note,
+        },
+    )
+    regenerate_progress(repo)
+    print("authorized %s by %s (status=authorized)" % (ticket["id"], by))
+    print("next: .agent-up/agent-up start %s --by <NAME>" % ticket["id"])
+    return 0
+
+
+def cmd_start(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    by = (args.by or "").strip()
+    if not by:
+        die("--by must be non-empty")
+    if ticket.get("status") != "authorized":
+        die(
+            "cannot start %s in status %s; %s"
+            % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
+        )
+    at = utc_now()
+    ticket["implementer"] = by
+    ticket["status"] = "in_progress"
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "started",
+            "ticket": ticket["id"],
+            "by": by,
+        },
+    )
+    regenerate_progress(repo)
+    print("started %s by %s (status=in_progress)" % (ticket["id"], by))
+    print("next: .agent-up/agent-up verify %s --by <NAME>" % ticket["id"])
+    return 0
+
+
+def cmd_verify(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    by = (args.by or "").strip()
+    if not by:
+        die("--by must be non-empty")
+    if ticket.get("status") not in ("in_progress", "review_ready", "review_fail", "review_pass"):
+        die(
+            "cannot verify %s in status %s; %s"
+            % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
+        )
+    raw_timeout = os.environ.get("AGENT_UP_VERIFY_TIMEOUT")
+    if raw_timeout is None:
+        timeout = 600.0
+    else:
+        try:
+            timeout = float(raw_timeout)
+        except ValueError:
+            env_fail(
+                "invalid AGENT_UP_VERIFY_TIMEOUT=%r; expected a positive number of seconds (e.g. 600)"
+                % raw_timeout
+            )
+        if not math.isfinite(timeout) or timeout <= 0:
+            env_fail(
+                "invalid AGENT_UP_VERIFY_TIMEOUT=%r; expected a positive number of seconds (e.g. 600)"
+                % raw_timeout
+            )
+    results = []
+    outputs = []
+    first_bad = 0
+    timed_out_commands = []
+    sh_path = find_sh()
+    if sh_path is None:
+        env_fail("sh executable not found (required for verify commands)")
+    for command in ticket["verification"]:
+        out_file = tempfile.TemporaryFile(mode="w+b")
+        try:
+            proc = subprocess.Popen(
+                [sh_path, "-c", command],
+                cwd=str(repo),
+                stdin=subprocess.DEVNULL,
+                stdout=out_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            out_file.close()
+            env_fail("failed to start sh command %r: %s" % (command, exc))
+        timed_out = False
+        try:
+            returncode = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            proc.wait()
+            returncode = 124
+        out_file.seek(0)
+        out = out_file.read()
+        out_file.close()
+        outputs.append(out)
+        result = {
+            "command": command,
+            "exit_code": returncode,
+            "output_sha256": hashlib.sha256(out).hexdigest(),
+        }
+        if timed_out:
+            result["timed_out"] = True
+            timed_out_commands.append(command)
+            print("verify: [124] %s (timed out after %ss)" % (command, timeout))
+        else:
+            print("verify: [%d] %s" % (returncode, command))
+        results.append(result)
+        if returncode != 0:
+            if first_bad == 0:
+                first_bad = returncode
+            if timed_out:
+                sys.stderr.write(
+                    "verify timeout: command %r killed after %ss (exit 124)\n"
+                    % (command, timeout)
+                )
+            if out:
+                sys.stderr.write(out.decode("utf-8", "replace"))
+                if not out.endswith(b"\n"):
+                    sys.stderr.write("\n")
+    ok = first_bad == 0
+    any_timeout = bool(timed_out_commands)
+    fingerprint = worktree_fingerprint(repo)
+    at = utc_now()
+    combined = b"".join(outputs)
+    record = {
+        "by": by,
+        "at": at,
+        "ok": ok,
+        "exit_code": 0 if ok else first_bad,
+        "output_sha256": hashlib.sha256(combined).hexdigest(),
+        "fingerprint": fingerprint,
+        "results": results,
+    }
+    if any_timeout:
+        record["timed_out"] = True
+        record["command"] = timed_out_commands[0]
+    records = ticket.setdefault("records", {})
+    records.setdefault("verifications", []).append(record)
+    ticket["status"] = "review_ready" if ok else "in_progress"
+    save_ticket(repo, ticket)
+    event = {
+        "at": at,
+        "event": "verified",
+        "ticket": ticket["id"],
+        "by": by,
+        "ok": ok,
+        "exit_code": record["exit_code"],
+        "fingerprint": fingerprint,
+    }
+    if any_timeout:
+        event["timed_out"] = True
+    append_event(repo, event)
+    regenerate_progress(repo)
+    if ok:
+        print("verified %s: pass (status=review_ready)" % ticket["id"])
+        print("next: .agent-up/agent-up review %s --by <REVIEWER> --verdict pass|fail" % ticket["id"])
+        return 0
+    if any_timeout:
+        sys.stderr.write(
+            "verified %s: FAIL (timed out; status=in_progress)\n" % ticket["id"]
+        )
+    else:
+        sys.stderr.write("verified %s: FAIL (status=in_progress)\n" % ticket["id"])
+    sys.stderr.write("next: fix and run: .agent-up/agent-up verify %s --by <NAME>\n" % ticket["id"])
+    return 1
+
+
+def cmd_review(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    by = (args.by or "").strip()
+    verdict = args.verdict
+    if not by:
+        die("--by must be non-empty")
+    if verdict not in ("pass", "fail"):
+        die("--verdict must be pass or fail")
+    if ticket.get("status") != "review_ready":
+        die(
+            "cannot review %s in status %s; %s"
+            % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
+        )
+    implementer = ticket.get("implementer")
+    if implementer and by == implementer:
+        die(
+            "reviewer %s must differ from implementer %s; choose an independent reviewer"
+            % (by, implementer)
+        )
+    fingerprint = worktree_fingerprint(repo)
+    changed = changed_paths(repo)
+    if ticket.get("record_only") is True and changed:
+        die(
+            "record-only ticket %s must have no product changes outside v2 record paths: %s; revert them"
+            % (ticket["id"], ", ".join(changed))
+        )
+    out_of_scope = [path for path in changed if not in_scope(path, ticket.get("scope", []))]
+    if verdict == "pass":
+        if passing_verification_for(ticket, fingerprint) is None:
+            die(
+                "no passing verification for current worktree (fingerprint %s); run: .agent-up/agent-up verify %s --by <NAME>"
+                % (fingerprint[:12], ticket["id"])
+            )
+        if out_of_scope:
+            die(
+                "changed paths outside ticket scope: %s; revert them or change scope before review pass"
+                % ", ".join(out_of_scope)
+            )
+    head = git(repo, ["rev-parse", "HEAD"], check=False)
+    base_sha = head.stdout.decode("utf-8", "replace").strip() if head.returncode == 0 else ""
+    at = utc_now()
+    findings = [f.strip() for f in (args.finding or []) if f and f.strip()]
+    review = {
+        "by": by,
+        "at": at,
+        "verdict": verdict,
+        "findings": findings,
+        "base_sha": base_sha,
+        "diff_sha": fingerprint,
+    }
+    records = ticket.setdefault("records", {})
+    records["review"] = review
+    ticket["status"] = "review_pass" if verdict == "pass" else "review_fail"
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "reviewed",
+            "ticket": ticket["id"],
+            "by": by,
+            "verdict": verdict,
+            "diff_sha": fingerprint,
+            "findings": findings,
+        },
+    )
+    regenerate_progress(repo)
+    print(
+        "reviewed %s: %s by %s (status=%s)"
+        % (ticket["id"], verdict, by, ticket["status"])
+    )
+    if verdict == "pass":
+        print("next: .agent-up/agent-up commit %s --message <TEXT>" % ticket["id"])
+    else:
+        print("next: fix findings, then .agent-up/agent-up verify %s --by <NAME>" % ticket["id"])
+    return 0
+
+
+def cmd_commit(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    message = (args.message or "").strip()
+    if not message:
+        die("--message must be non-empty")
+    if ticket.get("status") != "review_pass":
+        die(
+            "cannot commit %s in status %s; %s"
+            % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
+        )
+    records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+    review = records.get("review")
+    if not isinstance(review, dict) or review.get("verdict") != "pass":
+        die(
+            "commit requires a pass review record; run: .agent-up/agent-up review %s --by <REVIEWER> --verdict pass|fail"
+            % ticket["id"]
+        )
+    paths = changed_paths(repo)
+    if ticket.get("record_only") is True and paths:
+        die(
+            "record-only ticket %s cannot commit product changes outside v2 record paths: %s; revert them"
+            % (ticket["id"], ", ".join(paths))
+        )
+    fingerprint = worktree_fingerprint(repo)
+    if review.get("diff_sha") != fingerprint:
+        die(
+            "worktree changed after review (review diff_sha %s, current fingerprint %s); re-run verify and review"
+            % (str(review.get("diff_sha", ""))[:12], fingerprint[:12])
+        )
+    if passing_verification_for(ticket, fingerprint) is None:
+        die(
+            "no passing verification matches current worktree; run: .agent-up/agent-up verify %s --by <NAME>"
+            % ticket["id"]
+        )
+    if ticket.get("record_only") is True:
+        sha = commit_empty(repo, message)
+    else:
+        out_of_scope = [path for path in paths if not in_scope(path, ticket.get("scope", []))]
+        if out_of_scope:
+            die(
+                "changed paths outside ticket scope: %s; restore them or update scope before commit"
+                % ", ".join(out_of_scope)
+            )
+        if not paths:
+            die("nothing to commit for %s (no changed paths outside facts/)" % ticket["id"])
+        sha = commit_whitelisted(repo, paths, message)
+    at = utc_now()
+    records["commit"] = {
+        "sha": sha,
+        "at": at,
+        "message": message,
+        "fingerprint": fingerprint,
+        "paths": paths,
+    }
+    ticket["status"] = "done"
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "committed",
+            "ticket": ticket["id"],
+            "sha": sha,
+            "fingerprint": fingerprint,
+            "paths": paths,
+            "message": message,
+        },
+    )
+    regenerate_progress(repo)
+    facts_paths = []
+    if tickets_dir(repo).is_dir():
+        for path in sorted(tickets_dir(repo).glob("*.json")):
+            facts_paths.append("facts/tickets/%s" % path.name)
+    facts_paths.extend(["facts/events.jsonl", "facts/progress.md"])
+    record_sha = commit_whitelisted(
+        repo, facts_paths, "chore(records): %s" % ticket["id"]
+    )
+    print("committed %s: %s" % (ticket["id"], sha))
+    print("records commit: %s (chore(records): %s)" % (record_sha, ticket["id"]))
+    return 0
+
+
+def cmd_scope(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    status = ticket.get("status")
+    if status not in SCOPE_ALLOWED_STATUSES:
+        die(
+            "cannot change scope of %s in status %s; allowed only in %s"
+            % (ticket.get("id"), status, "/".join(SCOPE_ALLOWED_STATUSES))
+        )
+    why = (args.why or "").strip()
+    by = (args.by or "").strip()
+    if not why:
+        die("--why must be non-empty")
+    if not by:
+        die("--by must be non-empty")
+    add_raw = args.add or []
+    remove_raw = args.remove or []
+    if not add_raw and not remove_raw:
+        die("at least one --add or --remove path is required")
+    added_requested = parse_scope_values(add_raw, allow_empty=True, flag="--add")
+    removed = parse_scope_values(remove_raw, allow_empty=True, flag="--remove")
+    if not added_requested and not removed:
+        die("at least one non-empty --add or --remove path is required")
+    current = list(ticket.get("scope", [])) if isinstance(ticket.get("scope"), list) else []
+    for path in removed:
+        if path not in current:
+            die(
+                "cannot remove path %s from scope of %s: not currently in scope"
+                % (path, ticket["id"])
+            )
+    remove_set = set(removed)
+    new_scope = [path for path in current if path not in remove_set]
+    effective_added = []
+    for path in added_requested:
+        if path not in new_scope:
+            new_scope.append(path)
+            effective_added.append(path)
+    if not new_scope:
+        die(
+            "scope of %s would become empty; add another path when removing the last one"
+            % ticket["id"]
+        )
+    at = utc_now()
+    ticket["scope"] = new_scope
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "scope_changed",
+            "ticket": ticket["id"],
+            "added": effective_added,
+            "removed": removed,
+            "why": why,
+            "by": by,
+        },
+    )
+    regenerate_progress(repo)
+    print(
+        "scope %s updated: added=%s removed=%s"
+        % (
+            ticket["id"],
+            ",".join(effective_added) or "-",
+            ",".join(removed) or "-",
+        )
+    )
+    print("scope now: %s" % ", ".join(new_scope))
+    return 0
+
+
+def cmd_block(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    reason = (args.reason or "").strip()
+    by = (args.by or "").strip()
+    if not reason:
+        die("--reason must be non-empty")
+    if not by:
+        die("--by must be non-empty")
+    status = ticket.get("status")
+    if status not in BLOCKABLE_STATUSES:
+        die(
+            "cannot block %s in status %s; allowed from %s"
+            % (ticket.get("id"), status, "/".join(BLOCKABLE_STATUSES))
+        )
+    at = utc_now()
+    ticket["blocked_from"] = status
+    ticket["status"] = "blocked"
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "blocked",
+            "ticket": ticket["id"],
+            "from": status,
+            "reason": reason,
+            "by": by,
+        },
+    )
+    regenerate_progress(repo)
+    print(
+        "blocked %s (from %s) by %s; unblock with: .agent-up/agent-up unblock %s --by <NAME>"
+        % (ticket["id"], status, by, ticket["id"])
+    )
+    return 0
+
+
+def cmd_unblock(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    by = (args.by or "").strip()
+    if not by:
+        die("--by must be non-empty")
+    if ticket.get("status") != "blocked":
+        die(
+            "cannot unblock %s in status %s; ticket is not blocked"
+            % (ticket.get("id"), ticket.get("status"))
+        )
+    blocked_from = ticket.get("blocked_from")
+    if not isinstance(blocked_from, str) or blocked_from not in BLOCKABLE_STATUSES:
+        die(
+            "ticket %s has missing or invalid blocked_from %r; cannot unblock"
+            % (ticket.get("id"), blocked_from)
+        )
+    at = utc_now()
+    ticket["status"] = blocked_from
+    ticket.pop("blocked_from", None)
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "unblocked",
+            "ticket": ticket["id"],
+            "to": blocked_from,
+            "by": by,
+        },
+    )
+    regenerate_progress(repo)
+    print(
+        "unblocked %s: restored to %s by %s (status=%s)"
+        % (ticket["id"], blocked_from, by, ticket["status"])
+    )
+    command, error = next_command_for_ticket(repo, ticket)
+    if not error:
+        print("next: %s" % command)
+    return 0
+
+
+def cmd_cancel(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    reason = (args.reason or "").strip()
+    by = (args.by or "").strip()
+    if not reason:
+        die("--reason must be non-empty")
+    if not by:
+        die("--by must be non-empty")
+    status = ticket.get("status")
+    if status not in BLOCKABLE_STATUSES and status != "blocked":
+        die(
+            "cannot cancel %s in status %s; only non-terminal tickets can be cancelled"
+            % (ticket.get("id"), status)
+        )
+    at = utc_now()
+    ticket.pop("blocked_from", None)
+    ticket["status"] = "cancelled"
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "cancelled",
+            "ticket": ticket["id"],
+            "from": status,
+            "reason": reason,
+            "by": by,
+        },
+    )
+    regenerate_progress(repo)
+    print("cancelled %s (from %s) by %s (status=cancelled)" % (ticket["id"], status, by))
+    return 0
+
+
+def collect_active_and_last_verification(repo):
+    active = []
+    last_ver = None
+    tdir = tickets_dir(repo)
+    if not tdir.is_dir():
+        return active, last_ver
+    for path in sorted(tdir.glob("*.json")):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                ticket = json.load(handle)
+        except (ValueError, OSError):
+            continue
+        if not isinstance(ticket, dict):
+            continue
+        tid = str(ticket.get("id", path.stem))
+        status = ticket.get("status")
+        if status not in TERMINAL_STATUSES:
+            active.append({"id": tid, "status": status, "goal": ticket.get("goal", "")})
+        records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+        verifications = (
+            records.get("verifications")
+            if isinstance(records.get("verifications"), list)
+            else []
+        )
+        for rec in reversed(verifications):
+            if isinstance(rec, dict) and isinstance(rec.get("at"), str):
+                if last_ver is None or rec.get("at", "") > last_ver.get("at", ""):
+                    last_ver = {
+                        "ticket": tid,
+                        "at": rec.get("at"),
+                        "by": rec.get("by"),
+                        "ok": rec.get("ok"),
+                        "exit_code": rec.get("exit_code"),
+                        "fingerprint": rec.get("fingerprint"),
+                    }
+                break
+    return active, last_ver
+
+
+def cmd_brief(args):
+    repo = repo_root()
+    branch_proc = git(repo, ["rev-parse", "--abbrev-ref", "HEAD"], check=False)
+    branch = (
+        branch_proc.stdout.decode("utf-8", "replace").strip()
+        if branch_proc.returncode == 0
+        else "(unknown)"
+    )
+    status_proc = git(repo, ["status", "--short"], check=False)
+    status_text = status_proc.stdout.decode("utf-8", "replace")
+    if not status_text.strip():
+        status_text = "clean"
+    active, last_ver = collect_active_and_last_verification(repo)
+    rank = {
+        "review_pass": 6,
+        "review_ready": 5,
+        "in_progress": 4,
+        "review_fail": 3,
+        "authorized": 2,
+        "proposed": 1,
+        "blocked": 0,
+    }
+    top = None
+    next_info = None
+    if active:
+        ordered = sorted(active, key=lambda a: (-rank.get(a.get("status"), -1), a["id"]))
+        top = ordered[0]
+        path = ticket_path(repo, top["id"])
+        command = None
+        error = None
+        try:
+            with open(path, encoding="utf-8") as handle:
+                ticket = json.load(handle)
+            problems = validate_ticket(ticket, expect_id=top["id"])
+            if not problems:
+                problems = consistency_problems(ticket)
+            if problems:
+                error = "ticket %s inconsistent: %s" % (top["id"], "; ".join(problems))
+            else:
+                command, error = next_command_for_ticket(repo, ticket)
+        except (ValueError, OSError) as exc:
+            error = "ticket %s unreadable: %s" % (top["id"], exc)
+        next_info = {"ticket": top["id"], "command": command, "error": error}
+    payload = {
+        "branch": branch,
+        "status": status_text,
+        "active_tickets": active,
+        "last_verification": last_ver,
+        "next": next_info,
+    }
+    if args.as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    print("branch: %s" % branch)
+    print("git status:")
+    for line in status_text.rstrip("\n").split("\n"):
+        print("  " + line)
+    print("active tickets:")
+    if active:
+        for item in active:
+            print("  - %s [%s] %s" % (item["id"], item["status"], item["goal"]))
+    else:
+        print("  none")
+    print("last verification:")
+    if last_ver:
+        print(
+            "  %s ok=%s exit=%s at=%s by=%s"
+            % (
+                last_ver.get("ticket"),
+                last_ver.get("ok"),
+                last_ver.get("exit_code"),
+                last_ver.get("at"),
+                last_ver.get("by"),
+            )
+        )
+    else:
+        print("  none")
+    print("next:")
+    if next_info is None:
+        print("  none")
+    elif next_info.get("error"):
+        print("  decision-required: %s" % next_info["error"])
+    else:
+        print("  %s" % next_info.get("command"))
+    return 0
+
+
+def cmd_next(args):
+    repo = repo_root()
+    tid = args.id
+    if not isinstance(tid, str) or not ID_RE.match(tid):
+        sys.stderr.write(
+            "decision-required: invalid ticket id %r (expected ^[0-9]{2,}-[a-z0-9-]+$)\n" % (tid,)
+        )
+        return 1
+    path = ticket_path(repo, tid)
+    if not path.exists():
+        sys.stderr.write(
+            "decision-required: ticket %s not found; run: .agent-up/agent-up open %s --goal ... --why ... --scope ... --accept ... --verify ...\n"
+            % (tid, tid)
+        )
+        return 1
+    try:
+        with open(path, encoding="utf-8") as handle:
+            ticket = json.load(handle)
+    except (ValueError, OSError) as exc:
+        sys.stderr.write(
+            "decision-required: ticket %s is not valid JSON (%s); run: .agent-up/agent-up doctor\n"
+            % (tid, exc)
+        )
+        return 1
+    problems = validate_ticket(ticket, expect_id=tid)
+    if not problems:
+        problems = consistency_problems(ticket)
+    if problems:
+        sys.stderr.write(
+            "decision-required: ticket %s inconsistent: %s\n" % (tid, "; ".join(problems))
+        )
+        return 1
+    command, error = next_command_for_ticket(repo, ticket)
+    if error:
+        sys.stderr.write("decision-required: %s\n" % error)
+        return 1
+    print(command)
+    return 0
+
+
+def audit_done_commit(repo, tid, ticket, git_ok):
+    problems = []
+    records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+    commit = records.get("commit")
+    if not isinstance(commit, dict):
+        problems.append("ticket %s: done but missing commit record" % tid)
+        return problems
+    sha = commit.get("sha")
+    if not isinstance(sha, str) or not sha:
+        problems.append("ticket %s: done commit record missing sha" % tid)
+        return problems
+    if not git_ok:
+        problems.append(
+            "ticket %s: cannot audit commit %s because git is unavailable" % (tid, sha)
+        )
+        return problems
+    type_proc = git(repo, ["cat-file", "-t", sha], check=False)
+    if (
+        type_proc.returncode != 0
+        or type_proc.stdout.decode("utf-8", "replace").strip() != "commit"
+    ):
+        problems.append(
+            "ticket %s: recorded commit sha %s is not a git commit" % (tid, sha)
+        )
+        return problems
+    msg_proc = git(repo, ["log", "-1", "--format=%B", sha], check=False)
+    if msg_proc.returncode != 0:
+        problems.append("ticket %s: cannot read commit message for %s" % (tid, sha))
+    else:
+        actual_msg = msg_proc.stdout.decode("utf-8", "replace").rstrip("\n")
+        recorded_msg = commit.get("message")
+        if not isinstance(recorded_msg, str) or actual_msg != recorded_msg:
+            problems.append(
+                "ticket %s: commit %s message mismatch (recorded %r, actual %r)"
+                % (tid, sha, recorded_msg, actual_msg)
+            )
+    diff_proc = git(
+        repo,
+        ["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", sha],
+        check=False,
+    )
+    if diff_proc.returncode != 0:
+        problems.append(
+            "ticket %s: cannot list commit paths for %s (%s)"
+            % (
+                tid,
+                sha,
+                diff_proc.stderr.decode("utf-8", "replace").strip(),
+            )
+        )
+    else:
+        actual_paths = sorted(
+            p
+            for p in diff_proc.stdout.decode("utf-8", "surrogateescape").split("\0")
+            if p
+        )
+        recorded_paths = commit.get("paths")
+        if ticket.get("record_only") is True:
+            if actual_paths:
+                problems.append(
+                    "record_only ticket %s: commit %s diff-tree paths must be empty (got %r)"
+                    % (tid, sha, actual_paths)
+                )
+            if not isinstance(recorded_paths, list) or recorded_paths != []:
+                problems.append(
+                    "record_only ticket %s: recorded commit paths must be [] (got %r)"
+                    % (tid, recorded_paths)
+                )
+        elif not isinstance(recorded_paths, list) or sorted(
+            str(p) for p in recorded_paths
+        ) != actual_paths:
+            problems.append(
+                "ticket %s: commit %s path set mismatch (recorded %r, actual %r)"
+                % (tid, sha, recorded_paths, actual_paths)
+            )
+    return problems
+
+
+def cmd_doctor(args):
+    problems = []
+    git_ok, git_detail = check_git()
+    sh_path = find_sh()
+    repo = repo_root() if git_ok else Path.cwd()
+    writable_ok = path_writable(repo, must_exist=True)
+    missing_identity = []
+    if git_ok:
+        missing_identity = missing_git_identity(repo)
+        identity_repr = (
+            "ok (user.name, user.email)"
+            if not missing_identity
+            else "MISSING (%s)" % ", ".join(missing_identity)
+        )
+    else:
+        identity_repr = "unknown (git missing)"
+    print(
+        "environment: git=%s"
+        % (("ok (%s)" % git_detail) if git_ok else ("MISSING (%s)" % git_detail))
+    )
+    print(
+        "environment: sh=%s"
+        % (("ok (%s)" % sh_path) if sh_path else "MISSING")
+    )
+    print("environment: identity=%s" % identity_repr)
+    print(
+        "environment: writable=%s"
+        % (("ok (%s)" % repo) if writable_ok else ("NOT WRITABLE (%s)" % repo))
+    )
+    if not git_ok:
+        problems.append("environment: %s" % git_detail)
+    if sh_path is None:
+        problems.append("environment: sh executable not found")
+    if git_ok and missing_identity:
+        problems.append(
+            "environment: missing git identity (%s); configure with: %s"
+            % (", ".join(missing_identity), identity_hint_text(missing_identity))
+        )
+    if not writable_ok:
+        problems.append("environment: target repo path not writable: %s" % repo)
+
+    ep = events_path(repo)
+    events, chain_problems, _, _ = verify_event_chain(ep)
+    problems.extend(chain_problems)
+    latest_event_for = {}
+    for event in events:
+        tid = event.get("ticket")
+        if isinstance(tid, str):
+            latest_event_for[tid] = event
+    for tid in sorted(latest_event_for):
+        if tid and not ticket_path(repo, tid).is_file():
+            problems.append("events reference missing ticket %s" % tid)
+
+    tdir = tickets_dir(repo)
+    ticket_count = 0
+    if tdir.is_dir():
+        for path in sorted(tdir.iterdir()):
+            if not path.is_file() or path.suffix != ".json":
+                continue
+            ticket_count += 1
+            tid = path.stem
+            if not ID_RE.match(tid):
+                problems.append(
+                    "ticket %s: filename does not match id pattern ^[0-9]{2,}-[a-z0-9-]+$" % tid
+                )
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    ticket = json.load(handle)
+            except (ValueError, OSError) as exc:
+                problems.append("ticket %s: invalid JSON (%s)" % (tid, exc))
+                continue
+            ticket_problems = validate_ticket(ticket, expect_id=tid)
+            if not ticket_problems:
+                ticket_problems = consistency_problems(ticket)
+            for item in ticket_problems:
+                problems.append("ticket %s: %s" % (tid, item))
+            if isinstance(ticket, dict):
+                current_hash = ticket_digest(ticket)
+                event = latest_event_for.get(tid)
+                if event is None:
+                    problems.append(
+                        "ticket %s: no event with ticket_hash found in events ledger" % tid
+                    )
+                elif event.get("ticket_hash") != current_hash:
+                    problems.append(
+                        "ticket %s: latest event ticket_hash mismatch (ledger %s, current %s)"
+                        % (tid, str(event.get("ticket_hash"))[:12], current_hash[:12])
+                    )
+                if ticket.get("status") == "done":
+                    problems.extend(audit_done_commit(repo, tid, ticket, git_ok))
+
+    pp = progress_path(repo)
+    expected = render_progress(repo)
+    if pp.exists():
+        try:
+            actual = pp.read_text(encoding="utf-8")
+        except OSError as exc:
+            actual = None
+            problems.append("progress.md unreadable (%s)" % exc)
+        if actual is not None and actual != expected:
+            problems.append(
+                "progress.md stale (differs from generated view; rerun any state command)"
+            )
+    elif ticket_count:
+        problems.append("progress.md missing while tickets exist (stale)")
+    if problems:
+        for item in problems:
+            sys.stderr.write("problem: %s\n" % item)
+        return 1
+    print("doctor: ok")
+    return 0
+
+
+RETIRED_README_TEXT = """# retired/v1（v1 记录冻结只读）
+
+本目录由 agent-up upgrade --migrate-v2 自动迁移保留：原 v1 的 `rules/`、`facts/requirements/`、`facts/project/`、`facts/README.md`、`.zcode/`、`.githooks/`、`delivery.rules` 原样移入，内容冻结只读，不删除。
+
+恢复：可从 `.agent-up/backup-v1/` 备份或 git 历史找回；v2 活动文件 `AGENTS.md`、`rules.md`、`project.md`、`.agent-up/` 位于仓库根。
+"""
+
+
+def build_upgrade_plan(target, templates, cli_src, stamp, retire_project=False):
+    backup_root = ".agent-up/backup-v1/%s" % stamp
+    specs = [
+        (".agent-up/agent-up", cli_src.read_bytes(), "cli"),
+        ("AGENTS.md", (templates / "AGENTS.md.tmpl").read_bytes(), "doc"),
+        ("rules.md", (templates / "rules.md.tmpl").read_bytes(), "doc"),
+    ]
+    for name in TEMPLATE_NAMES:
+        specs.append(
+            (".agent-up/templates/%s" % name, (templates / name).read_bytes(), "doc")
+        )
+    project_bytes = (templates / "project.md.tmpl").read_bytes()
+    entries = []
+    for relpath, data, kind in specs:
+        dst = target / relpath
+        backup = None
+        if not dst.exists():
+            action = "create"
+        else:
+            if not dst.is_file():
+                die("upgrade target path is not a regular file: %s" % relpath)
+            try:
+                identical = dst.read_bytes() == data
+            except OSError:
+                identical = False
+            if identical:
+                action = "skip-identical"
+            else:
+                action = "backup-write"
+                backup = backup_root + "/" + relpath
+        entries.append(
+            {
+                "relpath": relpath,
+                "action": action,
+                "backup": backup,
+                "data": data,
+                "kind": kind,
+            }
+        )
+    project_dst = target / "project.md"
+    entries.append(
+        {
+            "relpath": "project.md",
+            "action": "keep-existing" if project_dst.exists() else "create",
+            "backup": None,
+            "data": project_bytes,
+            "kind": "doc",
+        }
+    )
+    gitignore_rel = ".agent-up/.gitignore"
+    gitignore_dst = target / gitignore_rel
+    gitignore_bytes = AGENT_UP_GITIGNORE.encode("utf-8")
+    if not gitignore_dst.exists():
+        gitignore_action = "create"
+    else:
+        try:
+            gitignore_identical = (
+                gitignore_dst.is_file() and gitignore_dst.read_bytes() == gitignore_bytes
+            )
+        except OSError:
+            gitignore_identical = False
+        gitignore_action = "skip-identical" if gitignore_identical else "keep-existing"
+    entries.append(
+        {
+            "relpath": gitignore_rel,
+            "action": gitignore_action,
+            "backup": None,
+            "data": gitignore_bytes,
+            "kind": "doc",
+        }
+    )
+    readme_rel = "retired/v1/README.md"
+    readme_dst = target / readme_rel
+    entries.append(
+        {
+            "relpath": readme_rel,
+            "action": "keep-existing" if readme_dst.exists() else "create",
+            "backup": None,
+            "data": RETIRED_README_TEXT.encode("utf-8"),
+            "kind": "doc",
+        }
+    )
+    retire_actions = []
+    conflicts = []
+    project_present = any(
+        (target / rel).exists() for rel in V1_SEED_PROJECT_MARKERS
+    )
+    retire_sources = list(V1_RETIRE_PATHS)
+    if retire_project and project_present:
+        retire_sources.append("project")
+    for relpath in retire_sources:
+        src = target / relpath
+        if not src.exists():
+            continue
+        dest_rel = "retired/v1/%s" % relpath
+        dest = target / dest_rel
+        if dest.exists():
+            conflicts.append({"relpath": relpath, "dest_rel": dest_rel})
+        else:
+            retire_actions.append({"relpath": relpath, "dest_rel": dest_rel})
+    return {
+        "entries": entries,
+        "retire_actions": retire_actions,
+        "conflicts": conflicts,
+        "project_present": project_present,
+    }
+
+
+def report_upgrade_scan(target):
+    present_markers = [rel for rel in V1_MARKERS if (target / rel).exists()]
+    print("v1 governance scan:")
+    for rel in V1_MARKERS:
+        print("  %s: %s" % (rel, "present" if rel in present_markers else "absent"))
+    if present_markers:
+        print("v1 governance detected: %s" % ", ".join(present_markers))
+    else:
+        print("v1 governance detected: none")
+
+
+def report_upgrade_plan(plan, retire_project):
+    for entry in plan["entries"]:
+        relpath = entry["relpath"]
+        action = entry["action"]
+        if action == "create":
+            print("plan: create %s" % relpath)
+        elif action == "skip-identical":
+            print("plan: skip %s (identical)" % relpath)
+        elif action == "keep-existing":
+            print("plan: keep %s (exists, never overwritten)" % relpath)
+        elif action == "backup-write":
+            print(
+                "plan: backup %s -> %s then write v2 %s"
+                % (relpath, entry["backup"], relpath)
+            )
+    for item in plan["retire_actions"]:
+        print(
+            "plan: retire %s -> %s (move, no delete)"
+            % (item["relpath"], item["dest_rel"])
+        )
+    for item in plan["conflicts"]:
+        print(
+            "plan: conflict %s exists at %s (source %s still present)"
+            % (item["dest_rel"], item["dest_rel"], item["relpath"])
+        )
+    if not plan["retire_actions"] and not plan["conflicts"]:
+        print("plan: retire none (no v1 governance paths at source locations)")
+    if plan["project_present"] and not retire_project:
+        print(
+            "project: v1 seed dir project/ present but not moved; "
+            "pass --retire-project to move it to retired/v1/project"
+        )
+    elif not plan["project_present"]:
+        print("project: v1 seed dir absent (project/README.md or project/rules.md not found)")
+
+
+def report_upgrade_conflicts(conflicts):
+    for item in conflicts:
+        sys.stderr.write(
+            "error: upgrade conflict: destination already exists: %s "
+            "(source %s still present); target left untouched\n"
+            % (item["dest_rel"], item["relpath"])
+        )
+
+
+def apply_upgrade(target, plan):
+    moved = []
+    moved_githooks = False
+    try:
+        for item in plan["retire_actions"]:
+            relpath = item["relpath"]
+            dest_rel = item["dest_rel"]
+            src = target / relpath
+            dest = target / dest_rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dest))
+            moved.append(item)
+            print("retired: %s -> %s" % (relpath, dest_rel))
+            if relpath == ".githooks":
+                moved_githooks = True
+    except Exception as exc:
+        sys.stderr.write(
+            "error: upgrade move failed for %s: %s; attempting rollback of %d moved path(s)\n"
+            % (target, exc, len(moved))
+        )
+        rollback_failed = False
+        for item in reversed(moved):
+            relpath = item["relpath"]
+            dest_rel = item["dest_rel"]
+            src = target / relpath
+            dest = target / dest_rel
+            try:
+                if dest.exists() and not src.exists():
+                    shutil.move(str(dest), str(src))
+                    print("rollback: %s -> %s" % (dest_rel, relpath))
+                else:
+                    rollback_failed = True
+                    sys.stderr.write(
+                        "error: rollback skipped for %s (unexpected source/destination state)\n"
+                        % relpath
+                    )
+            except Exception as rollback_exc:
+                rollback_failed = True
+                sys.stderr.write(
+                    "error: rollback failed for %s: %s (data preserved at %s)\n"
+                    % (relpath, rollback_exc, dest_rel)
+                )
+        if rollback_failed:
+            sys.stderr.write(
+                "error: rollback incomplete; no v1 data deleted, inspect manually\n"
+            )
+        else:
+            sys.stderr.write(
+                "error: all moved paths restored; no v1 data deleted\n"
+            )
+        return 1
+
+    for entry in plan["entries"]:
+        relpath = entry["relpath"]
+        action = entry["action"]
+        dst = target / relpath
+        if action == "create":
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(entry["data"])
+            dst.chmod(0o755 if entry["kind"] == "cli" else 0o644)
+            print("created: %s" % relpath)
+        elif action == "skip-identical":
+            print("skipped (identical): %s" % relpath)
+        elif action == "keep-existing":
+            print("kept (exists, not overwritten): %s" % relpath)
+        elif action == "backup-write":
+            backup_dst = target / entry["backup"]
+            backup_dst.parent.mkdir(parents=True, exist_ok=True)
+            old_mode = dst.stat().st_mode & 0o777
+            backup_dst.write_bytes(dst.read_bytes())
+            backup_dst.chmod(old_mode)
+            print("backed up: %s -> %s" % (relpath, entry["backup"]))
+            dst.write_bytes(entry["data"])
+            dst.chmod(0o755 if entry["kind"] == "cli" else 0o644)
+            print("updated: %s" % relpath)
+    if moved_githooks:
+        print(
+            "note: .githooks moved to retired/v1/.githooks; "
+            "if git core.hooksPath points to .githooks, unset it: git config --unset core.hooksPath"
+        )
+    print("v1 records frozen/read-only")
+    return 0
+
+
+def cmd_upgrade(args):
+    if not getattr(args, "migrate_v2", False):
+        sys.stderr.write(
+            "error: upgrade requires explicit --migrate-v2; usage: agent-up upgrade --migrate-v2 [--target DIR] [--retire-project] [--confirm]\n"
+        )
+        return 2
+    target = Path(args.target).resolve()
+    if not target.is_dir():
+        die("target directory not found: %s" % target)
+    preflight_path(target, must_exist=True)
+    retire_project = bool(getattr(args, "retire_project", False))
+    templates = templates_dir()
+    for name in TEMPLATE_NAMES:
+        if not (templates / name).is_file():
+            die("missing template: %s" % (templates / name))
+    cli_src = Path(__file__).resolve()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    plan = build_upgrade_plan(target, templates, cli_src, stamp, retire_project)
+    if plan["conflicts"]:
+        report_upgrade_scan(target)
+        report_upgrade_plan(plan, retire_project)
+        report_upgrade_conflicts(plan["conflicts"])
+        return 1
+    if not args.confirm:
+        report_upgrade_scan(target)
+        report_upgrade_plan(plan, retire_project)
+        print("dry-run: no files written (pass --confirm to apply)")
+        print("v1 records frozen/read-only")
+        return 0
+    with state_lock(target, "upgrade"):
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        plan = build_upgrade_plan(target, templates, cli_src, stamp, retire_project)
+        if plan["conflicts"]:
+            report_upgrade_scan(target)
+            report_upgrade_plan(plan, retire_project)
+            report_upgrade_conflicts(plan["conflicts"])
+            return 1
+        report_upgrade_scan(target)
+        report_upgrade_plan(plan, retire_project)
+        return apply_upgrade(target, plan)
+
+
+def cmd_help(args):
+    build_parser().print_help()
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="agent-up",
+        description="agent-up v2: ticket state machine, verification, review, commit, doctor, migrate v1",
+    )
+    sub = parser.add_subparsers(dest="command")
+    sp = sub.add_parser("init", help="seed AGENTS.md, rules.md, project.md (never overwrites)")
+    sp.add_argument("--target", default=".", help="target directory (default: cwd)")
+
+    sp = sub.add_parser("open", help="create a proposed ticket")
+    sp.add_argument("id")
+    sp.add_argument("--goal", required=True)
+    sp.add_argument("--why", required=True)
+    sp.add_argument("--scope", action="append", default=[])
+    sp.add_argument("--accept", action="append", required=True)
+    sp.add_argument("--verify", action="append", required=True)
+    sp.add_argument(
+        "--record-only",
+        action="store_true",
+        dest="record_only",
+        help="record-only ticket: scope is optional, no product changes allowed",
+    )
+
+    sp = sub.add_parser("authorize", help="proposed -> authorized")
+    sp.add_argument("id")
+    sp.add_argument("--by", required=True)
+    sp.add_argument("--note", required=True)
+
+    sp = sub.add_parser("start", help="authorized -> in_progress")
+    sp.add_argument("id")
+    sp.add_argument("--by", required=True)
+
+    sp = sub.add_parser("brief", help="read-only session briefing")
+    sp.add_argument("--json", action="store_true", dest="as_json")
+
+    sp = sub.add_parser("next", help="read-only next command suggestion")
+    sp.add_argument("id")
+
+    sp = sub.add_parser("verify", help="run ticket verification commands")
+    sp.add_argument("id")
+    sp.add_argument("--by", required=True)
+
+    sp = sub.add_parser("review", help="record independent review verdict")
+    sp.add_argument("id")
+    sp.add_argument("--by", required=True)
+    sp.add_argument("--verdict", required=True, choices=["pass", "fail"])
+    sp.add_argument("--finding", action="append", default=[])
+
+    sp = sub.add_parser("commit", help="whitelist-commit reviewed work and close ticket")
+    sp.add_argument("id")
+    sp.add_argument("--message", required=True)
+
+    sp = sub.add_parser("scope", help="add/remove scope paths before review_pass")
+    sp.add_argument("id")
+    sp.add_argument("--add", action="append", default=[])
+    sp.add_argument("--remove", action="append", default=[])
+    sp.add_argument("--why", required=True)
+    sp.add_argument("--by", required=True)
+
+    sp = sub.add_parser("block", help="block a ticket and remember prior status")
+    sp.add_argument("id")
+    sp.add_argument("--reason", required=True)
+    sp.add_argument("--by", required=True)
+
+    sp = sub.add_parser("unblock", help="restore a blocked ticket to its prior status")
+    sp.add_argument("id")
+    sp.add_argument("--by", required=True)
+
+    sp = sub.add_parser("cancel", help="cancel a non-terminal ticket")
+    sp.add_argument("id")
+    sp.add_argument("--reason", required=True)
+    sp.add_argument("--by", required=True)
+
+    sp = sub.add_parser("doctor", help="validate tickets, events and progress view")
+    sp.add_argument("--check", action="store_true")
+
+    sp = sub.add_parser(
+        "upgrade",
+        help="migrate a v1 project to v2 (requires explicit --migrate-v2; dry-run by default)",
+    )
+    sp.add_argument(
+        "--migrate-v2",
+        action="store_true",
+        dest="migrate_v2",
+        help="required explicit flag to migrate v1 records/workspace to v2",
+    )
+    sp.add_argument("--target", default=".", help="target directory (default: cwd)")
+    sp.add_argument(
+        "--retire-project",
+        action="store_true",
+        dest="retire_project",
+        help="also move v1 seed project/ dir to retired/v1/project (default leaves it in place)",
+    )
+    sp.add_argument(
+        "--confirm",
+        action="store_true",
+        help="apply planned actions (default is dry-run, writes nothing)",
+    )
+
+    sub.add_parser("help", help="show this help")
+    return parser
+
+
+def platform_guard(command):
+    if os.name != "posix":
+        env_fail(
+            "unsupported platform (%s): agent-up requires POSIX (Linux/macOS) with git and sh; native Windows is unsupported"
+            % os.name
+        )
+    if command != "doctor" and shutil.which("sh") is None:
+        env_fail(
+            "sh executable not found on PATH; agent-up requires POSIX (Linux/macOS) with git and sh"
+        )
+
+
+PLATFORM_HELP_TEXT = """usage: agent-up [-h] {init,open,authorize,start,verify,review,commit,scope,block,unblock,cancel,brief,next,doctor,upgrade,help} ...
+
+agent-up v2: ticket state machine, verification, review, commit, doctor, migrate v1
+
+commands:
+  init, open, authorize, start, verify, review, commit, scope, block, unblock,
+  cancel, brief, next, doctor, upgrade, help
+"""
+
+
+def main(argv=None):
+    raw_args = sys.argv[1:] if argv is None else list(argv)
+    if os.name != "posix":
+        if (
+            not raw_args
+            or raw_args[0] in ("help", "-h", "--help")
+            or any(arg in ("-h", "--help") for arg in raw_args)
+        ):
+            sys.stdout.write(PLATFORM_HELP_TEXT)
+            return 0
+        env_fail(
+            "unsupported platform (%s): agent-up requires POSIX (Linux/macOS) with git and sh; native Windows is unsupported"
+            % os.name
+        )
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command in (None, "help"):
+        parser.print_help()
+        return 0
+    platform_guard(args.command)
+    handlers = {
+        "init": cmd_init,
+        "open": cmd_open,
+        "authorize": cmd_authorize,
+        "start": cmd_start,
+        "brief": cmd_brief,
+        "next": cmd_next,
+        "verify": cmd_verify,
+        "review": cmd_review,
+        "commit": cmd_commit,
+        "scope": cmd_scope,
+        "block": cmd_block,
+        "unblock": cmd_unblock,
+        "cancel": cmd_cancel,
+        "doctor": cmd_doctor,
+        "upgrade": cmd_upgrade,
+        "help": cmd_help,
+    }
+    if args.command in (
+        "open",
+        "authorize",
+        "start",
+        "verify",
+        "review",
+        "commit",
+        "scope",
+        "block",
+        "unblock",
+        "cancel",
+    ):
+        repo = preflight_repo()
+        with state_lock(repo, args.command):
+            return handlers[args.command](args)
+    if args.command in ("brief", "next"):
+        preflight_repo()
+        return handlers[args.command](args)
+    return handlers[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

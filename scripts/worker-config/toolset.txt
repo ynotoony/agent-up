@@ -1,8 +1,0 @@
-# worker 允许的能力基元（与 rules/implementation/roles/implementation.md §2 同名）
-inspect
-search
-read
-edit
-write
-execute
-# 限制：零 Git 写；不 push/merge/rebase/flip；不创建下级执行体；不调用未列工具。
