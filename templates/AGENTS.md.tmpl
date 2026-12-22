@@ -17,11 +17,12 @@
 | `.agent-up/agent-up init` | 播种骨架并安装本 CLI，不覆盖已有文件 |
 | `.agent-up/agent-up open <id> --goal ... --why ... --scope ... --accept ... --verify ...` | 新建工单（proposed） |
 | `.agent-up/agent-up authorize <id> --by ... --note ...` | 用户授权（authorized） |
-| `.agent-up/agent-up start <id> --by ...` | 开始实现（in_progress） |
+| `.agent-up/agent-up start <id> --by ... [--no-worktree]` | 开始实现（in_progress）；默认创建/复用 `.worktrees/<id>` |
 | `.agent-up/agent-up verify <id> --by ...` | 运行验证并记录 |
 | `.agent-up/agent-up review <id> --by ... --verdict pass\|fail` | 独立审查 |
-| `.agent-up/agent-up commit <id> --message ...` | 提交并收口（done） |
+| `.agent-up/agent-up commit <id> --message ... [--keep-worktree]` | 合入 main、提交记录并收口（done） |
 | `.agent-up/agent-up brief [--json]` / `.agent-up/agent-up next <id>` | 接手简报与下一步命令 |
+| `.agent-up/agent-up handoff <id> --stage implementation\|review --by ...` | 只读输出子代理派发文本 |
 | `.agent-up/agent-up doctor` | 自检状态与记录 |
 
 ## 流程
@@ -29,6 +30,10 @@
 `open → authorize → start → verify → review → commit → done`。`.agent-up/agent-up next <id>` 给出下一步唯一命令。
 
 `--by` 是自由填写的执行者标签；实现者与审查者必须用不同标签（review 拒绝同名）。
+
+非 record-only 票的 `start` 默认创建/复用 `.worktrees/<id>`（`ticket/<id>` 分支）；`verify`/`review`/`commit` 针对票 worktree，记录只写主工作树；`commit` 把产品提交合入 main 并生成记录提交，随后默认移除 worktree。`start --no-worktree` 保持单工作树旧行为。
+
+子代理派发用 `handoff <id> --stage implementation|review --by <label>` 取只读文本；`verify --by` 必须等于工单 implementer，审查者标签不得与实现者相同。
 
 ## 留痕位置
 

@@ -45,7 +45,7 @@ TICKET_KEYS = (
     "implementer",
     "records",
 )
-OPTIONAL_TICKET_KEYS = ("blocked_from", "record_only")
+OPTIONAL_TICKET_KEYS = ("blocked_from", "record_only", "worktree")
 RECORD_KEYS = ("verifications", "review", "commit")
 BLOCKABLE_STATUSES = (
     "proposed",
@@ -77,6 +77,8 @@ V1_RETIRE_PATHS = (
     "delivery.rules",
 )
 AGENT_UP_GITIGNORE = "state.lock\n"
+WORKTREE_DIR = ".worktrees"
+WORKTREE_BRANCH_PREFIX = "ticket/"
 
 
 def canonical_json(obj):
@@ -336,12 +338,78 @@ def git(repo, args, check=True):
 
 
 def repo_root():
+    """Return the main worktree root (records, lock and events always live there)."""
+    proc = git(Path.cwd(), ["worktree", "list", "--porcelain"], check=False)
+    if proc.returncode == 0:
+        for line in proc.stdout.decode("utf-8", "replace").splitlines():
+            if line.startswith("worktree "):
+                out = line[len("worktree "):].strip()
+                if out:
+                    return Path(out)
     proc = git(Path.cwd(), ["rev-parse", "--show-toplevel"], check=False)
     if proc.returncode == 0:
         out = proc.stdout.decode("utf-8", "replace").strip()
         if out:
             return Path(out)
     return Path.cwd()
+
+
+def git_common_dir(repo):
+    proc = git(repo, ["rev-parse", "--git-common-dir"], check=False)
+    if proc.returncode != 0:
+        return None
+    raw = proc.stdout.decode("utf-8", "replace").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        path = (Path(repo) / path).resolve()
+    return path
+
+
+def worktree_path_for(repo, worktree):
+    rel = worktree.get("path") if isinstance(worktree, dict) else None
+    if not isinstance(rel, str) or not rel:
+        return None
+    path = Path(rel)
+    if not path.is_absolute():
+        path = Path(repo) / path
+    return path
+
+
+def resolve_ticket_worktree(repo, ticket):
+    """Return (product_root, error). Without a worktree field, product root is main."""
+    worktree = ticket.get("worktree")
+    if worktree is None:
+        return Path(repo), None
+    tid = ticket.get("id", "")
+    if not isinstance(worktree, dict):
+        return None, "ticket %s has invalid worktree field" % tid
+    path = worktree_path_for(repo, worktree)
+    if path is None:
+        return None, "ticket %s worktree field is missing path" % tid
+    if not path.exists() or not path.is_dir():
+        return None, "ticket %s worktree missing: %s" % (tid, path)
+    proc = git(path, ["rev-parse", "--show-toplevel"], check=False)
+    if proc.returncode != 0:
+        return None, "ticket %s worktree is not a git worktree: %s" % (tid, path)
+    top = proc.stdout.decode("utf-8", "replace").strip()
+    if Path(top).resolve() != path.resolve():
+        return None, "ticket %s worktree path mismatch: %s (%s)" % (tid, path, top)
+    branch_proc = git(path, ["rev-parse", "--abbrev-ref", "HEAD"], check=False)
+    branch = (
+        branch_proc.stdout.decode("utf-8", "replace").strip()
+        if branch_proc.returncode == 0
+        else ""
+    )
+    expected = worktree.get("branch")
+    if branch != expected:
+        return None, "ticket %s worktree branch mismatch (expected %s, got %s)" % (
+            tid,
+            expected,
+            branch or "(unknown)",
+        )
+    return path, None
 
 
 def tickets_dir(repo):
@@ -688,6 +756,32 @@ def validate_ticket(ticket, expect_id=None):
         problems.append("scope must be a list of path strings")
     elif not scope and record_only is not True:
         problems.append("scope must be non-empty unless record_only is true")
+    if "worktree" in ticket:
+        worktree = ticket.get("worktree")
+        if not isinstance(worktree, dict):
+            problems.append("worktree must be an object")
+        elif set(worktree.keys()) != {"path", "branch", "base_sha"}:
+            problems.append("worktree must be exactly {path,branch,base_sha}")
+        else:
+            wt_path = worktree.get("path")
+            if (
+                not isinstance(wt_path, str)
+                or not wt_path.strip()
+                or wt_path.startswith("/")
+                or "\\" in wt_path
+                or ".." in wt_path.split("/")
+            ):
+                problems.append("worktree.path must be a non-empty repo-relative path")
+            wt_branch = worktree.get("branch")
+            if not isinstance(wt_branch, str) or not wt_branch.strip():
+                problems.append("worktree.branch must be a non-empty string")
+            wt_base = worktree.get("base_sha")
+            if (
+                not isinstance(wt_base, str)
+                or len(wt_base) != 40
+                or any(ch not in "0123456789abcdef" for ch in wt_base)
+            ):
+                problems.append("worktree.base_sha must be a 40-char lowercase git sha")
     acceptance = ticket.get("acceptance")
     if not isinstance(acceptance, list) or not acceptance:
         problems.append("acceptance must be a non-empty list")
@@ -793,6 +887,8 @@ def consistency_problems(ticket):
                 out.append("proposed but authorization present")
             if implementer is not None:
                 out.append("proposed but implementer present")
+            if "worktree" in ticket:
+                out.append("proposed but worktree present")
             if verifications:
                 out.append("proposed but verification records present")
             if review is not None:
@@ -804,6 +900,8 @@ def consistency_problems(ticket):
                 out.append("authorized but missing authorization")
             if implementer is not None:
                 out.append("authorized but implementer present")
+            if "worktree" in ticket:
+                out.append("authorized but worktree present")
             if verifications:
                 out.append("authorized but verification records present")
             if review is not None:
@@ -883,6 +981,8 @@ def consistency_problems(ticket):
                 )
         return out
 
+    if record_only and "worktree" in ticket:
+        problems.append("record_only must not have worktree")
     if status != "blocked" and "blocked_from" in ticket:
         problems.append("%s must not have blocked_from" % status)
     if status == "blocked":
@@ -929,8 +1029,13 @@ def next_command_for_ticket(repo, ticket):
         return ".agent-up/agent-up authorize %s --by <NAME> --note <TEXT>" % tid, None
     if status == "authorized":
         return ".agent-up/agent-up start %s --by <NAME>" % tid, None
+    prod_root = Path(repo)
+    if status in ("in_progress", "review_ready", "review_fail", "review_pass"):
+        prod_root, worktree_error = resolve_ticket_worktree(repo, ticket)
+        if worktree_error:
+            return None, worktree_error
     if status == "in_progress":
-        fingerprint = worktree_fingerprint(repo)
+        fingerprint = worktree_fingerprint(prod_root)
         if passing_verification_for(ticket, fingerprint) is not None:
             return ".agent-up/agent-up review %s --by <REVIEWER> --verdict pass|fail" % tid, None
         return ".agent-up/agent-up verify %s --by <NAME>" % tid, None
@@ -1195,6 +1300,77 @@ def cmd_authorize(args):
     return 0
 
 
+def ensure_worktrees_ignored(repo):
+    common = git_common_dir(repo)
+    if common is None:
+        die("cannot resolve git common dir to ignore %s/" % WORKTREE_DIR)
+    exclude = common / "info" / "exclude"
+    entry = WORKTREE_DIR + "/"
+    try:
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        existing = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
+        lines = [line.strip() for line in existing.splitlines()]
+        if entry in lines:
+            return
+        prefix = existing
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        exclude.write_text(prefix + entry + "\n", encoding="utf-8")
+    except OSError as exc:
+        die("cannot write git ignore for %s/: %s" % (WORKTREE_DIR, exc))
+
+
+def check_existing_worktree_path(path, branch):
+    if not path.exists():
+        return None
+    if not path.is_dir():
+        return "worktree path exists but is not a directory: %s" % path
+    proc = git(path, ["rev-parse", "--show-toplevel"], check=False)
+    if proc.returncode != 0:
+        return "path exists but is not a git worktree: %s" % path
+    top = proc.stdout.decode("utf-8", "replace").strip()
+    if Path(top).resolve() != path.resolve():
+        return "path exists but is not a git worktree root: %s" % path
+    branch_proc = git(path, ["rev-parse", "--abbrev-ref", "HEAD"], check=False)
+    actual = (
+        branch_proc.stdout.decode("utf-8", "replace").strip()
+        if branch_proc.returncode == 0
+        else ""
+    )
+    if actual != branch:
+        return "existing worktree %s is on branch %s, expected %s" % (
+            path,
+            actual or "(unknown)",
+            branch,
+        )
+    return None
+
+
+def create_ticket_worktree(repo, ticket):
+    tid = ticket["id"]
+    rel = "%s/%s" % (WORKTREE_DIR, tid)
+    path = repo / rel
+    branch = WORKTREE_BRANCH_PREFIX + tid
+    ensure_worktrees_ignored(repo)
+    head_proc = git(repo, ["rev-parse", "HEAD"], check=False)
+    if head_proc.returncode != 0:
+        die("cannot create worktree for %s: repository has no HEAD commit" % tid)
+    base_sha = head_proc.stdout.decode("utf-8", "replace").strip()
+    existing_error = check_existing_worktree_path(path, branch)
+    if existing_error:
+        die(existing_error)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        branch_proc = git(
+            repo, ["show-ref", "--verify", "--quiet", "refs/heads/%s" % branch], check=False
+        )
+        if branch_proc.returncode == 0:
+            git(repo, ["worktree", "add", str(path), branch])
+        else:
+            git(repo, ["worktree", "add", "-b", branch, str(path)])
+    return rel, branch, base_sha
+
+
 def cmd_start(args):
     repo = repo_root()
     ticket = load_ticket(repo, args.id)
@@ -1207,20 +1383,32 @@ def cmd_start(args):
             % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
         )
     at = utc_now()
+    worktree = None
+    if ticket.get("record_only") is True or getattr(args, "no_worktree", False):
+        worktree = None
+    else:
+        rel, branch, base_sha = create_ticket_worktree(repo, ticket)
+        worktree = {"path": rel, "branch": branch, "base_sha": base_sha}
+        ticket["worktree"] = worktree
     ticket["implementer"] = by
     ticket["status"] = "in_progress"
     save_ticket(repo, ticket)
-    append_event(
-        repo,
-        {
-            "at": at,
-            "event": "started",
-            "ticket": ticket["id"],
-            "by": by,
-        },
-    )
+    event = {
+        "at": at,
+        "event": "started",
+        "ticket": ticket["id"],
+        "by": by,
+    }
+    if worktree is not None:
+        event["worktree"] = worktree["path"]
+        event["branch"] = worktree["branch"]
+    append_event(repo, event)
     regenerate_progress(repo)
     print("started %s by %s (status=in_progress)" % (ticket["id"], by))
+    if worktree is not None:
+        print(
+            "worktree: %s (branch %s)" % (worktree["path"], worktree["branch"])
+        )
     print("next: .agent-up/agent-up verify %s --by <NAME>" % ticket["id"])
     return 0
 
@@ -1236,6 +1424,15 @@ def cmd_verify(args):
             "cannot verify %s in status %s; %s"
             % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
         )
+    implementer = ticket.get("implementer")
+    if implementer and by != implementer:
+        die(
+            "verify %s must be run by ticket implementer %s (got %s)"
+            % (ticket["id"], implementer, by)
+        )
+    prod_root, worktree_error = resolve_ticket_worktree(repo, ticket)
+    if worktree_error:
+        die(worktree_error)
     raw_timeout = os.environ.get("AGENT_UP_VERIFY_TIMEOUT")
     if raw_timeout is None:
         timeout = 600.0
@@ -1264,7 +1461,7 @@ def cmd_verify(args):
         try:
             proc = subprocess.Popen(
                 [sh_path, "-c", command],
-                cwd=str(repo),
+                cwd=str(prod_root),
                 stdin=subprocess.DEVNULL,
                 stdout=out_file,
                 stderr=subprocess.STDOUT,
@@ -1317,7 +1514,7 @@ def cmd_verify(args):
                     sys.stderr.write("\n")
     ok = first_bad == 0
     any_timeout = bool(timed_out_commands)
-    fingerprint = worktree_fingerprint(repo)
+    fingerprint = worktree_fingerprint(prod_root)
     at = utc_now()
     combined = b"".join(outputs)
     record = {
@@ -1377,14 +1574,17 @@ def cmd_review(args):
             "cannot review %s in status %s; %s"
             % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
         )
+    prod_root, worktree_error = resolve_ticket_worktree(repo, ticket)
+    if worktree_error:
+        die(worktree_error)
     implementer = ticket.get("implementer")
     if implementer and by == implementer:
         die(
             "reviewer %s must differ from implementer %s; choose an independent reviewer"
             % (by, implementer)
         )
-    fingerprint = worktree_fingerprint(repo)
-    changed = changed_paths(repo)
+    fingerprint = worktree_fingerprint(prod_root)
+    changed = changed_paths(prod_root)
     if ticket.get("record_only") is True and changed:
         die(
             "record-only ticket %s must have no product changes outside v2 record paths: %s; revert them"
@@ -1402,7 +1602,7 @@ def cmd_review(args):
                 "changed paths outside ticket scope: %s; revert them or change scope before review pass"
                 % ", ".join(out_of_scope)
             )
-    head = git(repo, ["rev-parse", "HEAD"], check=False)
+    head = git(prod_root, ["rev-parse", "HEAD"], check=False)
     base_sha = head.stdout.decode("utf-8", "replace").strip() if head.returncode == 0 else ""
     at = utc_now()
     findings = [f.strip() for f in (args.finding or []) if f and f.strip()]
@@ -1442,6 +1642,25 @@ def cmd_review(args):
     return 0
 
 
+def merge_ticket_branch(repo, prod_root, branch, old_prod_head, tid, message):
+    proc = git(repo, ["merge", "--ff-only", branch], check=False)
+    if proc.returncode != 0:
+        proc = git(
+            repo,
+            ["merge", "--no-ff", "-m", "merge %s: %s" % (tid, message), branch],
+            check=False,
+        )
+    if proc.returncode == 0:
+        return
+    detail = proc.stderr.decode("utf-8", "replace").strip() or "exit %d" % proc.returncode
+    git(repo, ["merge", "--abort"], check=False)
+    git(prod_root, ["reset", "--soft", old_prod_head], check=False)
+    die(
+        "decision-required: merge conflict merging %s into main for %s; "
+        "merge aborted and worktree changes restored: %s" % (branch, tid, detail)
+    )
+
+
 def cmd_commit(args):
     repo = repo_root()
     ticket = load_ticket(repo, args.id)
@@ -1453,6 +1672,9 @@ def cmd_commit(args):
             "cannot commit %s in status %s; %s"
             % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
         )
+    prod_root, worktree_error = resolve_ticket_worktree(repo, ticket)
+    if worktree_error:
+        die(worktree_error)
     records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
     review = records.get("review")
     if not isinstance(review, dict) or review.get("verdict") != "pass":
@@ -1460,13 +1682,13 @@ def cmd_commit(args):
             "commit requires a pass review record; run: .agent-up/agent-up review %s --by <REVIEWER> --verdict pass|fail"
             % ticket["id"]
         )
-    paths = changed_paths(repo)
+    paths = changed_paths(prod_root)
     if ticket.get("record_only") is True and paths:
         die(
             "record-only ticket %s cannot commit product changes outside v2 record paths: %s; revert them"
             % (ticket["id"], ", ".join(paths))
         )
-    fingerprint = worktree_fingerprint(repo)
+    fingerprint = worktree_fingerprint(prod_root)
     if review.get("diff_sha") != fingerprint:
         die(
             "worktree changed after review (review diff_sha %s, current fingerprint %s); re-run verify and review"
@@ -1477,6 +1699,7 @@ def cmd_commit(args):
             "no passing verification matches current worktree; run: .agent-up/agent-up verify %s --by <NAME>"
             % ticket["id"]
         )
+    worktree = ticket.get("worktree")
     if ticket.get("record_only") is True:
         sha = commit_empty(repo, message)
     else:
@@ -1488,7 +1711,17 @@ def cmd_commit(args):
             )
         if not paths:
             die("nothing to commit for %s (no changed paths outside facts/)" % ticket["id"])
-        sha = commit_whitelisted(repo, paths, message)
+        old_prod_head = git(prod_root, ["rev-parse", "HEAD"], check=False)
+        old_prod_sha = (
+            old_prod_head.stdout.decode("utf-8", "replace").strip()
+            if old_prod_head.returncode == 0
+            else ""
+        )
+        sha = commit_whitelisted(prod_root, paths, message)
+        if isinstance(worktree, dict):
+            merge_ticket_branch(
+                repo, prod_root, worktree.get("branch"), old_prod_sha, ticket["id"], message
+            )
     at = utc_now()
     records["commit"] = {
         "sha": sha,
@@ -1522,6 +1755,140 @@ def cmd_commit(args):
     )
     print("committed %s: %s" % (ticket["id"], sha))
     print("records commit: %s (chore(records): %s)" % (record_sha, ticket["id"]))
+    if isinstance(worktree, dict) and not getattr(args, "keep_worktree", False):
+        wt_path = worktree_path_for(repo, worktree)
+        remove_proc = git(repo, ["worktree", "remove", str(wt_path)], check=False)
+        if remove_proc.returncode == 0:
+            print("removed worktree: %s" % worktree.get("path"))
+        else:
+            detail = remove_proc.stderr.decode("utf-8", "replace").strip()
+            print(
+                "note: worktree left at %s (%s)"
+                % (worktree.get("path"), detail or "exit %d" % remove_proc.returncode)
+            )
+    return 0
+
+
+def cmd_handoff(args):
+    repo = repo_root()
+    tid = args.id
+    if not isinstance(tid, str) or not ID_RE.match(tid):
+        sys.stderr.write(
+            "decision-required: invalid ticket id %r (expected ^[0-9]{2,}-[a-z0-9-]+$)\n" % (tid,)
+        )
+        return 1
+    ticket = load_ticket(repo, tid)
+    problems = validate_ticket(ticket, expect_id=tid)
+    if not problems:
+        problems = consistency_problems(ticket)
+    if problems:
+        sys.stderr.write(
+            "decision-required: ticket %s inconsistent: %s\n" % (tid, "; ".join(problems))
+        )
+        return 1
+    stage = args.stage
+    by = (args.by or "").strip()
+    if not by:
+        die("--by must be non-empty")
+    status = ticket.get("status")
+    implementer = ticket.get("implementer")
+    record_only = ticket.get("record_only") is True
+    if stage == "implementation":
+        allowed = ("authorized", "in_progress", "review_fail")
+        if status not in allowed:
+            sys.stderr.write(
+                "decision-required: cannot hand off %s implementation in status %s (allowed: %s); %s\n"
+                % (tid, status, "/".join(allowed), hint_for_status(ticket))
+            )
+            return 1
+        if implementer and by != implementer:
+            sys.stderr.write(
+                "decision-required: implementation handoff label %s must match ticket implementer %s\n"
+                % (by, implementer)
+            )
+            return 1
+    else:
+        if status != "review_ready":
+            sys.stderr.write(
+                "decision-required: cannot hand off %s review in status %s; review handoff requires review_ready\n"
+                % (tid, status)
+            )
+            return 1
+        if not implementer:
+            sys.stderr.write(
+                "decision-required: ticket %s has no implementer; cannot hand off review\n" % tid
+            )
+            return 1
+        if by == implementer:
+            sys.stderr.write(
+                "decision-required: review handoff label %s must differ from implementer %s\n"
+                % (by, implementer)
+            )
+            return 1
+    prod_root, worktree_error = resolve_ticket_worktree(repo, ticket)
+    if worktree_error:
+        sys.stderr.write("decision-required: %s\n" % worktree_error)
+        return 1
+    worktree = ticket.get("worktree")
+    cli = repo / ".agent-up" / "agent-up"
+    lines = [
+        "agent-up handoff",
+        "ticket: %s" % tid,
+        "stage: %s" % stage,
+        "agent: %s" % by,
+        "status: %s" % status,
+        "repo: %s" % repo,
+        "cli: %s" % cli,
+    ]
+    if isinstance(worktree, dict):
+        lines.append(
+            "worktree: %s (branch %s)" % (worktree.get("path"), worktree.get("branch"))
+        )
+        lines.append("product_root: %s" % prod_root)
+    elif record_only:
+        lines.append("worktree: none (record-only single tree)")
+        lines.append("product_root: %s" % repo)
+    elif status == "authorized":
+        lines.append(
+            "worktree: .worktrees/%s (branch ticket/%s; created by start)" % (tid, tid)
+        )
+        lines.append("product_root: .worktrees/%s (created by start)" % tid)
+    else:
+        lines.append("worktree: none (single-tree ticket)")
+        lines.append("product_root: %s" % repo)
+    lines.append("goal: %s" % ticket.get("goal", ""))
+    lines.append("why: %s" % ticket.get("why", ""))
+    lines.append("scope:")
+    scope = ticket.get("scope", []) if isinstance(ticket.get("scope"), list) else []
+    if scope:
+        for item in scope:
+            lines.append("  - %s" % item)
+    else:
+        lines.append("  (empty)")
+    lines.append("acceptance:")
+    for item in ticket.get("acceptance", []):
+        if isinstance(item, dict):
+            lines.append("  - %s: %s" % (item.get("id", ""), item.get("text", "")))
+    lines.append("verification:")
+    for command in ticket.get("verification", []):
+        lines.append("  - %s" % command)
+    lines.append("instructions:")
+    if stage == "implementation":
+        if status == "authorized":
+            lines.append("  - run start before editing: %s start %s --by %s" % (cli, tid, by))
+        lines.append("  - edit only files inside scope (and only inside product_root)")
+        lines.append("  - run verify after changes: %s verify %s --by %s" % (cli, tid, by))
+        lines.append("  - do not edit facts/ records or .agent-up/state.lock; use CLI commands only")
+    else:
+        lines.append("  - read-only review: do not modify tracked files in product_root")
+        lines.append(
+            "  - record verdict: %s review %s --by %s --verdict pass|fail [--finding <TEXT>]"
+            % (cli, tid, by)
+        )
+        lines.append("  - pass requires current verification fingerprint match and changes inside scope")
+    lines.append("stop-conditions:")
+    lines.append("  - unverified changes, out-of-scope paths, conflicting instructions, or failed verification")
+    print("\n".join(lines))
     return 0
 
 
@@ -1727,7 +2094,10 @@ def collect_active_and_last_verification(repo):
         tid = str(ticket.get("id", path.stem))
         status = ticket.get("status")
         if status not in TERMINAL_STATUSES:
-            active.append({"id": tid, "status": status, "goal": ticket.get("goal", "")})
+            item = {"id": tid, "status": status, "goal": ticket.get("goal", "")}
+            if isinstance(ticket.get("worktree"), dict):
+                item["worktree"] = ticket.get("worktree")
+            active.append(item)
         records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
         verifications = (
             records.get("verifications")
@@ -1809,7 +2179,11 @@ def cmd_brief(args):
     print("active tickets:")
     if active:
         for item in active:
-            print("  - %s [%s] %s" % (item["id"], item["status"], item["goal"]))
+            suffix = ""
+            worktree = item.get("worktree")
+            if isinstance(worktree, dict) and worktree.get("path"):
+                suffix = " (worktree: %s)" % worktree.get("path")
+            print("  - %s [%s] %s%s" % (item["id"], item["status"], item["goal"], suffix))
     else:
         print("  none")
     print("last verification:")
@@ -1954,6 +2328,25 @@ def audit_done_commit(repo, tid, ticket, git_ok):
     return problems
 
 
+def worktree_runtime_problems(repo, tid, ticket):
+    problems = []
+    worktree = ticket.get("worktree")
+    if worktree is None or not isinstance(worktree, dict):
+        return problems
+    status = ticket.get("status")
+    active_statuses = ("in_progress", "review_ready", "review_fail", "review_pass")
+    required = status in active_statuses or (
+        status == "blocked" and ticket.get("blocked_from") in active_statuses
+    )
+    path = worktree_path_for(repo, worktree)
+    if not required and (path is None or not path.exists()):
+        return problems
+    _, error = resolve_ticket_worktree(repo, ticket)
+    if error:
+        problems.append(error)
+    return problems
+
+
 def cmd_doctor(args):
     problems = []
     git_ok, git_detail = check_git()
@@ -2031,6 +2424,8 @@ def cmd_doctor(args):
             for item in ticket_problems:
                 problems.append("ticket %s: %s" % (tid, item))
             if isinstance(ticket, dict):
+                for item in worktree_runtime_problems(repo, tid, ticket):
+                    problems.append("ticket %s: %s" % (tid, item))
                 current_hash = ticket_digest(ticket)
                 event = latest_event_for.get(tid)
                 if event is None:
@@ -2401,12 +2796,23 @@ def build_parser():
     sp = sub.add_parser("start", help="authorized -> in_progress")
     sp.add_argument("id")
     sp.add_argument("--by", required=True)
+    sp.add_argument(
+        "--no-worktree",
+        action="store_true",
+        dest="no_worktree",
+        help="keep a single working tree (legacy behavior)",
+    )
 
     sp = sub.add_parser("brief", help="read-only session briefing")
     sp.add_argument("--json", action="store_true", dest="as_json")
 
     sp = sub.add_parser("next", help="read-only next command suggestion")
     sp.add_argument("id")
+
+    sp = sub.add_parser("handoff", help="render read-only dispatch text for a subagent")
+    sp.add_argument("id")
+    sp.add_argument("--stage", required=True, choices=["implementation", "review"])
+    sp.add_argument("--by", required=True)
 
     sp = sub.add_parser("verify", help="run ticket verification commands")
     sp.add_argument("id")
@@ -2421,6 +2827,12 @@ def build_parser():
     sp = sub.add_parser("commit", help="whitelist-commit reviewed work and close ticket")
     sp.add_argument("id")
     sp.add_argument("--message", required=True)
+    sp.add_argument(
+        "--keep-worktree",
+        action="store_true",
+        dest="keep_worktree",
+        help="keep the ticket worktree after merging and recording",
+    )
 
     sp = sub.add_parser("scope", help="add/remove scope paths before review_pass")
     sp.add_argument("id")
@@ -2485,13 +2897,13 @@ def platform_guard(command):
         )
 
 
-PLATFORM_HELP_TEXT = """usage: agent-up [-h] {init,open,authorize,start,verify,review,commit,scope,block,unblock,cancel,brief,next,doctor,upgrade,help} ...
+PLATFORM_HELP_TEXT = """usage: agent-up [-h] {init,open,authorize,start,verify,review,commit,scope,block,unblock,cancel,brief,next,handoff,doctor,upgrade,help} ...
 
 agent-up v2: ticket state machine, verification, review, commit, doctor, migrate v1
 
 commands:
   init, open, authorize, start, verify, review, commit, scope, block, unblock,
-  cancel, brief, next, doctor, upgrade, help
+  cancel, brief, next, handoff, doctor, upgrade, help
 """
 
 
@@ -2522,6 +2934,7 @@ def main(argv=None):
         "start": cmd_start,
         "brief": cmd_brief,
         "next": cmd_next,
+        "handoff": cmd_handoff,
         "verify": cmd_verify,
         "review": cmd_review,
         "commit": cmd_commit,
@@ -2548,7 +2961,7 @@ def main(argv=None):
         repo = preflight_repo()
         with state_lock(repo, args.command):
             return handlers[args.command](args)
-    if args.command in ("brief", "next"):
+    if args.command in ("brief", "next", "handoff"):
         preflight_repo()
         return handlers[args.command](args)
     return handlers[args.command](args)

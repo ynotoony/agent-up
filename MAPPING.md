@@ -56,3 +56,10 @@
 
 - 规则块行数：36（R-AT 1 + R-CC 5 + R-CO 10 + R-CP 6 + R-GF 11 + R-RP 3）；角色合同行数：4；无遗漏。
 - 去向取值仅四类之一：脚本门禁 / 底线条目 / 负例测试 / 明确退役。
+
+## v2 新增能力（非 v1 承接）
+
+| 能力 | v2 实现 | 与 v1 关系 |
+| --- | --- | --- |
+| 每票 worktree | `start` 默认创建/复用 `.worktrees/<id>`（`ticket/<id>` 分支），`verify`/`review`/`commit` 针对产品树，记录留主工作树，`commit` 合入 main 并清理；`start --no-worktree` 保持单树 | v1 worktree 脚本栈（备料单/sparse 栅栏/合并）已明确退役，v2 用单 CLI 重建隔离层 |
+| subagent 派发 | 只读 `handoff <id> --stage implementation\|review --by <label>` 生成确定性派发文本；`verify --by` 绑定 implementer，审查者标签不同 | v1 `contract-build`/prompt/schema/worker 栈已明确退役，v2 以单条 CLI 命令替代 |

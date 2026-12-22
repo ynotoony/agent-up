@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## v2.3.0 — 2026-12-22
+
+- 每票 worktree：`start` 对非 record-only 票默认创建/复用主仓 `.worktrees/<id>`（`ticket/<id>` 分支），在工单写入 `worktree {path,branch,base_sha}`；`start --no-worktree` 或 record-only 保持单工作树旧行为。记录根固定为主工作树（`facts/`、事件账本、进度与 `.agent-up/state.lock` 只写主根），产品根为票 worktree；`.worktrees/` 经 git common dir 的 `info/exclude` 忽略。
+- worktree 门禁与收口：`verify` 在票 worktree 执行并记录产品树指纹，`review` 校验该指纹与 scope；`commit` 在票 worktree 生成白名单产品提交并合入 main（优先 ff，main 已前进则 no-ff；冲突 abort 并把工作树变更回滚为未提交后 `decision-required`），随后在主工作树做记录提交并标 `done`，默认移除已合入 worktree（`--keep-worktree` 保留）；`doctor`/`next` 校验活跃票 worktree 路径与分支缺失，`brief` 显示 worktree。
+- 回归补充 worktree 默认流程/双根解析、`--no-worktree` 与 `--keep-worktree`、已有 worktree 复用、并行两票合并、合并冲突 `decision-required`、活跃票 worktree 缺失检测。
+- subagent 派发：新增只读 `handoff <id> --stage implementation|review --by <label>`，从工单输出确定性派发文本（主仓/CLI 路径、worktree/分支、goal/why/scope/acceptance/verification、阶段指令与停止条件）；implementation 限 authorized/in_progress/review_fail 且已有 implementer 时 label 必须一致，review 限 review_ready 且 label≠implementer；不写文件或事件。`verify --by` 收紧为必须等于工单 implementer，发现不匹配时干净报错且不写验证记录、不改状态；新增回归覆盖 handoff 字段/确定性/只读/拒绝分支与 verify 身份拒绝。
+
 ## v2.2.0 — 2026-12-18
 
 - 工作流命令补齐：新增 `scope <id> --add/--remove --why --by`（仅允许在 proposed/authorized/in_progress/review_ready/review_fail 增删 scope 并写 `scope_changed` 事件，blocked 须先 unblock，review_pass/done/cancelled 拒绝；校验删除存在性/非空结果/归一化路径）；新增 `block`（记录 `blocked_from`，并继续应用原状态的全部一致性不变量）、`unblock`（恢复原状态并清除 `blocked_from`）、`cancel`（`cancelled` 终态，清除 `blocked_from`，拒绝 `records.commit`）；新增状态词表 `cancelled` 与可选字段 `blocked_from`/`record_only`；`doctor`/校验接受 `cancelled` 并拒绝非 `blocked` 上的 `blocked_from` 与 `cancelled` 上的 commit 记录；`next`/`brief`/进度正确处理终态与阻塞/取消。

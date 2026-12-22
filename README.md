@@ -21,6 +21,8 @@ open → authorize → start → verify → review → commit → done
 
 - 初始化：写入 `AGENTS.md`、`rules.md`、`project.md`（不覆盖已有文件），安装 `.agent-up/agent-up`，把模板复制到 `.agent-up/templates/`，并写入 `.agent-up/.gitignore`（忽略 `state.lock`）；输出尾部提示先提交种子文件再开第一张票。安装后的 `.agent-up/agent-up` 自带模板，可独立执行 `init --target`、`upgrade --migrate-v2` 等全部命令。目标已有 v1 标记时 `init` 拒绝写入并指向 `upgrade --migrate-v2`。
 - 每张工单一步一条命令：建工单 → 用户授权 → 实现并跑验证 → 独立审查者给结论 → 脚本按白名单提交。
+- subagent 派发：`handoff <id> --stage implementation|review --by <label>` 只读输出确定性派发文本（主仓/CLI 绝对路径、票 worktree/分支、goal/why/scope/acceptance/verification、阶段指令与停止条件），不写文件或事件；implementation 仅 authorized/in_progress/review_fail 且已有 implementer 时 label 必须一致，review 仅 review_ready 且 label ≠ implementer。子代理由宿主创建，`verify --by` 强制等于工单 implementer，审查者仍须使用不同标签。
+- 工单 worktree：`start` 对非 record-only 票默认在主仓 `.worktrees/<id>` 创建/复用 `ticket/<id>` 分支并把 `worktree {path,branch,base_sha}` 写入工单；`verify`/`review` 在票 worktree 执行，`commit` 在那里做白名单产品提交并合入 main（冲突 `decision-required` 并回滚工作树变更），随后在主工作树做记录提交并默认移除 worktree（`--keep-worktree` 保留）；`start --no-worktree` 保持单工作树旧行为。记录与 `.agent-up/state.lock` 始终只在主工作树，`.worktrees/` 经 git common dir 的 `info/exclude` 忽略。`doctor`/`next` 校验活跃票 worktree 路径与分支。
 - 工单生命周期：`scope` 仅允许在 `proposed`/`authorized`/`in_progress`/`review_ready`/`review_fail` 增删 scope（写 `scope_changed` 事件，拒绝删除不存在路径或清空 scope；`blocked` 须先 `unblock`，`review_pass`/`done`/`cancelled` 拒绝）；`block` 记录 `blocked_from`（且须继续满足原状态不变量）并阻塞后续流程，`unblock` 恢复原状态，`cancel` 置 `cancelled` 终态并清除 `blocked_from`（`cancelled` 不得带 commit 记录）；`done` 与 `cancelled` 为终态，`next` 输出 `none`，`brief` 不再列为活跃。
 - 只记录工单：`open --record-only` 可省略 scope，但不能有 v2 记录路径外的产品改动；`review` 拒绝产品改动，`commit` 生成同树空提交（`paths: []`）后再提交记录；一致性检查与 doctor 的 `diff-tree` 审计均要求记录型提交无产品路径。
 - 并发与预检：状态命令持有 `.agent-up/state.lock` 互斥锁（并发自动重试，超时干净报错并给出持锁者），运行前预检 `git`、`sh`、仓库可写性与 git 身份（`user.name`/`user.email` 非空；缺失退出 2 并提示 `git config user.name "..."` / `git config user.email "..."`），缺失时给出干净错误而不是异常栈；`doctor` 同时报告环境状态（含身份）并把环境问题计入退出码。
@@ -50,9 +52,9 @@ open → authorize → start → verify → review → commit → done
 - `facts/events.jsonl` —— 只追加哈希链事件账本
 - `facts/progress.md` —— 脚本生成的进度视图
 
-scope 与工作树指纹只排除这三类 v2 记录路径以及内部的 `.agent-up/state.lock`（由 `.agent-up/.gitignore` 忽略）；`facts/` 下的其他文件（例如 `facts/other.txt`）照常受 scope 检查约束。
+scope 与产品树指纹只排除这三类 v2 记录路径以及内部的 `.agent-up/state.lock`（由 `.agent-up/.gitignore` 忽略）；`facts/` 下的其他文件（例如 `facts/other.txt`）照常受 scope 检查约束。记录根固定为主工作树；票 worktree 只承载产品改动，不写记录。
 
-每次 `commit` 产生两个提交：产品改动一个，`chore(records): <id>` 记录收口一个。
+每次 `commit` 产生两个提交：票 worktree 上的产品改动一个（随后合入 main），主工作树上的 `chore(records): <id>` 记录收口一个。
 
 ## 从 v1 升级到 v2
 
@@ -86,6 +88,7 @@ scope 与工作树指纹只排除这三类 v2 记录路径以及内部的 `.agen
 ## 边界
 
 - 支持的平台：POSIX（Linux/macOS），需要 `git` 与 `sh`；原生 Windows 不支持（入口会干净退出 2）；`--help`/`help` 不依赖运行环境。
+- CLI 不创建子代理或子进程；子代理由宿主调度，主会话把 `handoff` 文本交给子代理执行。
 - 不生成业务代码、不做产品决策、不覆盖已存在的项目文件；未知事实只标 `【待定】`。
 - 不推送、不部署；`commit` 只做白名单内的本地提交。
 - `--by` 是执行者自我声明的标签（审查门禁会拒绝与实现者同名），不是密码学身份证明。

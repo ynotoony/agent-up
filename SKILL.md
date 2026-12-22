@@ -23,11 +23,13 @@ description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始�
 
 - 仅支持 POSIX（Linux/macOS）+ git + sh（原生 Windows/非 POSIX 入口退出 2，`help`/`--help` 可用）。状态命令持 `.agent-up/state.lock` 锁；预检 `git`/`sh`/目录可写与 git 身份（`user.name`/`user.email` 缺失退出 2 并给配置提示）；语义变化与新产物先经用户授权再 `authorize`。
 - **open** 记范围与可判定验收；`--record-only` 工单允许空 scope 且不得有产品改动。**scope** 仅允许在 proposed/authorized/in_progress/review_ready/review_fail 增删（`--add`/`--remove`、`--why`/`--by`，写 `scope_changed`）；blocked 须先 `unblock`，review_pass/done/cancelled 拒绝。
-- **start/verify** 实现并记录退出码、输出 sha256、工作树指纹；失败或超时保持 `in_progress`；`AGENT_UP_VERIFY_TIMEOUT`（默认 600s）超时杀进程组并记 `timed_out`。
+- **start** 记录实现者；非 record-only 票默认在主仓 `.worktrees/<id>` 创建/复用 worktree（`ticket/<id>` 分支）并写工单 `worktree` 字段；`--no-worktree` 或 record-only 保持单工作树。记录只写主工作树，产品根是票 worktree（无 worktree 则主树）。
+- **verify** `--by` 必须等于工单 implementer；在票 worktree 跑验证命令并记录退出码、输出 sha256、产品树指纹；失败或超时保持 `in_progress`；`AGENT_UP_VERIFY_TIMEOUT`（默认 600s）超时杀进程组并记 `timed_out`。
+- **handoff** 只读输出子代理派发文本：`handoff <id> --stage implementation|review --by <label>`，含主仓/CLI 路径、票 worktree/分支、目标/原因/范围/验收/验证命令与阶段指令；implementation 限 authorized/in_progress/review_fail 且已有 implementer 时必须同名，review 限 review_ready 且不得与实现者同名。主会话按此文本派发子代理，CLI 不启动子进程。
 - **review** 只由独立审查者执行（`--by` ≠ 实现者）；`record-only` 有产品改动时拒绝；不得自审。
-- **commit** 校验 `review_pass`、指纹一致与 scope 白名单；`record-only` 生成空提交并审计无产品路径。
+- **commit** 校验 `review_pass`、指纹一致与 scope 白名单；在票 worktree 生成白名单产品提交并合入 main（冲突 `decision-required`、abort 并恢复工作树变更），随后在主树做记录提交并标 `done`、默认移除 worktree（`--keep-worktree` 保留）；`record-only` 生成空提交并审计无产品路径。
 - **block**（记 `blocked_from` 且仍须满足原状态不变量，阻止后续流程）、**unblock**（恢复原状态）、**cancel**（`cancelled` 终态，拒绝后续命令且不得带 commit/`blocked_from` 记录）。
-- `facts/events.jsonl` 为哈希链账本（`seq`/`prev`/`hash` + `ticket_hash`）；不手改 `facts/` 状态文件。`brief`/`next` 恢复上下文；`doctor` 校验环境、一致性、账本链、最新 `ticket_hash`、事件引用缺失工单与 done 提交审计，异常非零。
+- `facts/events.jsonl` 为哈希链账本（`seq`/`prev`/`hash` + `ticket_hash`）；不手改 `facts/` 状态文件。`brief`/`next` 恢复上下文（含活跃票 worktree）；`doctor` 校验环境、一致性、活跃票 worktree 路径/分支、账本链、最新 `ticket_hash`、事件引用缺失工单与 done 提交审计，异常非零。
 
 ## v1 → v2 升级（由你执行）
 
@@ -43,7 +45,7 @@ description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始�
 
 ## 留痕位置
 
-- 工单 `facts/tickets/<id>.json`；事件账本 `facts/events.jsonl`（只追加哈希链）；进度 `facts/progress.md`（脚本生成）。
+- 工单 `facts/tickets/<id>.json`；事件账本 `facts/events.jsonl`（只追加哈希链）；进度 `facts/progress.md`（脚本生成）；票 worktree 位于 `.worktrees/<id>`（产品改动，不写记录）。
 scope/指纹仅排除 v2 记录路径与 `.agent-up/state.lock`；`facts/` 其他文件照常受 scope 检查。
 
 ## 停止条件
