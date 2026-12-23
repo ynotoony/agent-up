@@ -27,7 +27,7 @@ description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始�
 - **verify** `--by` 必须等于工单 implementer；在票 worktree 跑验证命令并记录退出码、输出 sha256、产品树指纹；失败或超时保持 `in_progress`；`AGENT_UP_VERIFY_TIMEOUT`（默认 600s）超时杀进程组并记 `timed_out`。
 - **handoff** 只读输出子代理派发文本：`handoff <id> --stage implementation|review --by <label>`，含主仓/CLI 路径、票 worktree/分支、目标/原因/范围/验收/验证命令与阶段指令；implementation 限 authorized/in_progress/review_fail 且已有 implementer 时必须同名，review 限 review_ready 且不得与实现者同名。主会话按此文本派发子代理，CLI 不启动子进程。
 - **review** 只由独立审查者执行（`--by` ≠ 实现者）；`record-only` 有产品改动时拒绝；不得自审。
-- **commit** 校验 `review_pass`、指纹一致与 scope 白名单；在票 worktree 生成白名单产品提交并合入 main（冲突 `decision-required`、abort 并恢复工作树变更），随后在主树做记录提交并标 `done`、默认移除 worktree（`--keep-worktree` 保留）；`record-only` 生成空提交并审计无产品路径。
+- **commit** 校验 `review_pass`、指纹一致与 scope 白名单；在票 worktree 生成白名单产品提交并合入 main（冲突 `decision-required`、abort 并恢复工作树变更），随后在主树做记录提交并标 `done`、默认移除 worktree 并删除 `ticket/<id>` 分支（`--keep-worktree` 两者都保留）；`record-only` 生成空提交并审计无产品路径。
 - **block**（记 `blocked_from` 且仍须满足原状态不变量，阻止后续流程）、**unblock**（恢复原状态）、**cancel**（`cancelled` 终态，拒绝后续命令且不得带 commit/`blocked_from` 记录）。
 - `facts/events.jsonl` 为哈希链账本（`seq`/`prev`/`hash` + `ticket_hash`）；不手改 `facts/` 状态文件。`brief`/`next` 恢复上下文（含活跃票 worktree）；`doctor` 校验环境、一致性、活跃票 worktree 路径/分支、账本链、最新 `ticket_hash`、事件引用缺失工单与 done 提交审计，异常非零。
 

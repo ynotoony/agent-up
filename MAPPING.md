@@ -61,5 +61,5 @@
 
 | 能力 | v2 实现 | 与 v1 关系 |
 | --- | --- | --- |
-| 每票 worktree | `start` 默认创建/复用 `.worktrees/<id>`（`ticket/<id>` 分支），`verify`/`review`/`commit` 针对产品树，记录留主工作树，`commit` 合入 main 并清理；`start --no-worktree` 保持单树 | v1 worktree 脚本栈（备料单/sparse 栅栏/合并）已明确退役，v2 用单 CLI 重建隔离层 |
+| 每票 worktree | `start` 默认创建/复用 `.worktrees/<id>`（`ticket/<id>` 分支），`verify`/`review`/`commit` 针对产品树，记录留主工作树，`commit` 合入 main 并默认清理 worktree 与票分支（`--keep-worktree` 保留两者）；`start --no-worktree` 保持单树 | v1 worktree 脚本栈（备料单/sparse 栅栏/合并）已明确退役，v2 用单 CLI 重建隔离层 |
 | subagent 派发 | 只读 `handoff <id> --stage implementation\|review --by <label>` 生成确定性派发文本；`verify --by` 绑定 implementer，审查者标签不同 | v1 `contract-build`/prompt/schema/worker 栈已明确退役，v2 以单条 CLI 命令替代 |

@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## v2.4.0 — 2026-12-23
+
+- `commit` 默认在移除票 worktree 成功后执行 `git branch -d` 自动删除已合入的 `ticket/<id>` 分支：成功打印 `removed branch: <branch>`，失败打印 `note:` 不影响 `done` 与记录提交；`--keep-worktree` 同时保留 worktree 与分支，`--no-worktree` / `record-only` 行为不变。同步更新 SPEC/README/SKILL/MAPPING、模板与根 `AGENTS.md`，回归断言覆盖默认删分支、`--keep-worktree` 保留分支与并行票分支清理。
+
 ## v2.3.1 — 2026-12-23
 
 - 纯文档补充（不改 CLI 行为）：`SKILL.md` 与 `README.md` 补齐 v2→v2 日常更新说明——`upgrade`/「升级」同时覆盖 v1→v2 迁移与 v2→v2 更新（同步 `.agent-up/agent-up`、`.agent-up/templates/` 与 `AGENTS.md`/`rules.md`），写明 dry-run 报告、用户确认后 `--confirm`、前置 git 干净提交、`AGENTS.md`/`rules.md` 与模板不一致时整文件覆盖并备份原件到 `.agent-up/backup-v1/<UTC>/`、`project.md` 保留不覆盖，以及 `.agent-up/backup-v1/` 不被 `.agent-up/.gitignore` 默认忽略、升级后需检查 diff 并自行决定提交或清理备份。

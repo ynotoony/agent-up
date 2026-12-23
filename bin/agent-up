@@ -1760,6 +1760,17 @@ def cmd_commit(args):
         remove_proc = git(repo, ["worktree", "remove", str(wt_path)], check=False)
         if remove_proc.returncode == 0:
             print("removed worktree: %s" % worktree.get("path"))
+            branch = worktree.get("branch")
+            if isinstance(branch, str) and branch:
+                branch_proc = git(repo, ["branch", "-d", branch], check=False)
+                if branch_proc.returncode == 0:
+                    print("removed branch: %s" % branch)
+                else:
+                    detail = branch_proc.stderr.decode("utf-8", "replace").strip()
+                    print(
+                        "note: branch left at %s (%s)"
+                        % (branch, detail or "exit %d" % branch_proc.returncode)
+                    )
         else:
             detail = remove_proc.stderr.decode("utf-8", "replace").strip()
             print(
@@ -2831,7 +2842,7 @@ def build_parser():
         "--keep-worktree",
         action="store_true",
         dest="keep_worktree",
-        help="keep the ticket worktree after merging and recording",
+        help="keep the ticket worktree and its branch after merging and recording",
     )
 
     sp = sub.add_parser("scope", help="add/remove scope paths before review_pass")
