@@ -1,6 +1,6 @@
 ---
 name: agent-up
-description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始化项目（AGENTS.md、rules.md、project.md 与 CLI）；带 upgrade 参数时把 v1 项目升级到 v2；日常按工单流程实现、验证、独立审查与提交。
+description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始化项目（AGENTS.md、rules.md、project.md 与 CLI）；带 upgrade 参数时做 v1→v2 迁移或 v2→v2 日常更新（更新 CLI 与模板/AGENTS.md/rules.md）；日常按工单流程实现、验证、独立审查与提交。
 ---
 
 # agent-up v2
@@ -9,7 +9,7 @@ description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始�
 
 ## 调用方式
 
-- 无参数/“初始化”→初始化；`upgrade`/“升级”→v1→v2；已有骨架+需求→工作流程。
+- 无参数/“初始化”→初始化；`upgrade`/“升级”→升级（有 v1 标记走 v1→v2 迁移，已是 v2 骨架走 v2→v2 日常更新）；已有骨架+需求→工作流程。
 
 ## 初始化（由你执行）
 
@@ -38,6 +38,16 @@ description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始�
 1. 包入口/安装副本 dry-run：`bin/agent-up upgrade --migrate-v2 --target <repo>`（零写入），报告写入/备份/退役、`project/` 与冲突；**等用户确认**。
 2. `--confirm`：冲突预检（目标已存在则退 1 且零写入），移动失败回滚；差异 `AGENTS.md`/`rules.md`/`.agent-up/agent-up`/`.agent-up/templates/*` 备份到 `.agent-up/backup-v1/<UTC>/` 再更新；`project.md`/`.agent-up/.gitignore` 缺失才建（不同不覆盖）；v1 路径（`rules/`、`facts/requirements/`、`facts/project/`、`facts/README.md`、`.zcode/`、`.githooks/`、`delivery.rules`）原样移到 `retired/v1/<同路径>` 并写 README，不删除；`project/` 保留、提示 `--retire-project`（加 flag 才移入 `retired/v1/project`）；`.githooks` 移动提示 unset `core.hooksPath`；幂等。
 3. 完成后跑 `.agent-up/agent-up doctor` 报告结果与备份位置。
+
+## v2 → v2 日常更新（由你执行）
+
+已是 v2 骨架的项目同步新版 CLI 与模板/文档（更新 `.agent-up/agent-up`、`.agent-up/templates/`、`AGENTS.md`/`rules.md`）时走同一 `upgrade --migrate-v2` 命令，不会重复退役已不存在的 v1 路径：
+
+1. 前置 git 干净提交：先确认目标仓工作区干净、已有改动已提交（`git status`），让升级后的覆盖与备份可通过 `git diff` 清楚核对。
+2. 先 dry-run（零写入）再确认：用新版包入口 `bin/agent-up upgrade --migrate-v2 --target <repo>` 跑 dry-run，把计划逐项报告给用户（写入/跳过/备份后覆盖/保留清单），**等用户确认**后再加 `--confirm` 执行：`bin/agent-up upgrade --migrate-v2 --target <repo> --confirm`。若已安装 `.agent-up/agent-up` 且就是要用该副本自更新，也可用 `<repo>/.agent-up/agent-up upgrade --migrate-v2 --target <repo> --confirm`（注意 CLI 更新源是正在执行的脚本自身，跨版本升级优先用新版包的 `bin/agent-up`）。
+3. 覆盖与备份语义：`AGENTS.md`、`rules.md` 与当前模板逐字节一致时跳过（`skip-identical`），不一致时**整文件覆盖为模板内容**，原件先备份到 `.agent-up/backup-v1/<UTC时间戳>/`（如 `.agent-up/backup-v1/<UTC时间戳>/AGENTS.md`、`rules.md`）；`.agent-up/agent-up` 与 `.agent-up/templates/` 三个模板按差异备份后更新；`project.md` 已存在则保留不覆盖（`keep-existing`，缺失才创建）；`.agent-up/.gitignore` 已存在且内容不同也保留不覆盖。
+4. 备份目录不被默认忽略：`.agent-up/.gitignore` 只忽略 `state.lock`，**不忽略 `.agent-up/backup-v1/`**，因此升级后 `git status` 会出现备份文件。
+5. 收尾检查：跑 `.agent-up/agent-up doctor` 并检查 `git diff`/`git status`；提醒用户 `AGENTS.md`/`rules.md` 的本地修改已被模板覆盖（可从备份找回合并），由用户自行决定把更新（及备份）提交进 git，还是清理/删除 `.agent-up/backup-v1/` 备份。
 
 ## 五条底线
 

@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## v2.3.1 — 2026-12-23
+
+- 纯文档补充（不改 CLI 行为）：`SKILL.md` 与 `README.md` 补齐 v2→v2 日常更新说明——`upgrade`/「升级」同时覆盖 v1→v2 迁移与 v2→v2 更新（同步 `.agent-up/agent-up`、`.agent-up/templates/` 与 `AGENTS.md`/`rules.md`），写明 dry-run 报告、用户确认后 `--confirm`、前置 git 干净提交、`AGENTS.md`/`rules.md` 与模板不一致时整文件覆盖并备份原件到 `.agent-up/backup-v1/<UTC>/`、`project.md` 保留不覆盖，以及 `.agent-up/backup-v1/` 不被 `.agent-up/.gitignore` 默认忽略、升级后需检查 diff 并自行决定提交或清理备份。
+
 ## v2.3.0 — 2026-12-22
 
 - 每票 worktree：`start` 对非 record-only 票默认创建/复用主仓 `.worktrees/<id>`（`ticket/<id>` 分支），在工单写入 `worktree {path,branch,base_sha}`；`start --no-worktree` 或 record-only 保持单工作树旧行为。记录根固定为主工作树（`facts/`、事件账本、进度与 `.agent-up/state.lock` 只写主根），产品根为票 worktree；`.worktrees/` 经 git common dir 的 `info/exclude` 忽略。

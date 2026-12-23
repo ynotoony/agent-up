@@ -10,8 +10,9 @@ Agent Up 是给 AI Agent 项目用的最小工作流脚手架。它不生成业�
 
 - **新项目 / 接入项目**：调用 `agent-up`（Kimi Code 里就是 `/agent-up`）
 - **已有 v1 项目升级到 v2**：调用 `agent-up` 并带上参数 `upgrade`（即 `/agent-up upgrade`）
+- **已有 v2 项目日常更新（v2 → v2）**：同样调用 `agent-up upgrade`，更新 `.agent-up/agent-up`、`.agent-up/templates/` 与 `AGENTS.md`/`rules.md`
 
-不用斜杠命令的 Agent 就说「用 agent-up 初始化这个项目」或「用 agent-up 把项目升级到 v2」。后续的初始化、建工单、验证、独立审查、提交、迁移都由 Agent 按 [`SKILL.md`](SKILL.md) 自己完成，你只负责授权和拍板。
+不用斜杠命令的 Agent 就说「用 agent-up 初始化这个项目」「用 agent-up 把项目升级到 v2」或「用 agent-up 更新这个 v2 项目」。后续的初始化、建工单、验证、独立审查、提交、迁移与日常更新都由 Agent 按 [`SKILL.md`](SKILL.md) 自己完成，你只负责授权和拍板。
 
 ## Agent 会做什么
 
@@ -67,6 +68,22 @@ scope 与产品树指纹只排除这三类 v2 记录路径以及内部的 `.agen
 - 若移动了 `.githooks`，输出会提示：如 git 的 `core.hooksPath` 指向 `.githooks`，请由用户自行 unset。
 - 重复执行幂等（源路径已移走且目标已存在不算冲突），不产生额外备份；完成后跑 `.agent-up/agent-up doctor` 并报告结果与备份位置。
 
+## v2 → v2 日常更新
+
+已经是 v2 骨架的项目要同步新版 CLI、模板和入口文档时，也用 `upgrade --migrate-v2`（`/agent-up upgrade`）：
+
+1. 前置先做一次干净的 git 提交（工作区无未提交改动），方便升级后核对 diff。
+2. 先跑 dry-run（零写入）看报告，确认无误后再加 `--confirm`：
+   - dry-run：`bin/agent-up upgrade --migrate-v2 --target <repo>`
+   - 确认执行：`bin/agent-up upgrade --migrate-v2 --target <repo> --confirm`
+   - 若已安装 `.agent-up/agent-up`，也可用 `<repo>/.agent-up/agent-up upgrade --migrate-v2 --target <repo> --confirm`（CLI 以被执行的脚本自身为更新源，升级到新版本建议用新版包的 `bin/agent-up`）。
+3. 覆盖与保留规则：
+   - `.agent-up/agent-up` 更新为新版 CLI，`.agent-up/templates/` 下三个模板同步更新（有差异时同样先备份再写）。
+   - `AGENTS.md`、`rules.md` 与模板逐字节相同时跳过（`skip-identical`）；不同时**整文件覆盖为模板内容**，原文件先备份到 `.agent-up/backup-v1/<UTC时间戳>/`（例如 `.agent-up/backup-v1/<UTC时间戳>/AGENTS.md`）。
+   - `project.md` 已存在则保留不覆盖（`keep-existing`），缺失才创建；`.agent-up/.gitignore` 已存在且不同也不覆盖。
+4. 备份会出现在 git 里：`.agent-up/.gitignore` 只忽略 `state.lock`，不忽略 `backup-v1/`（即 `.agent-up/backup-v1/`）。
+5. 升级后检查与提交：运行 `.agent-up/agent-up doctor`，并用 `git status` / `git diff` 核对改动（特别是 `AGENTS.md`/`rules.md` 的本地修改被模板覆盖的部分，需要的话从备份找回合并）；随后由你自行决定提交更新（以及是否把备份一起提交留存），或删除/清理 `.agent-up/backup-v1/` 备份。
+
 ## v1 → v2 变化
 
 - 取消角色合同、九字段规则块、规则索引、产物登记表、三车道与复杂度/Profile 评估。
@@ -77,7 +94,7 @@ scope 与产品树指纹只排除这三类 v2 记录路径以及内部的 `.agen
 
 ## 包内文件
 
-- `SKILL.md` —— Agent 执行手册（初始化、工作流程、v1 → v2 升级、停止条件）
+- `SKILL.md` —— Agent 执行手册（初始化、工作流程、v1 → v2 升级、v2 → v2 日常更新、停止条件）
 - `SPEC.md` —— v2 一页契约
 - `MAPPING.md` —— v1 → v2 承接对照表
 - `PILOT.md` —— 3 个真实任务试跑记录与指标
