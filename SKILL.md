@@ -1,63 +1,53 @@
 ---
 name: agent-up
-description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始化项目（AGENTS.md、rules.md、project.md 与 CLI）；带 upgrade 参数时做 v1→v2 迁移或 v2→v2 日常更新（更新 CLI 与模板/AGENTS.md/rules.md）；日常按工单流程实现、验证、独立审查与提交。
+description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始化项目（AGENTS.md、rules.md、project.md 与 CLI）；带 upgrade 参数时做 v1→v2 迁移或 v2→v2 日常更新（更新 CLI 与模板，默认保留本地 AGENTS.md/rules.md/project.md）；日常按工单流程实现、验证、独立审查与提交。
 ---
 
 # agent-up v2
 
-最小工作流骨架：**文件 = 留痕**（工单、事件账本、进度视图）、**脚本 = 机制**（互斥锁、环境预检、状态机、哈希链、白名单提交、校验）、**规则 = 仅不可机检的判断**（`rules.md` 五条底线）。状态写入只走 CLI；`.agent-up/agent-up` 自带模板可独立运行。
+最小工作流骨架：**文件 = 留痕**（工单、事件账本、进度视图、验证日志）、**脚本 = 机制**（状态机、互斥锁、指纹、账本哈希链、提交与校验）、**规则 = 仅不可机检的五条底线**（`rules.md`）。状态写入只走 CLI，不手改 `facts/` 或 `.agent-up/` 安装副本。运行环境：**Python 3（POSIX 平台，仅标准库，含 `fcntl`）+ git + sh**，支持 Linux/macOS；原生 Windows 不支持（`help`/`--help` 可用）。
 
-## 调用方式
+## 调用路由
 
-- 无参数/“初始化”→初始化；`upgrade`/“升级”→升级（有 v1 标记走 v1→v2 迁移，已是 v2 骨架走 v2→v2 日常更新）；已有骨架+需求→工作流程。
+- 无参数 / 「初始化」→ `init`；目标已有 v1 治理标记时 `init` 会拒绝并指向升级。
+- `upgrade` / 「升级」→ `upgrade --migrate-v2`：检测到 v1 治理路径即 v1→v2 迁移（含退役移动），已是 v2 骨架则做 v2→v2 日常更新；两者共用同一命令与覆盖/保留规则。
+- 已有骨架 + 需求 → 日常工单流程。
 
 ## 初始化（由你执行）
 
-1. 确认目标仓库；`init` 不覆盖已有文件。目标含 v1 标记（`rules/core.md`、`rules/project.md`、`facts/requirements/tickets`）会拒绝写入并指向 `upgrade --migrate-v2`。
-2. 执行 `bin/agent-up init --target <repo>` 或已安装 `.agent-up/agent-up init --target <repo>`：写入 `AGENTS.md`、`rules.md`、`project.md`，安装 CLI 到 `.agent-up/agent-up`、模板到 `.agent-up/templates/`，创建忽略 `state.lock` 的 `.agent-up/.gitignore`。
-3. 读取生成文件并补全 `project.md`（未知写 `【待定：…】`），报告结果与下一步。
+1. 确认目标仓库并检查 `git status`；`init` 永不覆盖已有文件。目标含 v1 标记（`rules/core.md`、`rules/project.md`、`facts/requirements/tickets`）时停止并走升级。
+2. 执行包入口 `bin/agent-up init --target <repo>`（或已安装的 `<repo>/.agent-up/agent-up init --target <repo>`）。它会写入缺失的 `AGENTS.md`、`rules.md`、`project.md`，安装 `.agent-up/agent-up` 与 `.agent-up/templates/` 三个模板，并创建只忽略 `state.lock` 的 `.agent-up/.gitignore`（已有不同内容保留不覆盖）。
+3. 读取生成文件，按实际项目事实补全 `project.md`；未知事实按底线第 2 条如实标注并向用户确认。按 CLI 尾部提示先提交种子文件，再开第一张票。
 
-## 工作流程（由你驱动）
+## 日常工作流（由你驱动）
 
-`.agent-up/agent-up open → authorize → start → verify → review → commit → done`；`.agent-up/agent-up next <id>` 给唯一下一步（`done`/`cancelled` 输出 `none`）。
+日常流程入口在目标仓 `AGENTS.md`，底线在 `rules.md`，技术栈/测试/目录约定在 `project.md`；各子命令参数与当前门禁以 `.agent-up/agent-up <cmd> --help` 和 `.agent-up/agent-up next <id>` 为准。主链路为 `open`（可加 `--authorize NOTE` 一步授权，否则 `authorize`）→ `start`（默认建票 worktree，`--no-worktree` 单树）→ 改代码 → `verify` → 独立审查 `review --by <NAME> --verdict pass|fail`（`--by` 必填且 ≠ implementer）→ `commit`。出错或改主意用 `edit`/`note`，接手用 `brief`/`next`，自检用 `doctor`；子代理派发用纯只读的 `handoff` 文本，由主会话交给宿主创建子代理。`scope` 默认允许为空、越界只告警并记入 `out_of_scope`，`open --strict-scope` 才启用硬白名单。
 
-- 仅支持 POSIX（Linux/macOS）+ git + sh（原生 Windows/非 POSIX 入口退出 2，`help`/`--help` 可用）。状态命令持 `.agent-up/state.lock` 锁；预检 `git`/`sh`/目录可写与 git 身份（`user.name`/`user.email` 缺失退出 2 并给配置提示）；语义变化与新产物先经用户授权再 `authorize`。
-- **open** 记范围与可判定验收；`--record-only` 工单允许空 scope 且不得有产品改动。**scope** 仅允许在 proposed/authorized/in_progress/review_ready/review_fail 增删（`--add`/`--remove`、`--why`/`--by`，写 `scope_changed`）；blocked 须先 `unblock`，review_pass/done/cancelled 拒绝。
-- **start** 记录实现者；非 record-only 票默认在主仓 `.worktrees/<id>` 创建/复用 worktree（`ticket/<id>` 分支）并写工单 `worktree` 字段；`--no-worktree` 或 record-only 保持单工作树。记录只写主工作树，产品根是票 worktree（无 worktree 则主树）。
-- **verify** `--by` 必须等于工单 implementer；在票 worktree 跑验证命令并记录退出码、输出 sha256、产品树指纹；失败或超时保持 `in_progress`；`AGENT_UP_VERIFY_TIMEOUT`（默认 600s）超时杀进程组并记 `timed_out`。
-- **handoff** 只读输出子代理派发文本：`handoff <id> --stage implementation|review --by <label>`，含主仓/CLI 路径、票 worktree/分支、目标/原因/范围/验收/验证命令与阶段指令；implementation 限 authorized/in_progress/review_fail 且已有 implementer 时必须同名，review 限 review_ready 且不得与实现者同名。主会话按此文本派发子代理，CLI 不启动子进程。
-- **review** 只由独立审查者执行（`--by` ≠ 实现者）；`record-only` 有产品改动时拒绝；不得自审。
-- **commit** 校验 `review_pass`、指纹一致与 scope 白名单；在票 worktree 生成白名单产品提交并合入 main（冲突 `decision-required`、abort 并恢复工作树变更），随后在主树做记录提交并标 `done`、默认移除 worktree 并删除 `ticket/<id>` 分支（`--keep-worktree` 两者都保留）；`record-only` 生成空提交并审计无产品路径。
-- **block**（记 `blocked_from` 且仍须满足原状态不变量，阻止后续流程）、**unblock**（恢复原状态）、**cancel**（`cancelled` 终态，拒绝后续命令且不得带 commit/`blocked_from` 记录）。
-- `facts/events.jsonl` 为哈希链账本（`seq`/`prev`/`hash` + `ticket_hash`）；不手改 `facts/` 状态文件。`brief`/`next` 恢复上下文（含活跃票 worktree）；`doctor` 校验环境、一致性、活跃票 worktree 路径/分支、账本链、最新 `ticket_hash`、事件引用缺失工单与 done 提交审计，异常非零。
+## 升级总则（v1→v2 与 v2→v2 共用）
 
-## v1 → v2 升级（由你执行）
+两类升级都必须先 **dry-run → 向用户报告并等确认 → 加 `--confirm` 执行**，不得跳过确认：
 
-有 v1 标记时：
+1. dry-run（不加 `--confirm`）零写入，报告逐条使用 `would-create`（缺失将创建）、`keep-existing`（已存在保留）、`skip-identical`（一致跳过）、`backup-write`（将备份后覆盖）以及 `retire` / `conflict` 计划。有任何退役目的地冲突时退出 1 且不写入。
+2. 本地文档默认保留：`AGENTS.md`、`rules.md` 与 `project.md` 已存在时一律 `keep-existing`（即使与模板不同也不覆盖、不备份），缺失才 `create`。只有显式加 `--overwrite-docs` 时，`AGENTS.md`/`rules.md` 才恢复“相同 `skip-identical`、不同先备份再整文件覆盖”的行为；`project.md` 始终保留。
+3. `.agent-up/agent-up` 与 `.agent-up/templates/` 三个模板不受 `--overwrite-docs` 影响：缺失创建、相同跳过、不同先备份到 `.agent-up/backup-v1/<UTC>/` 再更新。CLI 更新源固定是**正在执行的脚本自身**，跨版本升级应运行新版包的 `bin/agent-up`。
+4. `.agent-up/.gitignore` 缺失时创建（内容 `state.lock`），已存在且不同则保留不覆盖；`retired/v1/README.md` 缺失才创建。
+5. 幂等与备份可见性：重复执行无 `--overwrite-docs` 的更新不会产生新写入或新备份；`--overwrite-docs` 第二次执行也会 `skip-identical`。`.agent-up/.gitignore` 只忽略 `state.lock`，不忽略 `backup-v1/`——备份目录只在实际发生备份后出现，出现后会在 `git status` 中显示。
 
-1. 包入口/安装副本 dry-run：`bin/agent-up upgrade --migrate-v2 --target <repo>`（零写入），报告写入/备份/退役、`project/` 与冲突；**等用户确认**。
-2. `--confirm`：冲突预检（目标已存在则退 1 且零写入），移动失败回滚；差异 `AGENTS.md`/`rules.md`/`.agent-up/agent-up`/`.agent-up/templates/*` 备份到 `.agent-up/backup-v1/<UTC>/` 再更新；`project.md`/`.agent-up/.gitignore` 缺失才建（不同不覆盖）；v1 路径（`rules/`、`facts/requirements/`、`facts/project/`、`facts/README.md`、`.zcode/`、`.githooks/`、`delivery.rules`）原样移到 `retired/v1/<同路径>` 并写 README，不删除；`project/` 保留、提示 `--retire-project`（加 flag 才移入 `retired/v1/project`）；`.githooks` 移动提示 unset `core.hooksPath`；幂等。
-3. 完成后跑 `.agent-up/agent-up doctor` 报告结果与备份位置。
+## v1 → v2 迁移补充
 
-## v2 → v2 日常更新（由你执行）
+- dry-run：`bin/agent-up upgrade --migrate-v2 --target <repo>`；确认后加 `--confirm`。确认执行在任何写入前预检全部 `retired/v1/...` 目的地冲突，移动失败会回滚已移动项，不删除旧数据。
+- v1 治理路径 `rules/`、`facts/requirements/`、`facts/project/`、`facts/README.md`、`.zcode/`、`.githooks/`、`delivery.rules` 原样移到 `retired/v1/<同路径>` 并生成冻结只读 README；移动了 `.githooks` 时按提示处理 git `core.hooksPath`。
+- v1 seed `project/`（`project/README.md` 或 `project/rules.md`）默认保留并提示 `--retire-project`；只有加该 flag 才移入 `retired/v1/project`。
+- 收尾运行 `.agent-up/agent-up doctor` 并报告迁移、保留与备份情况（仅在有覆盖备份时给出备份路径）。
 
-已是 v2 骨架的项目同步新版 CLI 与模板/文档（更新 `.agent-up/agent-up`、`.agent-up/templates/`、`AGENTS.md`/`rules.md`）时走同一 `upgrade --migrate-v2` 命令，不会重复退役已不存在的 v1 路径：
+## v2 → v2 日常更新补充
 
-1. 前置 git 干净提交：先确认目标仓工作区干净、已有改动已提交（`git status`），让升级后的覆盖与备份可通过 `git diff` 清楚核对。
-2. 先 dry-run（零写入）再确认：用新版包入口 `bin/agent-up upgrade --migrate-v2 --target <repo>` 跑 dry-run，把计划逐项报告给用户（写入/跳过/备份后覆盖/保留清单），**等用户确认**后再加 `--confirm` 执行：`bin/agent-up upgrade --migrate-v2 --target <repo> --confirm`。若已安装 `.agent-up/agent-up` 且就是要用该副本自更新，也可用 `<repo>/.agent-up/agent-up upgrade --migrate-v2 --target <repo> --confirm`（注意 CLI 更新源是正在执行的脚本自身，跨版本升级优先用新版包的 `bin/agent-up`）。
-3. 覆盖与备份语义：`AGENTS.md`、`rules.md` 与当前模板逐字节一致时跳过（`skip-identical`），不一致时**整文件覆盖为模板内容**，原件先备份到 `.agent-up/backup-v1/<UTC时间戳>/`（如 `.agent-up/backup-v1/<UTC时间戳>/AGENTS.md`、`rules.md`）；`.agent-up/agent-up` 与 `.agent-up/templates/` 三个模板按差异备份后更新；`project.md` 已存在则保留不覆盖（`keep-existing`，缺失才创建）；`.agent-up/.gitignore` 已存在且内容不同也保留不覆盖。
-4. 备份目录不被默认忽略：`.agent-up/.gitignore` 只忽略 `state.lock`，**不忽略 `.agent-up/backup-v1/`**，因此升级后 `git status` 会出现备份文件。
-5. 收尾检查：跑 `.agent-up/agent-up doctor` 并检查 `git diff`/`git status`；提醒用户 `AGENTS.md`/`rules.md` 的本地修改已被模板覆盖（可从备份找回合并），由用户自行决定把更新（及备份）提交进 git，还是清理/删除 `.agent-up/backup-v1/` 备份。
+1. 建议先让用户提交或收好现有未提交改动，保持 `git status` 干净以便核对升级 diff。
+2. 用新版包入口跑 dry-run 并报告：`bin/agent-up upgrade --migrate-v2 --target <repo>`。把默认保留 `AGENTS.md`/`rules.md`/`project.md`、更新 CLI/模板及是否显式使用 `--overwrite-docs` 向用户说明，等确认后执行 `--confirm`。
+3. 若只是用目标仓当前安装副本自更新，也可执行 `<repo>/.agent-up/agent-up upgrade --migrate-v2 --target <repo> --confirm`（同样默认保留本地文档；模板源取安装副本旁的 `.agent-up/templates/`，因此跨版本升级优先用新版包入口）。
+4. 收尾跑 `.agent-up/agent-up doctor` 与 `git status`/`git diff`：默认只需核对 CLI 与模板更新；用了 `--overwrite-docs` 时若发生覆盖，提醒用户可从 `.agent-up/backup-v1/<UTC>/` 找回本地修改，由用户决定提交或清理备份。
 
-## 五条底线
+## 留痕与停止条件
 
-见目标仓 `rules.md`：授权先于语义变化与新产物；不编造事实（`【待定：…】`）；权威冲突即停；不删不盖、破坏性操作单独授权；完成 = 脚本验证记录 + 独立审查通过（审查者 ≠ 实现者）。
-
-## 留痕位置
-
-- 工单 `facts/tickets/<id>.json`；事件账本 `facts/events.jsonl`（只追加哈希链）；进度 `facts/progress.md`（脚本生成）；票 worktree 位于 `.worktrees/<id>`（产品改动，不写记录）。
-scope/指纹仅排除 v2 记录路径与 `.agent-up/state.lock`；`facts/` 其他文件照常受 scope 检查。
-
-## 停止条件
-
-未授权、冲突、验证失败、越 scope、审查/指纹不一致、环境预检失败时停下报告，不绕过门禁、不扩范围。
+- 留痕：工单 `facts/tickets/<id>.json`、只追加哈希链账本 `facts/events.jsonl`、脚本生成的 `facts/progress.md`、验证日志 `facts/runs/<id>-<seq>.log`；以上均只写主工作树。票 worktree 位于 `.worktrees/<id>/` 只承载产品改动。
+- 未获授权、退役/合并冲突、验证失败、strict-scope 越界、审查/指纹不一致或环境预检失败时停下报告，不绕过门禁，不手改 `facts/`。

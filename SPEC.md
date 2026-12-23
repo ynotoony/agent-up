@@ -1,74 +1,82 @@
 # agent-up v2 契约（一页）
 
-**目标形态**：文件 = 留痕（工单/账本/视图）；脚本 = 机制（状态流转、哈希、白名单、追加、生成、校验）；规则 = 只有机器判不了的判断契约。没有第四层。
+**目标形态**：文件 = 留痕（工单/账本/进度/日志）；脚本 = 机制（状态流转、哈希、提交、追加、生成、校验）；规则 = 仅机器判不了的 5 条底线。没有第四层。
 
-## 底线规则（仅 5 条，见 `rules.md`）
+## 底线规则（5 条，见 `rules.md`）
 
-1. 语义变化与新产物先经用户授权；授权范围内的机械写入不再重问。
-2. 不编造事实：未知写 `【待定：…】` 并向用户确认。
+1. 语义变化与新产物先经用户授权；已有授权范围内的机械写入不再重问。
+2. 不编造事实：未知如实标注（如 【待定：…】）并向用户确认。
 3. 权威冲突时停下：报双方、给选项、等裁决。
 4. 不删除、不覆盖他人内容；破坏性操作须单独授权。
-5. 完成 = 脚本落下验证记录与独立审查通过；审查者不得是实现者。
+5. 完成 = 脚本落下的验证记录与独立审查通过；审查者不得是实现者。
 
 ## 命令表
 
-目标仓内统一以 `.agent-up/agent-up <command>` 调用（`init` 自动安装该可执行副本）。
+目标仓内统一以 `.agent-up/agent-up <command>` 调用（`init` 安装该可执行副本与 `.agent-up/templates/`）。各命令完整选项以 `agent-up <cmd> --help` 与当前实现为准。
 
-| 命令 | 作用 | 状态流转 / 产物 |
+| 命令 | 契约要点 | 状态流转 / 事件 |
 | --- | --- | --- |
-| `.agent-up/agent-up init [--target DIR]` | 播种 `AGENTS.md`、`rules.md`、`project.md`，安装 CLI 到 `.agent-up/agent-up`、复制模板到 `.agent-up/templates/` 并写入 `.agent-up/.gitignore`（忽略 `state.lock`）（CLI/模板缺失复制、相同跳过、不同保留不覆盖）；目标含 v1 标记时拒绝写入并指向 `upgrade --migrate-v2` | 幂等；`--target` 可用已安装副本执行 |
-| `.agent-up/agent-up open <id> --goal --why [--scope ...] --accept --verify [--record-only]` | 建工单（AC1..ACn，UTC 时间）；普通工单要求非空 scope；`--record-only` 可省略 scope（默认 `[]`）并禁止产品改动 | → proposed；工单 JSON + 事件 |
-| `.agent-up/agent-up authorize <id> --by --note` | 记录用户授权 | proposed → authorized |
-| `.agent-up/agent-up start <id> --by [--no-worktree]` | 记录实现者；非 record-only 默认在主仓 `.worktrees/<id>` 创建/复用 worktree（`ticket/<id>` 分支，`.git/info/exclude` 忽略 `.worktrees/`）并写入工单 `worktree`；`--no-worktree` 或 record-only 保持单工作树 | authorized → in_progress |
-| `.agent-up/agent-up verify <id> --by` | `--by` 必须等于工单 `implementer`；在票 worktree（无 worktree 则主工作树）`sh -c` 逐条跑验证命令（独立进程组，记退出码/输出 sha256/产品树指纹）；`AGENT_UP_VERIFY_TIMEOUT` 正数秒默认 600，非法值 exit 2；超时杀进程组并记 `timed_out: true`、`exit_code: 124`、`ok: false` | 全 0 → review_ready；否则保持 in_progress，exit 1 |
-| `.agent-up/agent-up review <id> --by --verdict pass\|fail [--finding]` | 独立审查；pass 要求产品树指纹匹配、审查者≠实现者、改动全在 scope（改名计旧+新路径）；record-only 要求 v2 记录路径外无改动 | → review_pass / review_fail |
-| `.agent-up/agent-up commit <id> --message [--keep-worktree]` | 校验 review_pass、产品树指纹一致、scope 白名单；在票 worktree 做白名单产品提交（临时索引，支持改名/删除）并合入 main（优先 ff，main 已前进则 no-ff；冲突 abort 并把工作树变更回滚为未提交后 `decision-required`），随后在主工作树做记录提交并纳入全部 `facts/tickets/*.json` 及事件/进度；record-only 要求无产品改动并生成同树空提交；默认移除已合入的票 worktree 并用 `git branch -d` 删除票分支（`--keep-worktree` 两者都保留） | → done；记录提交 `chore(records): <id>` |
-| `.agent-up/agent-up scope <id> --add PATH[,PATH...] --remove PATH[,PATH...] --why TEXT --by NAME` | 在 scope 增删路径（可重复/逗号，归一化并拒绝绝对/`..`；删除不存在或结果为空即拒；仅 proposed/authorized/in_progress/review_ready/review_fail；blocked 须先 unblock；review_pass/done/cancelled/未知拒绝；不改状态） | 保存工单并追加 `scope_changed` 事件 |
-| `.agent-up/agent-up block <id> --reason TEXT --by NAME` | 阻塞工单（允许 proposed..review_pass），记录 `blocked_from` | → blocked；追加 `blocked` 事件；阻塞期间后续状态命令拒绝 |
-| `.agent-up/agent-up unblock <id> --by NAME` | 从 blocked 恢复 `blocked_from` 并移除该键；缺失/非法即报错 | → 原状态；追加 `unblocked` 事件 |
-| `.agent-up/agent-up cancel <id> --reason TEXT --by NAME` | 取消非终态工单（含 blocked；拒绝 done/cancelled），清除 `blocked_from` | → cancelled 终态；追加 `cancelled` 事件；后续命令拒绝 |
-| `.agent-up/agent-up brief [--json]` | 只读接手简报：分支、git status、活跃工单（含 worktree 路径，done/cancelled 不算活跃）、末条验证、下一步 | 只读输出 |
-| `.agent-up/agent-up next <id>` | 只读，按状态给出唯一一条下一步命令；done/cancelled 输出 `none`；活跃票 worktree 缺失/分支不符时返回 decision-required | 不一致时 exit 1 decision-required |
-| `.agent-up/agent-up handoff <id> --stage implementation\|review --by <label>` | 只读派发：从工单输出确定性文本（主仓/CLI 绝对路径、票 worktree/分支、goal/why/scope/acceptance/verification、阶段指令与停止条件）；implementation 允许 authorized/in_progress/review_fail 且已有 implementer 时 label 必须一致；review 允许 review_ready 且 label≠implementer；不写文件或事件 | 状态/label/worktree 不符时 exit 1 decision-required |
-| `.agent-up/agent-up doctor [--check]` | 报告环境（`git` 版本、`sh`、git 身份 `user.name`/`user.email`、仓库可写）；校验工单形状/状态一致（接受 cancelled、拒绝非 blocked 上的 `blocked_from` 与 cancelled 上的 commit 记录、按 `blocked_from` 应用原状态不变量、record_only 要求 commit paths 为空、验证记录接受可选 `timed_out` 布尔、`worktree` 字段形状与活跃票 worktree 路径/分支有效）、事件哈希链（首个断裂行）、每票最新事件 `ticket_hash`、事件引用但缺失的工单记录（missing ticket）、`done` 提交 sha/消息/`diff-tree` 路径集（record_only 实际路径集必须为空）与进度新鲜度 | 有问题/环境异常 exit 1 |
-| `agent-up upgrade --migrate-v2 [--target DIR] [--retire-project] [--confirm]` | 显式迁移存量 v1：检测 v1 治理并报告；默认 dry-run 不写（也做冲突预检并报告 `project/`）；`--confirm` 在任何写入前做全量退役目的地冲突预检（任一目标已存在则 exit 1 且目标树零写入），分步移动 v1 路径并在失败时回滚已移项；备份差异文件（含 `.agent-up/templates/`）后安装 v2 `AGENTS.md`/`rules.md`/CLI，`project.md`/`.agent-up/.gitignore` 仅缺失时创建（不同内容不覆盖）；v1 治理路径（`rules/`、`facts/requirements/`、`facts/project/`、`facts/README.md`、`.zcode/`、`.githooks/`、`delivery.rules`）原样移到 `retired/v1/<同路径>` 并生成 README（不删除；`.githooks` 移动时提示 unset `core.hooksPath`）；v1 seed `project/`（`project/README.md` 或 `project/rules.md`）默认保留并提示 `--retire-project`，加 flag 才移入 `retired/v1/project` | 缺 `--migrate-v2` exit 2；已迁移幂等 |
-| `.agent-up/agent-up help` | 用法 | — |
+| `init [--target DIR]` | 播种缺失的 `AGENTS.md`/`rules.md`/`project.md`，安装 `.agent-up/agent-up` 与三个模板及 `.agent-up/.gitignore`（`state.lock`）；已有文件不覆盖（CLI/模板不同则保留并提示）；目标含 v1 标记（`rules/core.md`、`rules/project.md`、`facts/requirements/tickets`）拒绝写入并指向 upgrade | 幂等；尾部提示先提交种子文件 |
+| `open <id> --goal G --why W [--scope P ...] --accept A ... --verify C ... [--strict-scope] [--authorize NOTE] [--record-only]` | 建票（`--accept` 生成 `AC1..ACn`；`--scope` 可重复且支持逗号分隔、允许空 `[]`；id 匹配 `^[a-z0-9][a-z0-9-]+$`）；`--strict-scope` 写 `strict_scope: true`；`--authorize NOTE`（非空）直接落 `authorized` 并写 `authorization {by,at,note}`（`by` 取默认身份）；`--record-only` 为废弃兼容参数，忽略并 stderr 提示 | 默认 `proposed`（`opened`）；带 `--authorize` → `authorized`（`opened`+`authorized`，同一最终 `ticket_hash`） |
+| `authorize <id> --note TEXT [--by NAME]` | 记录授权；`--by` 缺省取默认身份 | `proposed` → `authorized`（`authorized`） |
+| `start <id> [--by NAME] [--no-worktree]` | 记录 `implementer`（`--by` 缺省取默认身份）；默认在主仓 `.worktrees/<id>` 创建/复用 `ticket/<id>` 分支 worktree 并写 `worktree {path,branch,base_sha}`；`--no-worktree` 用单工作树 | `authorized` → `in_progress`（`started`） |
+| `verify <id> [--by NAME]` | 允许 `in_progress`/`review_ready`/`review_fail`/`review_pass`；`--by` 可选记录实际执行标签，不要求等于 implementer；在票 worktree（无则主树）逐条 `sh -c` 跑验证，跑测试不持锁，写记录时持锁重读工单（状态不再允许则冲突 exit 1 不写）；记录 `by/at/ok/exit_code/output_sha256/fingerprint/results/log_path`（超时另记 `timed_out: true`），完整日志写主仓 `facts/runs/<id>-<seq>.log`（0644）；`AGENT_UP_VERIFY_TIMEOUT` 正数秒默认 600，超时杀进程组记 `124`；失败时若 `records.review` 为 pass 则清为 `None`（历史留在 `review_history`） | 全过 → `review_ready`（exit 0）；有失败/超时 → `in_progress`（exit 1）；写 `verified` 事件 |
+| `review <id> --by NAME --verdict pass\|fail [--finding F ...]` | 允许 `in_progress`/`review_ready`/`review_fail`/`review_pass`；`--by` 必填非空且 ≠ `implementer`；pass 要求当前产品树指纹有通过的 verify，`strict_scope` 票还要求无越界改动；fail 不要求 verify；越界在非严格票 stderr warning 并写入 `out_of_scope`；更新 `records.review` 并追加 `records.review_history` | pass → `review_pass` / fail → `review_fail`（`reviewed`） |
+| `commit <id> --message M [--keep-worktree]` | 要求 `review_pass`、当前 `records.review` 为 pass 且 `diff_sha` 等于当前指纹、当前指纹有通过验证；`strict_scope` 票硬拒越界，非严格 warning 并记 `out_of_scope`；在票 worktree 提交产品改动并合入 main（冲突 abort、恢复改动并 `decision-required`），无产品改动生成同树空提交（`paths: []`）；在主树生成记录提交 `chore(records): <id>`（含全部工单、事件、进度、存在的 `facts/runs`），默认移除 worktree 并删票分支 | `review_pass` → `done`（`committed`）；`records.commit` 写 `sha/at/message/paths/out_of_scope` 等 |
+| `scope <id> [--add P ...] [--remove P ...] --why W [--by NAME]` | 允许所有非终态（含 `blocked`）；`--why` 非空，至少一个非空 `--add`/`--remove`，支持逗号分隔；删除不存在路径即拒；非严格可删到 `[]`，strict 票拒绝删空；不改状态 | 状态不变（`scope_changed`） |
+| `edit <id> [--goal G] [--why W] [--accept A ...] [--verify C ...] [--scope P ...] [--by NAME]` | 非终态工单至少改一项；`--accept` 重建 AC 编号，`--verify` 任一项空白即拒，`--scope` 允许空；清空 `records.review`；`review_ready`/`review_fail`/`review_pass` → `in_progress`（`blocked` 且 `blocked_from` 为这些状态时改为 `in_progress`），`proposed`/`authorized` 不变；改后须过一致性校验 | 写 `edited` 事件（`fields`） |
+| `note <id> --text TEXT [--by NAME]` | 非终态工单追加 `notes[{at,by,text}]`（`--text` strip 非空），不改状态与其他字段 | 状态不变（`noted`） |
+| `block <id> --reason R [--by NAME]` | 允许 `proposed`..`review_pass`（`BLOCKABLE_STATUSES`），工单记录 `blocked_from`，`reason` 必填非空并写入 `blocked` 事件 | → `blocked`（`blocked`） |
+| `unblock <id> [--by NAME]` | 从 `blocked` 恢复 `blocked_from` 并移除该键；缺失/非法 `blocked_from` 干净报错 | → 原状态（`unblocked`） |
+| `cancel <id> --reason R [--by NAME]` | 非终态工单（含 `blocked`）取消，`--reason` 非空，清除 `blocked_from`，保留既有记录 | → `cancelled` 终态（`cancelled`） |
+| `brief [--json]` | 只读接手简报：分支、工作区状态、活跃工单（含 worktree）、末次验证（失败有日志时含 `log_path`/`log_tail` 末 30 行）、下一步 | 只读 |
+| `next <id>` | 只读给出下一步命令（首行）；`done`/`cancelled` 输出 `none`；建议重跑 verify 且末次失败带 `log_path` 时附日志路径与末 30 行；活跃票 worktree 缺失/分支不符时报 `decision-required`（exit 1） | 只读（异常 exit 1） |
+| `handoff <id> --stage implementation\|review [--by NAME]` | 纯只读渲染子代理派发文本：只要工单存在且 JSON 可解析即输出，不限状态、不校验 label 与实现者异同、不做一致性拒绝，不写文件或事件；`--by` 默认取默认身份；“run start before editing”仅 `authorized` 出现 | 只读（id/文件/JSON 异常非零） |
+| `doctor [--check]` | 检查环境（git、sh、可写性、git 身份）、全部历史与当前工单字段及状态一致性、账本哈希链与最新 `ticket_hash`、事件引用的工单存在性、活跃票 worktree、`done` 提交 sha/消息/`diff-tree` 路径集（含空提交）与 `progress.md` 新鲜度；不改写旧票补可选键 | 全部通过打印 `doctor: ok`，否则 exit 1（环境预检异常按环境错误码） |
+| `upgrade --migrate-v2 [--target DIR] [--retire-project] [--overwrite-docs] [--confirm]` | 默认 dry-run 零写入（仍做冲突预检与计划报告），`--confirm` 才应用；默认 `AGENTS.md`/`rules.md`/`project.md` 已存在一律 `keep-existing`、缺失 `create`；`--overwrite-docs` 时 `AGENTS.md`/`rules.md` 恢复 `skip-identical` 或 `backup-write`；`.agent-up/agent-up`（源为当前执行脚本自身）与 `.agent-up/templates/*` 始终按 `create`/`skip-identical`/`backup-write` 更新；`.agent-up/.gitignore` 与 `retired/v1/README.md` 不覆盖已有不同内容；v1 治理路径移到 `retired/v1/`（冲突 exit 1 零写入，移动失败回滚），`project/` 默认保留、加 `--retire-project` 才移入 | 幂等；缺 `--migrate-v2` exit 2；写 `.agent-up/backup-v1/<UTC>/` 仅在发生备份时 |
+| `help` / `--help` | 打印用法；`--help` 与 `help` 不受平台/仓库预检阻断 | 只读 |
 
-## 工单状态机与字段
+## 工单字段与一致性契约
 
-`proposed → authorized → in_progress → (verify 失败循环) → review_ready → review_pass → done`；`review_ready → review_fail → verify …`；任一可阻塞状态可 `blocked`（保留 `blocked_from`，`unblock` 恢复）。状态词表：`proposed/authorized/in_progress/review_ready/review_pass/review_fail/done/blocked/cancelled`。`done` 与 `cancelled` 为终态；`cancel` 可从任意非终态（含 `blocked`）进入 `cancelled` 并清除 `blocked_from`。
+`facts/tickets/<id>.json` 位于主工作树，必填键：
 
-工单 `facts/tickets/<id>.json` 仅含必填字段 `id, goal, why, scope[], acceptance[{id,text}], verification[], status, created_at, authorization, implementer, records{verifications[],review,commit}`，以及可选字段 `blocked_from`（仅 `blocked` 状态允许，值为阻塞前状态，且 `blocked` 工单须同时满足该 `blocked_from` 状态的全部一致性不变量）、`record_only`（布尔；为 true 时允许空 `scope`、禁止产品改动，且 `review_pass`/`done` 的 `records.commit.paths` 必须为空、实际提交 `diff-tree` 路径集必须为空，不得带 `worktree`）与 `worktree`（`{path,branch,base_sha}`，由 `start` 在非 record-only 票上写入；`proposed`/`authorized` 不得带；活跃票在 `doctor` 校验路径为有效 git worktree 且分支匹配）。记录根固定为主工作树：`facts/`、事件账本、进度视图与 `.agent-up/state.lock` 只写主根；产品根为票 worktree（无 `worktree` 的票为主根），验证、指纹、scope 与产品提交针对产品根，合入 main 后记录提交在主根。`cancelled` 不得携带 `records.commit` 或 `blocked_from`，其余中止前记录允许保留；`done`/`cancelled` 为终态。时间戳 UTC 秒级。事件账本 `facts/events.jsonl` 只追加，每行是哈希链：`seq`（1 起连续）、`prev`（上一行完整规范 JSON 的 sha256，首行为 64 个 0）、`hash`（去掉 `hash` 字段后的事件对象规范 JSON 的 sha256），状态变更/scope/block/unblock/cancel 事件另含保存后工单的 `ticket_hash`；进度 `facts/progress.md` 由脚本生成。所有状态写入只经 CLI（按构造单写；目标仓内为 `.agent-up/agent-up`）。状态变更命令（open/authorize/start/verify/review/commit/scope/block/unblock/cancel/init/upgrade confirm）持有 `<repo>/.agent-up/state.lock` 的 `flock` 互斥锁（短暂重试，超时干净报错并注明持锁者；`state.lock` 由 `.agent-up/.gitignore` 忽略）；仓库命令与 `doctor` 做环境预检（`git --version`、`sh`、目录可写、git 身份 `user.name`/`user.email` 非空），`git` 缺失时干净退出 2 而非异常栈；仅支持 POSIX（Linux/macOS）+ `git` + `sh`，原生 Windows 或缺失 `sh` 时入口干净退出 2（`help`/`--help` 可用），`doctor` 报告对应环境问题并退出 1。验证记录可选择带 `timed_out` 布尔；超时命令失败记录 `ok: false`、`exit_code: 124`。指纹 = 对 `git status --porcelain -z -uall` 的路径按其内容 sha256（删除记 `deleted`）排序哈希；仅排除 v2 记录路径 `facts/tickets/`、`facts/events.jsonl`、`facts/progress.md` 与内部锁文件 `.agent-up/state.lock`（改名同时计旧路径与新路径），`facts/` 下其他文件照常参与 scope 检查；票 worktree 位于 `.worktrees/<id>`（由 `git common dir` 的 `info/exclude` 忽略，不污染主工作树）。`init` 输出尾部提示先提交种子文件：`git add AGENTS.md rules.md project.md .agent-up && git commit -m "chore(agent-up): init"`。
+- `id, goal, why, scope, acceptance, verification, status, created_at, authorization, implementer, records`。
+- `scope` 为路径字符串列表（允许空 `[]`；路径归一化为仓内相对路径、拒绝绝对路径与 `..`）；`acceptance` 为非空 `{id,text}` 列表；`verification` 为非空命令字符串列表；`authorization` 为 `null` 或 `{by,at,note}`；`implementer` 为 `null` 或非空字符串。
+- `records` 必含 `verifications[]`、`review`、`commit`，另可含 `review_history[]`。验证记录含 `by/at/ok/exit_code/output_sha256/fingerprint/results`，可选 `log_path`（非空相对路径）与 `timed_out`（为 `true` 时 `ok` 必须为 `false`）。review 含 `by/at/verdict/findings/base_sha/diff_sha`（新记录带 `out_of_scope` 列表），`review_history` 每项为含 `verdict/by/at` 的对象。commit 含非空 `sha` 等字段，`paths` 在无产品改动时为 `[]`。
+
+可选键：`strict_scope`（布尔，true 时 review pass/commit 硬拒越 scope、`scope` 拒删空）、`worktree`（精确 `{path,branch,base_sha}`，`path` 为仓内相对路径、`base_sha` 为 40 位小写 hex；仅非 `proposed`/`authorized` 可带，活跃票 `doctor` 校验其 worktree 与分支有效）、`notes`（精确 `{at,by,text}` 非空字符串对象数组）、`blocked_from`（仅 `blocked` 状态允许且必须是 `BLOCKABLE_STATUSES` 之一）、`record_only`（历史遗留可选布尔键；CLI 不再写入，`true` 也不触发任何特殊规则）。历史工单不会为补可选键被改写。
+
+状态词表：`proposed/authorized/in_progress/review_ready/review_fail/review_pass/blocked/done/cancelled`，其中 `done`/`cancelled` 为终态。主链 `proposed → authorized → in_progress → review_ready → review_pass → done`；`open --authorize` 直达 `authorized`；`review` 可从 `in_progress`/`review_ready`/`review_fail`/`review_pass` 进入 `review_pass` 或 `review_fail`。非 `blocked` 不得带 `blocked_from`；`blocked` 只校验 `blocked_from` 合法（不套原状态不变量）；`cancelled` 不得带 `blocked_from`、可保留既有 review/commit 记录。其余状态规则：`proposed` 无授权/实现者/验证/review/commit/worktree；`authorized` 有授权且无实现者/验证/review/commit/worktree；`in_progress` 有授权与实现者、无 commit 且无当前 pass review；`review_ready` 末次验证通过；`review_fail` 当前 review 为 fail；`review_pass` 当前 review 为 pass 且其 `diff_sha` 有通过验证；`done` 有匹配 pass review 的验证与有效 commit 记录。
+
+## 机制与边界要点
+
+- **双根与 worktree**：记录根固定为主工作树（`facts/`、事件账本、`progress.md`、验证日志与 `.agent-up/state.lock` 只写主根）；产品根为票 worktree（无 `worktree` 则主根），验证、指纹、scope 检查与产品提交针对产品根。`.worktrees/` 写入 git common dir 的 `info/exclude`；`commit` 默认合入 main、移除 worktree 并 `git branch -d` 删 `ticket/<id>` 分支，`--keep-worktree` 保留两者；合并冲突回滚工作树改动并提示 `decision-required`。
+- **指纹与 scope**：产品树指纹基于 `git status --porcelain -z -uall` 路径及内容 sha256（删除记 `deleted`、改名同时计旧+新路径）排序哈希；排除 `facts/tickets/`、`facts/runs`（含目录）、`facts/events.jsonl`、`facts/progress.md` 与 `.agent-up/state.lock`。`facts/` 下其他文件照常参与指纹与 scope 判断。非严格票 review pass/commit 遇越界只 stderr warning 并在记录/事件写 `out_of_scope`；strict 票拒绝。
+- **锁与并发**：`open/authorize/start/review/commit/scope/block/unblock/cancel/edit/note` 由入口统一持 `.agent-up/state.lock`（`fcntl` 互斥、重试超时干净报错），`init` 与 `upgrade --confirm` 在各自流程内持锁；`verify` 跑测试阶段不持锁，仅在锁内重读工单、写日志与记录、追加事件。锁文件由 `.agent-up/.gitignore` 忽略。
+- **事件账本与进度**：`facts/events.jsonl` 只追加哈希链，每行含连续 `seq`、`prev`（上一行完整规范 JSON 的 sha256，首行为 64 个 `0`）、`hash`（去掉 `hash` 后规范 JSON 的 sha256）及保存后工单的 `ticket_hash`；`facts/progress.md` 由脚本生成。所有状态写入只经 CLI，不手改 `facts/`。
+- **身份**：`--by` 是执行者自我声明标签而非密码学身份证明；除 `review --by` 必填且 ≠ implementer 外，多数命令 `--by` 可省略或空白，回退 `git config user.name`（空则 `agent`）；`verify` 记录实际执行标签。
+- **预检与平台**：Python 3（POSIX 平台，仅标准库，锁使用 `fcntl`）+ `git` + `sh`，支持 Linux/macOS。仓库命令预检 git、sh、目标可写与 git 身份（`user.name`/`user.email` 非空）；缺 git/sh 或身份缺失干净退出 2（`doctor` 报环境问题并退出非零）。原生 Windows 或非 POSIX 不支持（exit 2），`help`/`--help` 可用。含 lone surrogate 的 argv 统一干净 exit 1 无 traceback、不写状态。参数与门禁细节以 `agent-up <cmd> --help` 与当前实现为准；`init` 输出尾部提示 `git add AGENTS.md rules.md project.md .agent-up && git commit -m "chore(agent-up): init"`。
 
 ## 禁止清单
 
-- 不设 Triage / Commit 角色合同（角色仅实现者与独立审查者）。
-- 不设九字段规则块、规则索引/机制登记/负例台账。
-- 不设 `artifacts.yaml` 产物登记表。
-- 不设复杂度 / Profile / 三车道 / C0–C3 派发选型。
+- 不设 Triage / Commit 角色分工或额外派发角色；只有实现者与独立审查者标签，commit 是脚本动作。
+- 不设九字段规则块、规则索引/机制登记/负例台账、`artifacts.yaml`、复杂度/Profile/三车道选型。
 - 不设 v1 worktree 备料单 / sparse-checkout 栅栏 / `delivery.rules`；worktree 只由 CLI 按票创建并合入。
-- 不设 v1 派发合同 schema / prompt 模板 / worker-run 进程隔离；子代理派发文本由 `handoff` 从工单即时生成。
-- 不把手写的收据/哈希/机器字段当证据（全部由脚本计算写入）。
-- 不设用户面输出格式规则、方案五段格式、读取阶梯、步数自报。
-- 不保留只服务于散文登记/规则块格式的检查；只留脚本行为与负例测试。
+- 不设 v1 派发 schema / prompt 模板 / worker-run 进程隔离；`handoff` 从工单即时只读生成文本。
+- 不把用户手写的收据/哈希/机器字段当证据；不设用户面输出格式、读取阶梯或步数自报规则。
+- 不保留只服务于散文登记/模板字面的检查；只留结构存在性、五条底线计数与脚本行为/负例测试。
 
-## 检查（`dev/tests/check-budget.sh`，非字符预算）
+## 检查（`dev/tests/check-budget.sh`）
 
-- 必须存在三个模板：`AGENTS.md.tmpl`、`rules.md.tmpl`、`project.md.tmpl`；多余模板文件不报错。
-- `rules.md.tmpl` 必须恰为 5 条编号条目（五条底线；规则只减不增：新增一条先删一条并说明为何脚本管不了）。
-- 模板不得含 v1 禁止词（`profile_reason`、`user_stories`、`R-CO-`、`三车道`、`dispatch-contract`、`artifacts.yaml`）、`#### R-` 规则块或角色合同语言。
-- `SKILL.md` 只检查存在；字符数与模板字符数仅在 PASS 行报告，不设上限。
+- 必须存在三个模板 `AGENTS.md.tmpl`、`rules.md.tmpl`、`project.md` 对应 `.tmpl` 文件与包根 `SKILL.md`；多余模板文件不报错。
+- `rules.md.tmpl` 必须恰为 5 条编号条目；`AGENTS.md.tmpl` 约定保持 ≤20 行（模板精简约定，非字符上限门禁）。
+- 不做禁止词、规则块标题或措辞 grep 检查；字符数只在 PASS 汇总行报告，不设上限。
 
-## 波闸
+## 波闸与承接
 
-- 波 0/1（已完成）：契约 + 对照表 + 原型 CLI + 模板 + 测试 + 预算检查；仅新增 `agent-up/`。
-- 波 2（已完成，见 `PILOT.md`）：3 个真实任务 × 新旧会话试跑——模型手写机器字段 0、读取 1488–1522 字符、3/3 完成且独立审查通过。
-- 波 3：替换 `agent-up/` 与迁移；任一波达标前停止，不得靠加规则/加检查推进。
+- 波 0/1（已完成）：契约 + 对照表 + 原型 CLI + 模板 + 测试 + 检查。波 2（已完成，见 `PILOT.md`）：3 个真实任务试跑 3/3 完成且独立审查通过。波 3：替换与迁移；任一波达标前不靠加规则推进。
+- `MAPPING.md` 为 v1 的 36 条规则块与 4 份角色定义逐行给出唯一去向（脚本门禁 / 底线条目 / 负例测试 / 明确退役，附一句理由）。
 
 ## 发布导出约束（非载荷脚本）
 
-`dev/tools/export-payload.sh --ensure-v1-tag` 只在推送 v2 分支前、远端 tag `v1-final-public` 不存在、远端分支头存在且可识别为旧 v1 载荷（导出树根含 `references` 与 `scripts` 条目）且不等于当前导出头时创建 tag；已存在跳过，远端为空跳过。若 v2 已导出（远端头==导出头）或候选头无 v1 布局/不在本地对象库则 exit 1 拒绝且零远端写；此时手动回退：`git push public 8c479903ceb37f630abc68b01e48d8dc5f280055:refs/tags/v1-final-public`。不传 `--ensure-v1-tag` 时脚本行为不变（只推分支）；dry-run 只打印计划命令。
-
-## 承接要求
-
-`MAPPING.md` 必须为 v1 的 36 条规则块与 4 份角色合同逐行给出**唯一**去向：脚本门禁 / 底线条目 / 负例测试 / 明确退役（含一句理由）。没有去向的条目不得进入切换。
+`dev/tools/export-payload.sh --ensure-v1-tag` 只在推送 v2 分支前、远端 tag `v1-final-public` 不存在、远端分支头存在且可识别为旧 v1 载荷（导出树根含 `references` 与 `scripts` 条目）且不等于当前导出头时创建 tag；已存在跳过，远端为空跳过。若 v2 已导出（远端头==导出头）或候选头无 v1 布局/不在本地对象库则 exit 1 拒绝且零远端写；此时手动回退：`git push public 8c479903ceb37f630abc68b01e48d8dc5f280055:refs/tags/v1-final-public`。不传 `--ensure-v1-tag` 时脚本行为不变（只推分支）；dry-run 只打印计划命令。公开载荷只取 `agent-up/` 子树；本仓 `dev/`（测试、`check-budget.sh`、`sync-local.sh`、`export-payload.sh`）不随公开包分发。本仓维护者改 `agent-up/bin/agent-up` 或 `agent-up/templates/` 后运行 `sh dev/tools/sync-local.sh` 同步 `.agent-up/` 安装副本，不手改副本。

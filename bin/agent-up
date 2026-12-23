@@ -20,7 +20,8 @@ if os.name == "posix":
     import tempfile
     from pathlib import Path
 
-ID_RE = re.compile(r"^[0-9]{2,}-[a-z0-9-]+$")
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]+$")
+ID_PATTERN_TEXT = "^[a-z0-9][a-z0-9-]+$"
 STATUSES = (
     "proposed",
     "authorized",
@@ -45,8 +46,15 @@ TICKET_KEYS = (
     "implementer",
     "records",
 )
-OPTIONAL_TICKET_KEYS = ("blocked_from", "record_only", "worktree")
-RECORD_KEYS = ("verifications", "review", "commit")
+OPTIONAL_TICKET_KEYS = (
+    "blocked_from",
+    "record_only",
+    "worktree",
+    "notes",
+    "strict_scope",
+)
+RECORD_KEYS = ("verifications", "review", "commit", "review_history")
+REQUIRED_RECORD_KEYS = ("verifications", "review", "commit")
 BLOCKABLE_STATUSES = (
     "proposed",
     "authorized",
@@ -61,6 +69,8 @@ SCOPE_ALLOWED_STATUSES = (
     "in_progress",
     "review_ready",
     "review_fail",
+    "review_pass",
+    "blocked",
 )
 TERMINAL_STATUSES = ("done", "cancelled")
 ZERO_HASH = "0" * 64
@@ -501,7 +511,10 @@ def write_text_atomic(path, text):
 
 def load_ticket(repo, tid):
     if not isinstance(tid, str) or not ID_RE.match(tid):
-        die("invalid ticket id %r: expected ^[0-9]{2,}-[a-z0-9-]+$ (e.g. 01-demo)" % (tid,))
+        die(
+            "invalid ticket id %r: expected %s (e.g. 01-demo or fix-login)"
+            % (tid, ID_PATTERN_TEXT)
+        )
     path = ticket_path(repo, tid)
     if not path.exists():
         die(
@@ -629,6 +642,8 @@ def is_facts(path):
         or path == "facts/progress.md"
         or path == "facts/tickets"
         or path.startswith("facts/tickets/")
+        or path == "facts/runs"
+        or path.startswith("facts/runs/")
     )
 
 
@@ -697,7 +712,7 @@ def parse_scope_values(raw_list, allow_empty=False, flag="--scope"):
 
 
 def normalize_scope(raw_list):
-    return parse_scope_values(raw_list, allow_empty=False, flag="--scope")
+    return parse_scope_values(raw_list, allow_empty=True, flag="--scope")
 
 
 def in_scope(path, scope):
@@ -705,6 +720,14 @@ def in_scope(path, scope):
         if path == item or path.startswith(item + "/"):
             return True
     return False
+
+
+def is_strict_scope(ticket):
+    return isinstance(ticket, dict) and ticket.get("strict_scope") is True
+
+
+def is_clean_str_list(value):
+    return isinstance(value, list) and all(isinstance(x, str) and x for x in value)
 
 
 def passing_verification_for(ticket, fingerprint):
@@ -743,19 +766,33 @@ def validate_ticket(ticket, expect_id=None):
     if not isinstance(ticket.get("created_at"), str):
         problems.append("created_at must be an ISO UTC string")
     scope = ticket.get("scope")
-    record_only = ticket.get("record_only")
-    if record_only is not None and not isinstance(record_only, bool):
+    if "record_only" in ticket and not isinstance(ticket.get("record_only"), bool):
         problems.append("record_only must be a boolean")
+    if "strict_scope" in ticket and not isinstance(ticket.get("strict_scope"), bool):
+        problems.append("strict_scope must be a boolean")
     if "blocked_from" in ticket:
         blocked_from = ticket.get("blocked_from")
         if not isinstance(blocked_from, str) or blocked_from not in BLOCKABLE_STATUSES:
             problems.append(
                 "blocked_from must be one of %s" % "/".join(BLOCKABLE_STATUSES)
             )
-    if not isinstance(scope, list) or not all(isinstance(x, str) and x for x in scope):
+    if not is_clean_str_list(scope):
         problems.append("scope must be a list of path strings")
-    elif not scope and record_only is not True:
-        problems.append("scope must be non-empty unless record_only is true")
+    if "notes" in ticket:
+        notes = ticket.get("notes")
+        if not isinstance(notes, list):
+            problems.append("notes must be a list")
+        else:
+            for i, item in enumerate(notes):
+                if (
+                    not isinstance(item, dict)
+                    or set(item.keys()) != {"at", "by", "text"}
+                    or not all(
+                        isinstance(item.get(k), str) and item.get(k)
+                        for k in ("at", "by", "text")
+                    )
+                ):
+                    problems.append("notes[%d] must be {at,by,text} non-empty strings" % i)
     if "worktree" in ticket:
         worktree = ticket.get("worktree")
         if not isinstance(worktree, dict):
@@ -820,8 +857,29 @@ def validate_ticket(ticket, expect_id=None):
     if not isinstance(records, dict):
         problems.append("records must be an object")
     else:
-        if set(records.keys()) != set(RECORD_KEYS):
-            problems.append("records keys must be exactly %s" % ",".join(RECORD_KEYS))
+        if not set(REQUIRED_RECORD_KEYS).issubset(records.keys()) or not set(
+            records.keys()
+        ).issubset(set(RECORD_KEYS)):
+            problems.append(
+                "records keys must include %s and only allowed keys (%s)"
+                % (",".join(REQUIRED_RECORD_KEYS), ",".join(RECORD_KEYS))
+            )
+        review_history = records.get("review_history")
+        if review_history is not None:
+            if not isinstance(review_history, list) or not all(
+                isinstance(item, dict) for item in review_history
+            ):
+                problems.append("records.review_history must be a list of objects")
+            else:
+                for i, item in enumerate(review_history):
+                    if (
+                        item.get("verdict") not in ("pass", "fail")
+                        or not isinstance(item.get("by"), str)
+                        or not item.get("by")
+                        or not isinstance(item.get("at"), str)
+                        or not item.get("at")
+                    ):
+                        problems.append("records.review_history[%d] malformed" % i)
         verifications = records.get("verifications")
         if not isinstance(verifications, list):
             problems.append("records.verifications must be a list")
@@ -834,6 +892,13 @@ def validate_ticket(ticket, expect_id=None):
                     or not isinstance(rec.get("at"), str)
                     or ("timed_out" in rec and not isinstance(rec.get("timed_out"), bool))
                     or (rec.get("timed_out") is True and rec.get("ok") is not False)
+                    or (
+                        "log_path" in rec
+                        and (
+                            not isinstance(rec.get("log_path"), str)
+                            or not rec.get("log_path")
+                        )
+                    )
                 ):
                     problems.append("records.verifications[%d] malformed" % i)
         review = records.get("review")
@@ -846,6 +911,10 @@ def validate_ticket(ticket, expect_id=None):
                 or not isinstance(review.get("findings"), list)
                 or not isinstance(review.get("base_sha"), str)
                 or not isinstance(review.get("diff_sha"), str)
+                or (
+                    "out_of_scope" in review
+                    and not is_clean_str_list(review.get("out_of_scope"))
+                )
             ):
                 problems.append("records.review malformed")
         commit = records.get("commit")
@@ -854,6 +923,10 @@ def validate_ticket(ticket, expect_id=None):
                 not isinstance(commit, dict)
                 or not isinstance(commit.get("sha"), str)
                 or not isinstance(commit.get("at"), str)
+                or (
+                    "out_of_scope" in commit
+                    and not is_clean_str_list(commit.get("out_of_scope"))
+                )
             ):
                 problems.append("records.commit malformed")
     if not problems:
@@ -872,7 +945,6 @@ def consistency_problems(ticket):
     commit = records.get("commit")
     auth = ticket.get("authorization")
     implementer = ticket.get("implementer")
-    record_only = ticket.get("record_only") is True
 
     def has_pass_for(sha):
         return any(
@@ -970,19 +1042,8 @@ def consistency_problems(ticket):
                 or not commit.get("sha")
             ):
                 out.append("done but missing commit record")
-        if rule_status in ("review_pass", "done") and record_only and isinstance(
-            commit, dict
-        ):
-            commit_paths = commit.get("paths")
-            if not isinstance(commit_paths, list) or commit_paths:
-                out.append(
-                    "%s record_only requires commit paths empty (got %r)"
-                    % (rule_status, commit_paths)
-                )
         return out
 
-    if record_only and "worktree" in ticket:
-        problems.append("record_only must not have worktree")
     if status != "blocked" and "blocked_from" in ticket:
         problems.append("%s must not have blocked_from" % status)
     if status == "blocked":
@@ -992,12 +1053,6 @@ def consistency_problems(ticket):
             blocked_from = ticket.get("blocked_from")
             if not isinstance(blocked_from, str) or blocked_from not in BLOCKABLE_STATUSES:
                 problems.append("blocked but invalid blocked_from %r" % (blocked_from,))
-            else:
-                for item in status_rule_problems(blocked_from):
-                    problems.append("blocked from %s: %s" % (blocked_from, item))
-    elif status == "cancelled":
-        if commit is not None:
-            problems.append("cancelled must not have commit record")
     else:
         problems.extend(status_rule_problems(status))
     return problems
@@ -1020,6 +1075,59 @@ def hint_for_status(ticket):
     status = ticket.get("status")
     hint = STATUS_HINTS.get(status, "run: .agent-up/agent-up doctor")
     return hint.replace("<id>", str(ticket.get("id", "")))
+
+
+def default_actor(repo):
+    proc = git(repo, ["config", "user.name"], check=False)
+    value = proc.stdout.decode("utf-8", "replace").strip() if proc.returncode == 0 else ""
+    return value or "agent"
+
+
+def read_log_tail(repo, log_path, limit=30):
+    if not isinstance(log_path, str) or not log_path:
+        return None
+    rel = Path(log_path)
+    if rel.is_absolute() or ".." in rel.parts:
+        return None
+    path = Path(repo) / rel
+    if not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return "\n".join(text.splitlines()[-limit:])
+
+
+def last_failed_log_path(ticket):
+    records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+    verifications = (
+        records.get("verifications") if isinstance(records.get("verifications"), list) else []
+    )
+    if verifications and isinstance(verifications[-1], dict):
+        rec = verifications[-1]
+        if rec.get("ok") is False and isinstance(rec.get("log_path"), str) and rec["log_path"]:
+            return rec["log_path"]
+    return None
+
+
+def next_run_seq(repo, tid, verifications):
+    prefix = "%s-" % tid
+    pattern = re.compile(r"^%s(\d+)\.log$" % re.escape(prefix))
+    max_seq = 0
+    runs_dir = Path(repo) / "facts" / "runs"
+    if runs_dir.is_dir():
+        for path in runs_dir.glob(prefix + "*.log"):
+            m = pattern.match(path.name)
+            if m:
+                max_seq = max(max_seq, int(m.group(1)))
+    for rec in verifications:
+        if isinstance(rec, dict) and isinstance(rec.get("log_path"), str):
+            name = rec["log_path"].replace("\\", "/").rsplit("/", 1)[-1]
+            m = pattern.match(name)
+            if m:
+                max_seq = max(max_seq, int(m.group(1)))
+    return max_seq + 1
 
 
 def next_command_for_ticket(repo, ticket):
@@ -1067,7 +1175,7 @@ def commit_empty(repo, message):
     return sha
 
 
-def commit_whitelisted(repo, paths, message):
+def commit_whitelisted(repo, paths, message, force_paths=None):
     index_fd, index_path = tempfile.mkstemp(prefix="agent-up-index-")
     os.close(index_fd)
     os.unlink(index_path)
@@ -1090,6 +1198,8 @@ def commit_whitelisted(repo, paths, message):
     try:
         git_index(["read-tree", "HEAD"])
         git_index(["add", "-A", "--"] + list(paths))
+        if force_paths:
+            git_index(["add", "-A", "-f", "--"] + list(force_paths))
         tree = git_index(["write-tree"]).stdout.decode("utf-8", "replace").strip()
         head_proc = git(repo, ["rev-parse", "HEAD"], check=False)
         old_head = (
@@ -1206,7 +1316,10 @@ def cmd_open(args):
     repo = repo_root()
     tid = args.id
     if not isinstance(tid, str) or not ID_RE.match(tid):
-        die("invalid ticket id %r: expected ^[0-9]{2,}-[a-z0-9-]+$ (e.g. 01-demo)" % (tid,))
+        die(
+            "invalid ticket id %r: expected %s (e.g. 01-demo or fix-login)"
+            % (tid, ID_PATTERN_TEXT)
+        )
     path = ticket_path(repo, tid)
     if path.exists():
         die(
@@ -1220,10 +1333,13 @@ def cmd_open(args):
     if not why:
         die("--why must be non-empty")
     record_only = bool(getattr(args, "record_only", False))
-    if record_only:
-        scope = parse_scope_values(args.scope, allow_empty=True, flag="--scope")
-    else:
-        scope = normalize_scope(args.scope or [])
+    scope = normalize_scope(args.scope or [])
+    strict_scope = bool(getattr(args, "strict_scope", False))
+    auth_note = None
+    if args.authorize is not None:
+        auth_note = args.authorize.strip()
+        if not auth_note:
+            die("--authorize note must be non-empty")
     acceptance = []
     for index, text in enumerate(args.accept, 1):
         value = (text or "").strip()
@@ -1233,6 +1349,13 @@ def cmd_open(args):
     verification = [v.strip() for v in args.verify if v and v.strip()]
     if not verification:
         die("at least one non-empty --verify command is required")
+    if record_only:
+        print(
+            "note: --record-only is deprecated and ignored; tickets use normal scope rules",
+            file=sys.stderr,
+        )
+    created_at = utc_now()
+    actor = default_actor(repo)
     ticket = {
         "id": tid,
         "goal": goal,
@@ -1240,14 +1363,18 @@ def cmd_open(args):
         "scope": scope,
         "acceptance": acceptance,
         "verification": verification,
-        "status": "proposed",
-        "created_at": utc_now(),
-        "authorization": None,
+        "status": "authorized" if auth_note is not None else "proposed",
+        "created_at": created_at,
+        "authorization": (
+            {"by": actor, "at": created_at, "note": auth_note}
+            if auth_note is not None
+            else None
+        ),
         "implementer": None,
         "records": {"verifications": [], "review": None, "commit": None},
     }
-    if record_only:
-        ticket["record_only"] = True
+    if strict_scope:
+        ticket["strict_scope"] = True
     save_ticket(repo, ticket)
     event = {
         "at": ticket["created_at"],
@@ -1257,22 +1384,34 @@ def cmd_open(args):
         "why": why,
         "scope": scope,
     }
-    if record_only:
-        event["record_only"] = True
+    if strict_scope:
+        event["strict_scope"] = True
     append_event(repo, event)
+    if auth_note is not None:
+        append_event(
+            repo,
+            {
+                "at": ticket["authorization"]["at"],
+                "event": "authorized",
+                "ticket": tid,
+                "by": actor,
+                "note": auth_note,
+            },
+        )
     regenerate_progress(repo)
-    print("opened %s (status=proposed)" % tid)
-    print("next: .agent-up/agent-up authorize %s --by <NAME> --note <TEXT>" % tid)
+    print("opened %s (status=%s)" % (tid, ticket["status"]))
+    if auth_note is not None:
+        print("next: .agent-up/agent-up start %s --by <NAME>" % tid)
+    else:
+        print("next: .agent-up/agent-up authorize %s --by <NAME> --note <TEXT>" % tid)
     return 0
 
 
 def cmd_authorize(args):
     repo = repo_root()
     ticket = load_ticket(repo, args.id)
-    by = (args.by or "").strip()
+    by = (args.by or "").strip() or default_actor(repo)
     note = (args.note or "").strip()
-    if not by:
-        die("--by must be non-empty")
     if not note:
         die("--note must be non-empty")
     if ticket.get("status") != "proposed":
@@ -1374,9 +1513,7 @@ def create_ticket_worktree(repo, ticket):
 def cmd_start(args):
     repo = repo_root()
     ticket = load_ticket(repo, args.id)
-    by = (args.by or "").strip()
-    if not by:
-        die("--by must be non-empty")
+    by = (args.by or "").strip() or default_actor(repo)
     if ticket.get("status") != "authorized":
         die(
             "cannot start %s in status %s; %s"
@@ -1384,7 +1521,7 @@ def cmd_start(args):
         )
     at = utc_now()
     worktree = None
-    if ticket.get("record_only") is True or getattr(args, "no_worktree", False):
+    if getattr(args, "no_worktree", False):
         worktree = None
     else:
         rel, branch, base_sha = create_ticket_worktree(repo, ticket)
@@ -1416,19 +1553,11 @@ def cmd_start(args):
 def cmd_verify(args):
     repo = repo_root()
     ticket = load_ticket(repo, args.id)
-    by = (args.by or "").strip()
-    if not by:
-        die("--by must be non-empty")
+    by = (args.by or "").strip() or default_actor(repo)
     if ticket.get("status") not in ("in_progress", "review_ready", "review_fail", "review_pass"):
         die(
             "cannot verify %s in status %s; %s"
             % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
-        )
-    implementer = ticket.get("implementer")
-    if implementer and by != implementer:
-        die(
-            "verify %s must be run by ticket implementer %s (got %s)"
-            % (ticket["id"], implementer, by)
         )
     prod_root, worktree_error = resolve_ticket_worktree(repo, ticket)
     if worktree_error:
@@ -1451,12 +1580,14 @@ def cmd_verify(args):
             )
     results = []
     outputs = []
+    log_chunks = []
     first_bad = 0
     timed_out_commands = []
     sh_path = find_sh()
     if sh_path is None:
         env_fail("sh executable not found (required for verify commands)")
-    for command in ticket["verification"]:
+    commands = list(ticket["verification"])
+    for index, command in enumerate(commands, 1):
         out_file = tempfile.TemporaryFile(mode="w+b")
         try:
             proc = subprocess.Popen(
@@ -1493,6 +1624,15 @@ def cmd_verify(args):
             "exit_code": returncode,
             "output_sha256": hashlib.sha256(out).hexdigest(),
         }
+        header = "===== command %d: %s =====\n" % (index, command)
+        footer = "\n===== end command %d exit_code=%d%s =====\n" % (
+            index,
+            returncode,
+            " (timed out)" if timed_out else "",
+        )
+        log_chunks.append(header.encode("utf-8"))
+        log_chunks.append(out)
+        log_chunks.append(footer.encode("utf-8"))
         if timed_out:
             result["timed_out"] = True
             timed_out_commands.append(command)
@@ -1517,6 +1657,7 @@ def cmd_verify(args):
     fingerprint = worktree_fingerprint(prod_root)
     at = utc_now()
     combined = b"".join(outputs)
+    log_text = b"".join(log_chunks).decode("utf-8", "replace")
     record = {
         "by": by,
         "at": at,
@@ -1529,25 +1670,45 @@ def cmd_verify(args):
     if any_timeout:
         record["timed_out"] = True
         record["command"] = timed_out_commands[0]
-    records = ticket.setdefault("records", {})
-    records.setdefault("verifications", []).append(record)
-    ticket["status"] = "review_ready" if ok else "in_progress"
-    save_ticket(repo, ticket)
-    event = {
-        "at": at,
-        "event": "verified",
-        "ticket": ticket["id"],
-        "by": by,
-        "ok": ok,
-        "exit_code": record["exit_code"],
-        "fingerprint": fingerprint,
-    }
-    if any_timeout:
-        event["timed_out"] = True
-    append_event(repo, event)
-    regenerate_progress(repo)
+    with state_lock(repo, "verify"):
+        ticket = load_ticket(repo, args.id)
+        if ticket.get("status") not in ("in_progress", "review_ready", "review_fail", "review_pass"):
+            die(
+                "verify conflict for %s: ticket status changed to %s during verification; result not recorded"
+                % (args.id, ticket.get("status"))
+            )
+        records = ticket.setdefault("records", {})
+        verifications = records.setdefault("verifications", [])
+        run_seq = next_run_seq(repo, ticket["id"], verifications)
+        log_rel = "facts/runs/%s-%d.log" % (ticket["id"], run_seq)
+        write_text_atomic(repo / log_rel, log_text)
+        record["log_path"] = log_rel
+        verifications.append(record)
+        if (
+            not ok
+            and isinstance(records.get("review"), dict)
+            and records["review"].get("verdict") == "pass"
+        ):
+            records["review"] = None
+        ticket["status"] = "review_ready" if ok else "in_progress"
+        save_ticket(repo, ticket)
+        event = {
+            "at": at,
+            "event": "verified",
+            "ticket": ticket["id"],
+            "by": by,
+            "ok": ok,
+            "exit_code": record["exit_code"],
+            "fingerprint": fingerprint,
+            "log_path": log_rel,
+        }
+        if any_timeout:
+            event["timed_out"] = True
+        append_event(repo, event)
+        regenerate_progress(repo)
     if ok:
         print("verified %s: pass (status=review_ready)" % ticket["id"])
+        print("log: %s" % record["log_path"])
         print("next: .agent-up/agent-up review %s --by <REVIEWER> --verdict pass|fail" % ticket["id"])
         return 0
     if any_timeout:
@@ -1556,6 +1717,7 @@ def cmd_verify(args):
         )
     else:
         sys.stderr.write("verified %s: FAIL (status=in_progress)\n" % ticket["id"])
+    sys.stderr.write("log: %s\n" % record["log_path"])
     sys.stderr.write("next: fix and run: .agent-up/agent-up verify %s --by <NAME>\n" % ticket["id"])
     return 1
 
@@ -1569,7 +1731,7 @@ def cmd_review(args):
         die("--by must be non-empty")
     if verdict not in ("pass", "fail"):
         die("--verdict must be pass or fail")
-    if ticket.get("status") != "review_ready":
+    if ticket.get("status") not in ("in_progress", "review_ready", "review_fail", "review_pass"):
         die(
             "cannot review %s in status %s; %s"
             % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
@@ -1585,11 +1747,6 @@ def cmd_review(args):
         )
     fingerprint = worktree_fingerprint(prod_root)
     changed = changed_paths(prod_root)
-    if ticket.get("record_only") is True and changed:
-        die(
-            "record-only ticket %s must have no product changes outside v2 record paths: %s; revert them"
-            % (ticket["id"], ", ".join(changed))
-        )
     out_of_scope = [path for path in changed if not in_scope(path, ticket.get("scope", []))]
     if verdict == "pass":
         if passing_verification_for(ticket, fingerprint) is None:
@@ -1597,11 +1754,16 @@ def cmd_review(args):
                 "no passing verification for current worktree (fingerprint %s); run: .agent-up/agent-up verify %s --by <NAME>"
                 % (fingerprint[:12], ticket["id"])
             )
-        if out_of_scope:
+        if out_of_scope and is_strict_scope(ticket):
             die(
                 "changed paths outside ticket scope: %s; revert them or change scope before review pass"
                 % ", ".join(out_of_scope)
             )
+    if out_of_scope:
+        print(
+            "warning: changed paths outside ticket scope: %s" % ", ".join(out_of_scope),
+            file=sys.stderr,
+        )
     head = git(prod_root, ["rev-parse", "HEAD"], check=False)
     base_sha = head.stdout.decode("utf-8", "replace").strip() if head.returncode == 0 else ""
     at = utc_now()
@@ -1613,9 +1775,11 @@ def cmd_review(args):
         "findings": findings,
         "base_sha": base_sha,
         "diff_sha": fingerprint,
+        "out_of_scope": out_of_scope,
     }
     records = ticket.setdefault("records", {})
     records["review"] = review
+    records.setdefault("review_history", []).append(dict(review))
     ticket["status"] = "review_pass" if verdict == "pass" else "review_fail"
     save_ticket(repo, ticket)
     append_event(
@@ -1628,6 +1792,7 @@ def cmd_review(args):
             "verdict": verdict,
             "diff_sha": fingerprint,
             "findings": findings,
+            "out_of_scope": out_of_scope,
         },
     )
     regenerate_progress(repo)
@@ -1683,11 +1848,6 @@ def cmd_commit(args):
             % ticket["id"]
         )
     paths = changed_paths(prod_root)
-    if ticket.get("record_only") is True and paths:
-        die(
-            "record-only ticket %s cannot commit product changes outside v2 record paths: %s; revert them"
-            % (ticket["id"], ", ".join(paths))
-        )
     fingerprint = worktree_fingerprint(prod_root)
     if review.get("diff_sha") != fingerprint:
         die(
@@ -1699,29 +1859,36 @@ def cmd_commit(args):
             "no passing verification matches current worktree; run: .agent-up/agent-up verify %s --by <NAME>"
             % ticket["id"]
         )
-    worktree = ticket.get("worktree")
-    if ticket.get("record_only") is True:
-        sha = commit_empty(repo, message)
-    else:
-        out_of_scope = [path for path in paths if not in_scope(path, ticket.get("scope", []))]
-        if out_of_scope:
-            die(
-                "changed paths outside ticket scope: %s; restore them or update scope before commit"
-                % ", ".join(out_of_scope)
-            )
-        if not paths:
-            die("nothing to commit for %s (no changed paths outside facts/)" % ticket["id"])
-        old_prod_head = git(prod_root, ["rev-parse", "HEAD"], check=False)
-        old_prod_sha = (
-            old_prod_head.stdout.decode("utf-8", "replace").strip()
-            if old_prod_head.returncode == 0
-            else ""
+    out_of_scope = [path for path in paths if not in_scope(path, ticket.get("scope", []))]
+    if out_of_scope and is_strict_scope(ticket):
+        die(
+            "changed paths outside ticket scope: %s; restore them or update scope before commit"
+            % ", ".join(out_of_scope)
         )
+    if out_of_scope:
+        print(
+            "warning: changed paths outside ticket scope: %s" % ", ".join(out_of_scope),
+            file=sys.stderr,
+        )
+    worktree = ticket.get("worktree")
+    old_prod_head = git(prod_root, ["rev-parse", "HEAD"], check=False)
+    old_prod_sha = (
+        old_prod_head.stdout.decode("utf-8", "replace").strip()
+        if old_prod_head.returncode == 0
+        else ""
+    )
+    if paths:
         sha = commit_whitelisted(prod_root, paths, message)
         if isinstance(worktree, dict):
             merge_ticket_branch(
                 repo, prod_root, worktree.get("branch"), old_prod_sha, ticket["id"], message
             )
+    else:
+        if isinstance(worktree, dict):
+            merge_ticket_branch(
+                repo, prod_root, worktree.get("branch"), old_prod_sha, ticket["id"], message
+            )
+        sha = commit_empty(repo, message)
     at = utc_now()
     records["commit"] = {
         "sha": sha,
@@ -1729,6 +1896,7 @@ def cmd_commit(args):
         "message": message,
         "fingerprint": fingerprint,
         "paths": paths,
+        "out_of_scope": out_of_scope,
     }
     ticket["status"] = "done"
     save_ticket(repo, ticket)
@@ -1741,6 +1909,7 @@ def cmd_commit(args):
             "sha": sha,
             "fingerprint": fingerprint,
             "paths": paths,
+            "out_of_scope": out_of_scope,
             "message": message,
         },
     )
@@ -1750,8 +1919,12 @@ def cmd_commit(args):
         for path in sorted(tickets_dir(repo).glob("*.json")):
             facts_paths.append("facts/tickets/%s" % path.name)
     facts_paths.extend(["facts/events.jsonl", "facts/progress.md"])
+    force_facts_paths = []
+    if (repo / "facts/runs").is_dir():
+        facts_paths.append("facts/runs")
+        force_facts_paths.append("facts/runs")
     record_sha = commit_whitelisted(
-        repo, facts_paths, "chore(records): %s" % ticket["id"]
+        repo, facts_paths, "chore(records): %s" % ticket["id"], force_paths=force_facts_paths
     )
     print("committed %s: %s" % (ticket["id"], sha))
     print("records commit: %s (chore(records): %s)" % (record_sha, ticket["id"]))
@@ -1785,61 +1958,17 @@ def cmd_handoff(args):
     tid = args.id
     if not isinstance(tid, str) or not ID_RE.match(tid):
         sys.stderr.write(
-            "decision-required: invalid ticket id %r (expected ^[0-9]{2,}-[a-z0-9-]+$)\n" % (tid,)
+            "decision-required: invalid ticket id %r (expected %s)\n"
+            % (tid, ID_PATTERN_TEXT)
         )
         return 1
     ticket = load_ticket(repo, tid)
-    problems = validate_ticket(ticket, expect_id=tid)
-    if not problems:
-        problems = consistency_problems(ticket)
-    if problems:
-        sys.stderr.write(
-            "decision-required: ticket %s inconsistent: %s\n" % (tid, "; ".join(problems))
-        )
-        return 1
     stage = args.stage
-    by = (args.by or "").strip()
-    if not by:
-        die("--by must be non-empty")
+    by = (args.by or "").strip() or default_actor(repo)
     status = ticket.get("status")
-    implementer = ticket.get("implementer")
-    record_only = ticket.get("record_only") is True
-    if stage == "implementation":
-        allowed = ("authorized", "in_progress", "review_fail")
-        if status not in allowed:
-            sys.stderr.write(
-                "decision-required: cannot hand off %s implementation in status %s (allowed: %s); %s\n"
-                % (tid, status, "/".join(allowed), hint_for_status(ticket))
-            )
-            return 1
-        if implementer and by != implementer:
-            sys.stderr.write(
-                "decision-required: implementation handoff label %s must match ticket implementer %s\n"
-                % (by, implementer)
-            )
-            return 1
-    else:
-        if status != "review_ready":
-            sys.stderr.write(
-                "decision-required: cannot hand off %s review in status %s; review handoff requires review_ready\n"
-                % (tid, status)
-            )
-            return 1
-        if not implementer:
-            sys.stderr.write(
-                "decision-required: ticket %s has no implementer; cannot hand off review\n" % tid
-            )
-            return 1
-        if by == implementer:
-            sys.stderr.write(
-                "decision-required: review handoff label %s must differ from implementer %s\n"
-                % (by, implementer)
-            )
-            return 1
     prod_root, worktree_error = resolve_ticket_worktree(repo, ticket)
     if worktree_error:
-        sys.stderr.write("decision-required: %s\n" % worktree_error)
-        return 1
+        prod_root = repo
     worktree = ticket.get("worktree")
     cli = repo / ".agent-up" / "agent-up"
     lines = [
@@ -1855,10 +1984,7 @@ def cmd_handoff(args):
         lines.append(
             "worktree: %s (branch %s)" % (worktree.get("path"), worktree.get("branch"))
         )
-        lines.append("product_root: %s" % prod_root)
-    elif record_only:
-        lines.append("worktree: none (record-only single tree)")
-        lines.append("product_root: %s" % repo)
+        lines.append("product_root: %s" % (worktree_path_for(repo, worktree) or prod_root))
     elif status == "authorized":
         lines.append(
             "worktree: .worktrees/%s (branch ticket/%s; created by start)" % (tid, tid)
@@ -1896,7 +2022,10 @@ def cmd_handoff(args):
             "  - record verdict: %s review %s --by %s --verdict pass|fail [--finding <TEXT>]"
             % (cli, tid, by)
         )
-        lines.append("  - pass requires current verification fingerprint match and changes inside scope")
+        if is_strict_scope(ticket):
+            lines.append("  - pass requires current verification fingerprint match and changes inside scope (strict-scope)")
+        else:
+            lines.append("  - pass requires current verification fingerprint match (out-of-scope changes warn and are recorded)")
     lines.append("stop-conditions:")
     lines.append("  - unverified changes, out-of-scope paths, conflicting instructions, or failed verification")
     print("\n".join(lines))
@@ -1913,11 +2042,9 @@ def cmd_scope(args):
             % (ticket.get("id"), status, "/".join(SCOPE_ALLOWED_STATUSES))
         )
     why = (args.why or "").strip()
-    by = (args.by or "").strip()
+    by = (args.by or "").strip() or default_actor(repo)
     if not why:
         die("--why must be non-empty")
-    if not by:
-        die("--by must be non-empty")
     add_raw = args.add or []
     remove_raw = args.remove or []
     if not add_raw and not remove_raw:
@@ -1940,7 +2067,7 @@ def cmd_scope(args):
         if path not in new_scope:
             new_scope.append(path)
             effective_added.append(path)
-    if not new_scope:
+    if not new_scope and is_strict_scope(ticket):
         die(
             "scope of %s would become empty; add another path when removing the last one"
             % ticket["id"]
@@ -1977,11 +2104,9 @@ def cmd_block(args):
     repo = repo_root()
     ticket = load_ticket(repo, args.id)
     reason = (args.reason or "").strip()
-    by = (args.by or "").strip()
+    by = (args.by or "").strip() or default_actor(repo)
     if not reason:
         die("--reason must be non-empty")
-    if not by:
-        die("--by must be non-empty")
     status = ticket.get("status")
     if status not in BLOCKABLE_STATUSES:
         die(
@@ -2014,9 +2139,7 @@ def cmd_block(args):
 def cmd_unblock(args):
     repo = repo_root()
     ticket = load_ticket(repo, args.id)
-    by = (args.by or "").strip()
-    if not by:
-        die("--by must be non-empty")
+    by = (args.by or "").strip() or default_actor(repo)
     if ticket.get("status") != "blocked":
         die(
             "cannot unblock %s in status %s; ticket is not blocked"
@@ -2057,11 +2180,9 @@ def cmd_cancel(args):
     repo = repo_root()
     ticket = load_ticket(repo, args.id)
     reason = (args.reason or "").strip()
-    by = (args.by or "").strip()
+    by = (args.by or "").strip() or default_actor(repo)
     if not reason:
         die("--reason must be non-empty")
-    if not by:
-        die("--by must be non-empty")
     status = ticket.get("status")
     if status not in BLOCKABLE_STATUSES and status != "blocked":
         die(
@@ -2085,6 +2206,127 @@ def cmd_cancel(args):
     )
     regenerate_progress(repo)
     print("cancelled %s (from %s) by %s (status=cancelled)" % (ticket["id"], status, by))
+    return 0
+
+
+def cmd_edit(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    status = ticket.get("status")
+    if status in TERMINAL_STATUSES:
+        die(
+            "cannot edit %s in terminal status %s; ticket is closed"
+            % (ticket.get("id"), status)
+        )
+    if all(
+        value is None
+        for value in (args.goal, args.why, args.accept, args.verify, args.scope)
+    ):
+        die("edit requires at least one of --goal, --why, --accept, --verify, --scope")
+    changes = {}
+    if args.goal is not None:
+        goal = args.goal.strip()
+        if not goal:
+            die("--goal must be non-empty")
+        changes["goal"] = goal
+    if args.why is not None:
+        why = args.why.strip()
+        if not why:
+            die("--why must be non-empty")
+        changes["why"] = why
+    if args.accept is not None:
+        acceptance = []
+        for index, text in enumerate(args.accept, 1):
+            value = (text or "").strip()
+            if not value:
+                die("--accept values must be non-empty")
+            acceptance.append({"id": "AC%d" % index, "text": value})
+        changes["acceptance"] = acceptance
+    if args.verify is not None:
+        verification = []
+        for text in args.verify:
+            value = (text or "").strip()
+            if not value:
+                die("--verify values must be non-empty")
+            verification.append(value)
+        changes["verification"] = verification
+    if args.scope is not None:
+        changes["scope"] = normalize_scope(args.scope)
+    if args.by is not None and args.by.strip():
+        by = args.by.strip()
+    else:
+        by = default_actor(repo)
+    for key, value in changes.items():
+        ticket[key] = value
+    records = ticket.setdefault("records", {})
+    records["review"] = None
+    if status in ("review_ready", "review_fail", "review_pass"):
+        ticket["status"] = "in_progress"
+    elif status == "blocked" and ticket.get("blocked_from") in (
+        "review_ready",
+        "review_fail",
+        "review_pass",
+    ):
+        ticket["blocked_from"] = "in_progress"
+    problems = consistency_problems(ticket)
+    if problems:
+        die("edit would break ticket consistency: %s" % "; ".join(problems))
+    at = utc_now()
+    fields = [
+        key
+        for key in ("goal", "why", "acceptance", "verification", "scope")
+        if key in changes
+    ]
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "edited",
+            "ticket": ticket["id"],
+            "by": by,
+            "fields": fields,
+        },
+    )
+    regenerate_progress(repo)
+    print(
+        "edited %s fields=%s by %s (status=%s)"
+        % (ticket["id"], ",".join(fields), by, ticket["status"])
+    )
+    command, error = next_command_for_ticket(repo, ticket)
+    if not error and command:
+        print("next: %s" % command)
+    return 0
+
+
+def cmd_note(args):
+    repo = repo_root()
+    ticket = load_ticket(repo, args.id)
+    status = ticket.get("status")
+    if status in TERMINAL_STATUSES:
+        die(
+            "cannot note %s in terminal status %s; ticket is closed"
+            % (ticket.get("id"), status)
+        )
+    text = (args.text or "").strip()
+    if not text:
+        die("--text must be non-empty")
+    by = args.by.strip() if isinstance(args.by, str) and args.by.strip() else default_actor(repo)
+    at = utc_now()
+    ticket.setdefault("notes", []).append({"at": at, "by": by, "text": text})
+    save_ticket(repo, ticket)
+    append_event(
+        repo,
+        {
+            "at": at,
+            "event": "noted",
+            "ticket": ticket["id"],
+            "by": by,
+            "text": text,
+        },
+    )
+    regenerate_progress(repo)
+    print("noted %s by %s (status=%s, notes=%d)" % (ticket["id"], by, status, len(ticket["notes"])))
     return 0
 
 
@@ -2126,6 +2368,9 @@ def collect_active_and_last_verification(repo):
                         "exit_code": rec.get("exit_code"),
                         "fingerprint": rec.get("fingerprint"),
                     }
+                    if rec.get("ok") is False and isinstance(rec.get("log_path"), str):
+                        last_ver["log_path"] = rec["log_path"]
+                        last_ver["log_tail"] = read_log_tail(repo, rec["log_path"])
                 break
     return active, last_ver
 
@@ -2209,6 +2454,15 @@ def cmd_brief(args):
                 last_ver.get("by"),
             )
         )
+        if last_ver.get("log_path"):
+            print("  log_path: %s" % last_ver["log_path"])
+            tail = last_ver.get("log_tail")
+            if tail is None:
+                print("  log_tail: (log file missing)")
+            else:
+                print("  log_tail:")
+                for line in tail.splitlines():
+                    print("    " + line)
     else:
         print("  none")
     print("next:")
@@ -2226,7 +2480,8 @@ def cmd_next(args):
     tid = args.id
     if not isinstance(tid, str) or not ID_RE.match(tid):
         sys.stderr.write(
-            "decision-required: invalid ticket id %r (expected ^[0-9]{2,}-[a-z0-9-]+$)\n" % (tid,)
+            "decision-required: invalid ticket id %r (expected %s)\n"
+            % (tid, ID_PATTERN_TEXT)
         )
         return 1
     path = ticket_path(repo, tid)
@@ -2258,6 +2513,16 @@ def cmd_next(args):
         sys.stderr.write("decision-required: %s\n" % error)
         return 1
     print(command)
+    parts = command.split()
+    if len(parts) > 1 and parts[1] == "verify":
+        log_path = last_failed_log_path(ticket)
+        if log_path:
+            print("last failure log: %s" % log_path)
+            tail = read_log_tail(repo, log_path)
+            if tail is None:
+                print("log file missing: %s" % log_path)
+            elif tail:
+                print(tail)
     return 0
 
 
@@ -2318,18 +2583,7 @@ def audit_done_commit(repo, tid, ticket, git_ok):
             if p
         )
         recorded_paths = commit.get("paths")
-        if ticket.get("record_only") is True:
-            if actual_paths:
-                problems.append(
-                    "record_only ticket %s: commit %s diff-tree paths must be empty (got %r)"
-                    % (tid, sha, actual_paths)
-                )
-            if not isinstance(recorded_paths, list) or recorded_paths != []:
-                problems.append(
-                    "record_only ticket %s: recorded commit paths must be [] (got %r)"
-                    % (tid, recorded_paths)
-                )
-        elif not isinstance(recorded_paths, list) or sorted(
+        if not isinstance(recorded_paths, list) or sorted(
             str(p) for p in recorded_paths
         ) != actual_paths:
             problems.append(
@@ -2421,7 +2675,7 @@ def cmd_doctor(args):
             tid = path.stem
             if not ID_RE.match(tid):
                 problems.append(
-                    "ticket %s: filename does not match id pattern ^[0-9]{2,}-[a-z0-9-]+$" % tid
+                    "ticket %s: filename does not match id pattern %s" % (tid, ID_PATTERN_TEXT)
                 )
             try:
                 with open(path, encoding="utf-8") as handle:
@@ -2481,12 +2735,14 @@ RETIRED_README_TEXT = """# retired/v1（v1 记录冻结只读）
 """
 
 
-def build_upgrade_plan(target, templates, cli_src, stamp, retire_project=False):
+def build_upgrade_plan(
+    target, templates, cli_src, stamp, retire_project=False, overwrite_docs=False
+):
     backup_root = ".agent-up/backup-v1/%s" % stamp
     specs = [
         (".agent-up/agent-up", cli_src.read_bytes(), "cli"),
-        ("AGENTS.md", (templates / "AGENTS.md.tmpl").read_bytes(), "doc"),
-        ("rules.md", (templates / "rules.md.tmpl").read_bytes(), "doc"),
+        ("AGENTS.md", (templates / "AGENTS.md.tmpl").read_bytes(), "root-doc"),
+        ("rules.md", (templates / "rules.md.tmpl").read_bytes(), "root-doc"),
     ]
     for name in TEMPLATE_NAMES:
         specs.append(
@@ -2499,6 +2755,8 @@ def build_upgrade_plan(target, templates, cli_src, stamp, retire_project=False):
         backup = None
         if not dst.exists():
             action = "create"
+        elif kind == "root-doc" and not overwrite_docs:
+            action = "keep-existing"
         else:
             if not dst.is_file():
                 die("upgrade target path is not a regular file: %s" % relpath)
@@ -2605,14 +2863,14 @@ def report_upgrade_plan(plan, retire_project):
         relpath = entry["relpath"]
         action = entry["action"]
         if action == "create":
-            print("plan: create %s" % relpath)
+            print("plan: would-create %s (create)" % relpath)
         elif action == "skip-identical":
-            print("plan: skip %s (identical)" % relpath)
+            print("plan: skip-identical %s (identical)" % relpath)
         elif action == "keep-existing":
-            print("plan: keep %s (exists, never overwritten)" % relpath)
+            print("plan: keep-existing %s (not overwritten)" % relpath)
         elif action == "backup-write":
             print(
-                "plan: backup %s -> %s then write v2 %s"
+                "plan: backup-write %s -> %s then write v2 %s"
                 % (relpath, entry["backup"], relpath)
             )
     for item in plan["retire_actions"]:
@@ -2732,7 +2990,7 @@ def apply_upgrade(target, plan):
 def cmd_upgrade(args):
     if not getattr(args, "migrate_v2", False):
         sys.stderr.write(
-            "error: upgrade requires explicit --migrate-v2; usage: agent-up upgrade --migrate-v2 [--target DIR] [--retire-project] [--confirm]\n"
+            "error: upgrade requires explicit --migrate-v2; usage: agent-up upgrade --migrate-v2 [--target DIR] [--retire-project] [--overwrite-docs] [--confirm]\n"
         )
         return 2
     target = Path(args.target).resolve()
@@ -2740,13 +2998,16 @@ def cmd_upgrade(args):
         die("target directory not found: %s" % target)
     preflight_path(target, must_exist=True)
     retire_project = bool(getattr(args, "retire_project", False))
+    overwrite_docs = bool(getattr(args, "overwrite_docs", False))
     templates = templates_dir()
     for name in TEMPLATE_NAMES:
         if not (templates / name).is_file():
             die("missing template: %s" % (templates / name))
     cli_src = Path(__file__).resolve()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    plan = build_upgrade_plan(target, templates, cli_src, stamp, retire_project)
+    plan = build_upgrade_plan(
+        target, templates, cli_src, stamp, retire_project, overwrite_docs
+    )
     if plan["conflicts"]:
         report_upgrade_scan(target)
         report_upgrade_plan(plan, retire_project)
@@ -2760,7 +3021,9 @@ def cmd_upgrade(args):
         return 0
     with state_lock(target, "upgrade"):
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        plan = build_upgrade_plan(target, templates, cli_src, stamp, retire_project)
+        plan = build_upgrade_plan(
+            target, templates, cli_src, stamp, retire_project, overwrite_docs
+        )
         if plan["conflicts"]:
             report_upgrade_scan(target)
             report_upgrade_plan(plan, retire_project)
@@ -2785,7 +3048,7 @@ def build_parser():
     sp = sub.add_parser("init", help="seed AGENTS.md, rules.md, project.md (never overwrites)")
     sp.add_argument("--target", default=".", help="target directory (default: cwd)")
 
-    sp = sub.add_parser("open", help="create a proposed ticket")
+    sp = sub.add_parser("open", help="create a ticket (default status proposed)")
     sp.add_argument("id")
     sp.add_argument("--goal", required=True)
     sp.add_argument("--why", required=True)
@@ -2796,17 +3059,29 @@ def build_parser():
         "--record-only",
         action="store_true",
         dest="record_only",
-        help="record-only ticket: scope is optional, no product changes allowed",
+        help="deprecated compatibility flag; ignored (use normal scope rules)",
+    )
+    sp.add_argument(
+        "--strict-scope",
+        action="store_true",
+        dest="strict_scope",
+        help="reject out-of-scope changes at review pass/commit and forbid emptying scope",
+    )
+    sp.add_argument(
+        "--authorize",
+        default=None,
+        metavar="NOTE",
+        help="open directly in authorized status with authorization note NOTE",
     )
 
     sp = sub.add_parser("authorize", help="proposed -> authorized")
     sp.add_argument("id")
-    sp.add_argument("--by", required=True)
+    sp.add_argument("--by", default=None)
     sp.add_argument("--note", required=True)
 
     sp = sub.add_parser("start", help="authorized -> in_progress")
     sp.add_argument("id")
-    sp.add_argument("--by", required=True)
+    sp.add_argument("--by", default=None)
     sp.add_argument(
         "--no-worktree",
         action="store_true",
@@ -2823,11 +3098,11 @@ def build_parser():
     sp = sub.add_parser("handoff", help="render read-only dispatch text for a subagent")
     sp.add_argument("id")
     sp.add_argument("--stage", required=True, choices=["implementation", "review"])
-    sp.add_argument("--by", required=True)
+    sp.add_argument("--by", default=None)
 
     sp = sub.add_parser("verify", help="run ticket verification commands")
     sp.add_argument("id")
-    sp.add_argument("--by", required=True)
+    sp.add_argument("--by", default=None)
 
     sp = sub.add_parser("review", help="record independent review verdict")
     sp.add_argument("id")
@@ -2845,33 +3120,47 @@ def build_parser():
         help="keep the ticket worktree and its branch after merging and recording",
     )
 
-    sp = sub.add_parser("scope", help="add/remove scope paths before review_pass")
+    sp = sub.add_parser("scope", help="add/remove scope paths on a non-terminal ticket")
     sp.add_argument("id")
     sp.add_argument("--add", action="append", default=[])
     sp.add_argument("--remove", action="append", default=[])
     sp.add_argument("--why", required=True)
-    sp.add_argument("--by", required=True)
+    sp.add_argument("--by", default=None)
 
     sp = sub.add_parser("block", help="block a ticket and remember prior status")
     sp.add_argument("id")
     sp.add_argument("--reason", required=True)
-    sp.add_argument("--by", required=True)
+    sp.add_argument("--by", default=None)
 
     sp = sub.add_parser("unblock", help="restore a blocked ticket to its prior status")
     sp.add_argument("id")
-    sp.add_argument("--by", required=True)
+    sp.add_argument("--by", default=None)
 
     sp = sub.add_parser("cancel", help="cancel a non-terminal ticket")
     sp.add_argument("id")
     sp.add_argument("--reason", required=True)
-    sp.add_argument("--by", required=True)
+    sp.add_argument("--by", default=None)
+
+    sp = sub.add_parser("edit", help="edit goal/why/acceptance/verification/scope on a non-terminal ticket")
+    sp.add_argument("id")
+    sp.add_argument("--goal", default=None)
+    sp.add_argument("--why", default=None)
+    sp.add_argument("--accept", action="append", default=None)
+    sp.add_argument("--verify", action="append", default=None)
+    sp.add_argument("--scope", action="append", default=None)
+    sp.add_argument("--by", default=None)
+
+    sp = sub.add_parser("note", help="append a note to a non-terminal ticket")
+    sp.add_argument("id")
+    sp.add_argument("--text", required=True)
+    sp.add_argument("--by", default=None)
 
     sp = sub.add_parser("doctor", help="validate tickets, events and progress view")
     sp.add_argument("--check", action="store_true")
 
     sp = sub.add_parser(
         "upgrade",
-        help="migrate a v1 project to v2 (requires explicit --migrate-v2; dry-run by default)",
+        help="migrate v1 to v2 or update v2 CLI/templates (dry-run by default; keeps AGENTS.md/rules.md)",
     )
     sp.add_argument(
         "--migrate-v2",
@@ -2885,6 +3174,12 @@ def build_parser():
         action="store_true",
         dest="retire_project",
         help="also move v1 seed project/ dir to retired/v1/project (default leaves it in place)",
+    )
+    sp.add_argument(
+        "--overwrite-docs",
+        action="store_true",
+        dest="overwrite_docs",
+        help="overwrite differing AGENTS.md/rules.md after backup to .agent-up/backup-v1/<UTC>/ (default keeps existing local docs)",
     )
     sp.add_argument(
         "--confirm",
@@ -2908,18 +3203,28 @@ def platform_guard(command):
         )
 
 
-PLATFORM_HELP_TEXT = """usage: agent-up [-h] {init,open,authorize,start,verify,review,commit,scope,block,unblock,cancel,brief,next,handoff,doctor,upgrade,help} ...
+PLATFORM_HELP_TEXT = """usage: agent-up [-h] {init,open,authorize,start,verify,review,commit,scope,block,unblock,cancel,edit,note,brief,next,handoff,doctor,upgrade,help} ...
 
 agent-up v2: ticket state machine, verification, review, commit, doctor, migrate v1
 
 commands:
   init, open, authorize, start, verify, review, commit, scope, block, unblock,
-  cancel, brief, next, handoff, doctor, upgrade, help
+  cancel, edit, note, brief, next, handoff, doctor, upgrade, help
 """
 
 
 def main(argv=None):
     raw_args = sys.argv[1:] if argv is None else list(argv)
+    try:
+        for arg in raw_args:
+            if isinstance(arg, str):
+                arg.encode("utf-8")
+        return run_cli(raw_args)
+    except UnicodeEncodeError:
+        die("invalid UTF-8 string in arguments (surrogates not allowed)")
+
+
+def run_cli(raw_args):
     if os.name != "posix":
         if (
             not raw_args
@@ -2933,7 +3238,7 @@ def main(argv=None):
             % os.name
         )
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_args)
     if args.command in (None, "help"):
         parser.print_help()
         return 0
@@ -2953,6 +3258,8 @@ def main(argv=None):
         "block": cmd_block,
         "unblock": cmd_unblock,
         "cancel": cmd_cancel,
+        "edit": cmd_edit,
+        "note": cmd_note,
         "doctor": cmd_doctor,
         "upgrade": cmd_upgrade,
         "help": cmd_help,
@@ -2961,17 +3268,21 @@ def main(argv=None):
         "open",
         "authorize",
         "start",
-        "verify",
         "review",
         "commit",
         "scope",
         "block",
         "unblock",
         "cancel",
+        "edit",
+        "note",
     ):
         repo = preflight_repo()
         with state_lock(repo, args.command):
             return handlers[args.command](args)
+    if args.command == "verify":
+        preflight_repo()
+        return handlers[args.command](args)
     if args.command in ("brief", "next", "handoff"):
         preflight_repo()
         return handlers[args.command](args)

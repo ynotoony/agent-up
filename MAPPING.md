@@ -15,7 +15,7 @@
 | R-CO-001 | 授权先于写入（G1） | references/templates/core.md.tmpl | 底线条目 | 规则 1：新产物/语义变化先经用户授权；authorize 前 start/verify 由脚本门禁拒绝并有负例。 |
 | R-CO-002 | 无验证证据不算完成（G2） | references/templates/core.md.tmpl | 底线条目 | 规则 5：完成需脚本落下验证记录；verify 记录被 review/commit 指纹校验消费。 |
 | R-CO-003 | 审查证据才可提交（G3） | references/templates/core.md.tmpl | 底线条目 | 规则 5：独立审查通过；commit 只在 review_pass 且指纹一致时执行。 |
-| R-CO-004 | 只提交白名单（G3） | references/templates/core.md.tmpl | 脚本门禁 | commit 只 `git add/commit` scope 内路径（含删除校验），越界即拒。 |
+| R-CO-004 | 只提交白名单（G3） | references/templates/core.md.tmpl | 脚本门禁 | commit 只提交已审查的产品变更路径并核对记录与提交一致；`--strict-scope` 票硬拒 scope 外改动，默认非严格票记录越界（`out_of_scope`）并告警。 |
 | R-CO-005 | 冲突即停、单一权威（G5） | references/templates/core.md.tmpl | 底线条目 | 规则 3：冲突停下、报双方、给选项、等裁决。 |
 | R-CO-006 | 不删不盖不重置（G4、G5） | references/templates/core.md.tmpl | 底线条目 | 规则 4：不删除不覆盖他人内容，破坏性操作单独授权。 |
 | R-CO-007 | 状态落盘、可接续（G4） | references/templates/core.md.tmpl | 脚本门禁 | 状态唯一落在工单 JSON，brief/next 只读恢复上下文与下一步。 |
@@ -47,9 +47,9 @@
 
 | 编号 | 标题 | 来源文件 | 承接去向 | 承接说明 |
 | --- | --- | --- | --- | --- |
-| ROLE-IMPL | 角色合同：Implementation | rules/implementation/roles/implementation.md | 明确退役 | 七节角色合同、委派合同字段、输出格式退役；scope 白名单/验证/不覆盖他人由工单脚本门禁与负例承接。 |
+| ROLE-IMPL | 角色合同：Implementation | rules/implementation/roles/implementation.md | 明确退役 | 七节角色合同、委派合同字段、输出格式退役；scope 记录与 `--strict-scope` 硬白名单、验证/不覆盖他人由工单脚本门禁与负例承接。 |
 | ROLE-REVIEW | 角色合同：Review | rules/implementation/roles/review.md | 明确退役 | 合同格式、降级声明与手写收据退役；独立审查、reviewer≠implementer、diff 指纹绑定由 review 命令与负例承接。 |
-| ROLE-COMMIT | 角色合同：Commit | rules/implementation/roles/commit.md | 明确退役 | Commit 不再是角色；白名单提交与记录收口由 commit 子命令执行，脚本门禁承接。 |
+| ROLE-COMMIT | 角色合同：Commit | rules/implementation/roles/commit.md | 明确退役 | Commit 不再是角色；产品提交与记录收口由 commit 子命令执行，脚本门禁承接。 |
 | ROLE-TRIAGE | 角色合同：Triage | rules/implementation/roles/triage.md | 明确退役 | 取消 Triage 角色合同；路由即主会话，brief/next 提供只读交接与下一步命令。 |
 
 ## 核对
@@ -62,4 +62,4 @@
 | 能力 | v2 实现 | 与 v1 关系 |
 | --- | --- | --- |
 | 每票 worktree | `start` 默认创建/复用 `.worktrees/<id>`（`ticket/<id>` 分支），`verify`/`review`/`commit` 针对产品树，记录留主工作树，`commit` 合入 main 并默认清理 worktree 与票分支（`--keep-worktree` 保留两者）；`start --no-worktree` 保持单树 | v1 worktree 脚本栈（备料单/sparse 栅栏/合并）已明确退役，v2 用单 CLI 重建隔离层 |
-| subagent 派发 | 只读 `handoff <id> --stage implementation\|review --by <label>` 生成确定性派发文本；`verify --by` 绑定 implementer，审查者标签不同 | v1 `contract-build`/prompt/schema/worker 栈已明确退役，v2 以单条 CLI 命令替代 |
+| subagent 派发 | 纯只读 `handoff <id> --stage implementation\|review [--by <label>]` 在任意状态渲染派发文本（`--by` 可选默认取 git 身份）；`verify --by` 可选并记录实际标签（可 ≠ implementer），`review --by` 必填且 ≠ implementer | v1 `contract-build`/prompt/schema/worker 栈已明确退役，v2 以单条 CLI 命令替代 |

@@ -1,47 +1,17 @@
 # AGENTS.md — 工作入口
 
-本文件是路由入口。所有流程动作都走 `.agent-up/agent-up` 命令，不要手改状态文件。
+所有流程动作只走 `.agent-up/agent-up`（参数与门禁见 `<cmd> --help`），不手改 `facts/` 或 `.agent-up/` 安装副本。先读 `rules.md`（五条底线）与 `project.md`（项目事实）。
 
-## 读取顺序
+## 核心循环
 
-1. 本文件
-2. `rules.md`（五条底线）
-3. `project.md`（项目事实）
-4. 当前工单 `facts/tickets/<id>.json` 与 `facts/progress.md`
-5. 相关源码与测试
-
-## 命令
-
-| 命令 | 作用 |
-| --- | --- |
-| `.agent-up/agent-up init` | 播种骨架并安装本 CLI，不覆盖已有文件 |
-| `.agent-up/agent-up open <id> --goal ... --why ... --scope ... --accept ... --verify ...` | 新建工单（proposed） |
-| `.agent-up/agent-up authorize <id> --by ... --note ...` | 用户授权（authorized） |
-| `.agent-up/agent-up start <id> --by ... [--no-worktree]` | 开始实现（in_progress）；默认创建/复用 `.worktrees/<id>` |
-| `.agent-up/agent-up verify <id> --by ...` | 运行验证并记录 |
-| `.agent-up/agent-up review <id> --by ... --verdict pass\|fail` | 独立审查 |
-| `.agent-up/agent-up commit <id> --message ... [--keep-worktree]` | 合入 main、提交记录并收口（done）；默认移除 worktree 并删除 `ticket/<id>` 分支，`--keep-worktree` 保留两者 |
-| `.agent-up/agent-up brief [--json]` / `.agent-up/agent-up next <id>` | 接手简报与下一步命令 |
-| `.agent-up/agent-up handoff <id> --stage implementation\|review --by ...` | 只读输出子代理派发文本 |
-| `.agent-up/agent-up doctor` | 自检状态与记录 |
-
-## 流程
-
-`open → authorize → start → verify → review → commit → done`。`.agent-up/agent-up next <id>` 给出下一步唯一命令。
-
-`--by` 是自由填写的执行者标签；实现者与审查者必须用不同标签（review 拒绝同名）。
-
-非 record-only 票的 `start` 默认创建/复用 `.worktrees/<id>`（`ticket/<id>` 分支）；`verify`/`review`/`commit` 针对票 worktree，记录只写主工作树；`commit` 把产品提交合入 main 并生成记录提交，随后默认移除 worktree 并删除 `ticket/<id>` 分支（`--keep-worktree` 保留两者）。`start --no-worktree` 保持单工作树旧行为。
-
-子代理派发用 `handoff <id> --stage implementation|review --by <label>` 取只读文本；`verify --by` 必须等于工单 implementer，审查者标签不得与实现者相同。
+- `open <id> --goal ... --why ... --scope ... --accept ... --verify ...` 建票（`--authorize NOTE` 可一步授权）；未带时下一步用 `authorize <id> --note ...`。
+- `start <id>` 开始实现（默认建/复用 `.worktrees/<id>`，`--no-worktree` 用单工作树）→ 改代码 → `verify <id>` → 独立审查 `review <id> --by <NAME> --verdict pass|fail`（`--by` 必填且 ≠ implementer）→ `commit <id> --message ...`。
+- 出错或改主意用 `edit` / `note`；接手用 `brief` / `next <id>`（验证失败会带日志尾部）；自检用 `doctor`。
+- 派发子代理用 `handoff <id> --stage implementation|review`（只读输出派发文本，不写状态）。
+- `scope` 默认只提醒并记录越界改动；需要硬白名单时用 `open --strict-scope` 建票。
 
 ## 留痕位置
 
-- CLI：`.agent-up/agent-up`（由 init 安装，不手改）
-- 工单：`facts/tickets/<id>.json`
-- 事件账本：`facts/events.jsonl`（只追加）
-- 进度视图：`facts/progress.md`（脚本生成）
-
-## 项目事实
-
-<!-- 按项目填写：技术栈、运行与测试命令、目录约定、外部依赖。 -->
+- 工单：`facts/tickets/<id>.json`；事件账本：`facts/events.jsonl`（只追加）；进度视图：`facts/progress.md`（脚本生成）。
+- 验证日志：`facts/runs/*.log`；票 worktree：`.worktrees/<id>/`（产品改动在 worktree，留痕只写主工作树）。
+- 行为底线与项目事实分别见 `rules.md`、`project.md`。
