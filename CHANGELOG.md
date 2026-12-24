@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## v2.8.1 — 2026-12-24
+
+- `upgrade` 自动清理存量 `.agent-up/templates/`：三个标准模板文件（`AGENTS.md.tmpl`/`rules.md.tmpl`/`project.md.tmpl` 普通文件，即使本地改过）在 dry-run 中逐项报告 `plan: backup-remove`，`--confirm` 时先备份到 `.agent-up/backup-v1/<UTC>/.agent-up/templates/` 再删除；清理后无残留项则移除空目录（`plan: remove-empty-dir`）。陌生文件、子目录、符号链接一律保留并在 dry-run 标 `plan: keep-existing`，目录非空时打印保留提示。
+- `init` 仍不删除存量模板目录，提示改为说明可由技能包 `upgrade` 清理或手动删除。回归测试覆盖本地修改模板的备份移除、陌生文件/符号链接保留、空目录移除与二次升级幂等（用例数仍为 78）。
+
 ## v2.8.0 — 2026-12-24
 
 - 模板只留在技能包、不再放进项目：`templates/` 不内嵌进 CLI，`init` 与 `upgrade` 只从技能包 `templates/` 直接读取模板；项目内只安装/更新 `.agent-up/agent-up`（及 `.gitignore` 和缺失的根目录文档），不再创建、更新或备份 `.agent-up/templates/`。存量 `.agent-up/templates/` 不会被 `upgrade` 自动删除，仅打印提示说明已不再使用、可由用户手动删除。

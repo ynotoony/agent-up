@@ -1302,7 +1302,7 @@ def cmd_init(args):
         if (target / ".agent-up/templates").exists():
             print(
                 "note: legacy .agent-up/templates/ is unused (templates come from the skill package); "
-                "you may remove .agent-up/templates manually"
+                "remove it manually or run skill upgrade to back up and clean it"
             )
     if all(
         (target / name).exists()
@@ -2839,12 +2839,38 @@ def build_upgrade_plan(
             conflicts.append({"relpath": relpath, "dest_rel": dest_rel})
         else:
             retire_actions.append({"relpath": relpath, "dest_rel": dest_rel})
+    legacy_dir = target / ".agent-up/templates"
+    legacy_templates_present = legacy_dir.is_dir() and not legacy_dir.is_symlink()
+    legacy_template_removals = []
+    legacy_templates_preserved = []
+    if legacy_templates_present:
+        try:
+            children = sorted(legacy_dir.iterdir(), key=lambda p: p.name)
+        except OSError as exc:
+            die("cannot inspect legacy %s: %s" % (legacy_dir, exc))
+        for child in children:
+            rel = ".agent-up/templates/%s" % child.name
+            if (
+                child.name in TEMPLATE_NAMES
+                and child.is_file()
+                and not child.is_symlink()
+            ):
+                legacy_template_removals.append(
+                    {
+                        "relpath": rel,
+                        "backup": backup_root + "/" + rel,
+                    }
+                )
+            else:
+                legacy_templates_preserved.append(rel)
     return {
         "entries": entries,
         "retire_actions": retire_actions,
         "conflicts": conflicts,
         "project_present": project_present,
-        "legacy_templates_present": (target / ".agent-up/templates").exists(),
+        "legacy_templates_present": legacy_templates_present,
+        "legacy_template_removals": legacy_template_removals,
+        "legacy_templates_preserved": legacy_templates_preserved,
     }
 
 
@@ -2893,11 +2919,17 @@ def report_upgrade_plan(plan, retire_project):
         )
     elif not plan["project_present"]:
         print("project: v1 seed dir absent (project/README.md or project/rules.md not found)")
-    if plan.get("legacy_templates_present"):
+    for item in plan.get("legacy_template_removals", []):
         print(
-            "note: legacy .agent-up/templates/ is unused (templates come from the skill package); "
-            "you may remove .agent-up/templates manually"
+            "plan: backup-remove %s -> %s then remove legacy template"
+            % (item["relpath"], item["backup"])
         )
+    for relpath in plan.get("legacy_templates_preserved", []):
+        print("plan: keep-existing %s (non-template entry in legacy dir)" % relpath)
+    if plan.get("legacy_templates_present") and not plan.get(
+        "legacy_templates_preserved"
+    ):
+        print("plan: remove-empty-dir .agent-up/templates")
 
 
 def report_upgrade_conflicts(conflicts):
@@ -2984,6 +3016,34 @@ def apply_upgrade(target, plan):
             dst.write_bytes(entry["data"])
             dst.chmod(0o755 if entry["kind"] == "cli" else 0o644)
             print("updated: %s" % relpath)
+    for item in plan.get("legacy_template_removals", []):
+        relpath = item["relpath"]
+        dst = target / relpath
+        backup_dst = target / item["backup"]
+        try:
+            backup_dst.parent.mkdir(parents=True, exist_ok=True)
+            old_mode = dst.stat().st_mode & 0o777
+            backup_dst.write_bytes(dst.read_bytes())
+            backup_dst.chmod(old_mode)
+            print("backed up: %s -> %s" % (relpath, item["backup"]))
+            dst.unlink()
+        except OSError as exc:
+            die(
+                "failed to back up/remove legacy template %s: %s "
+                "(original preserved if unlink failed)" % (relpath, exc)
+            )
+        print("removed: %s" % relpath)
+    if plan.get("legacy_templates_present"):
+        legacy_dir = target / ".agent-up/templates"
+        try:
+            legacy_dir.rmdir()
+        except OSError:
+            pass
+        if legacy_dir.is_dir():
+            print(
+                "note: non-template entries kept in .agent-up/templates; "
+                "directory not removed"
+            )
     if moved_githooks:
         print(
             "note: .githooks moved to retired/v1/.githooks; "

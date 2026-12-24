@@ -49,9 +49,9 @@ open → (authorize) → start → 改代码 → verify → review → commit �
 
 - **冲突预检与回滚**：任何写入/备份前检查全部 `retired/v1/...` 目的地，已存在即退出 1、目标树零写入；移动 v1 路径中途失败会把已移动项移回原处，不删除数据。
 - **文档默认保留**：`AGENTS.md`、`rules.md` 已存在一律保留（`keep-existing`），缺失才创建，不生成它们的默认覆盖备份；`project.md` 同样保留、缺失才创建。确需用模板整文件替换 `AGENTS.md`/`rules.md` 时显式加 `--overwrite-docs`：与模板不同才先把原件备份到 `.agent-up/backup-v1/<UTC>/` 再覆盖，相同则跳过；第二次执行幂等 `skip-identical`。
-- **CLI 更新、模板不进项目**：`.agent-up/agent-up`（以正在执行的脚本自身为源）按缺失创建、相同跳过、不同先备份到 `.agent-up/backup-v1/<UTC>/` 再更新。模板直接读技能包 `templates/`，不创建或更新 `.agent-up/templates/`；若项目里已有旧版留下的 `.agent-up/templates/`，脚本只打印「已不再使用、可手动删除」的提示，不会删除其中内容。`.agent-up/.gitignore` 缺失时创建（只忽略 `state.lock`），已有不同内容保留不覆盖。
+- **CLI 更新、旧模板清理**：`.agent-up/agent-up`（以正在执行的脚本自身为源）按缺失创建、相同跳过、不同先备份到 `.agent-up/backup-v1/<UTC>/` 再更新。模板直接读技能包 `templates/`，不创建或更新 `.agent-up/templates/`。项目里若已有旧版留下的 `.agent-up/templates/`：dry-run 会逐项列出计划；确认执行时把三个标准模板文件（含本地改过的）先备份到 `.agent-up/backup-v1/<UTC>/.agent-up/templates/` 再删除，清完没有残留项就把空目录一并移除；里面的陌生文件、子目录或符号链接不会被删（因此目录非空时也会保留并提示），可从备份找回被清理的模板。`.agent-up/.gitignore` 缺失时创建（只忽略 `state.lock`），已有不同内容保留不覆盖。
 - **v1 退役移动**：`rules/`、`facts/requirements/`、`facts/project/`、`facts/README.md`、`.zcode/`、`.githooks/`、`delivery.rules` 原样移到 `retired/v1/<同路径>` 并生成 `retired/v1/README.md`（冻结只读、可恢复）。v1 seed `project/` 默认保留并提示 `--retire-project`，加 flag 才移入 `retired/v1/project`。移动 `.githooks` 后会提示按需 unset `core.hooksPath`。
-- **幂等与收尾**：源路径已移走且目标已存在不算冲突，重复执行无新增写入或备份。`.agent-up/backup-v1/` 不被默认忽略，但只在实际发生覆盖备份时才出现；完成后跑 `.agent-up/agent-up doctor` 核对。
+- **幂等与收尾**：源路径已移走且目标已存在不算冲突，重复执行无新增写入或备份。`.agent-up/backup-v1/` 不被默认忽略，只在实际发生备份（文档覆盖或旧模板清理）时出现；完成后跑 `.agent-up/agent-up doctor` 核对。
 
 ## v2 → v2 日常更新
 
@@ -65,8 +65,8 @@ open → (authorize) → start → 改代码 → verify → review → commit �
 3. 默认动作：
    - `AGENTS.md`、`rules.md`、`project.md` 已存在一律 `keep-existing`（保留本地内容与自定义修改，不备份覆盖），缺失才创建；dry-run 报告明确区分 `keep-existing` 与 `would-create`。
    - 显式加 `--overwrite-docs` 才把不一致的 `AGENTS.md`/`rules.md` 备份后覆盖为技能包模板内容（一致的 `skip-identical`）。`project.md` 即使加该 flag 也始终保留。
-   - `.agent-up/agent-up` 按有差异先备份再更新、相同跳过处理；`.agent-up/templates/` 不再写入或更新。
-4. 备份与 git：`.agent-up/.gitignore` 只忽略 `state.lock`，不忽略 `backup-v1/`；只有实际发生覆盖备份时才会生成 `.agent-up/backup-v1/<UTC时间戳>/` 并出现在 `git status` 中。默认无覆盖备份时不产生该目录新内容，重复运行也不会新增备份。
+   - `.agent-up/agent-up` 按有差异先备份再更新、相同跳过处理；`.agent-up/templates/` 不再写入或更新，存量的三个标准模板会在备份后清理并移除空目录（非模板项保留）。
+4. 备份与 git：`.agent-up/.gitignore` 只忽略 `state.lock`，不忽略 `backup-v1/`；只有实际发生备份（文档覆盖或旧模板清理）时才会生成或新增 `.agent-up/backup-v1/<UTC时间戳>/` 内容并出现在 `git status` 中。默认无备份时不产生该目录新内容，重复运行也不会新增备份。
 5. 收尾：运行 `.agent-up/agent-up doctor` 并检查 `git diff`/`git status`；若用了 `--overwrite-docs` 覆盖了文档，需要本地旧内容时从备份合并找回，再由你决定提交更新（及备份）还是清理备份目录。
 
 ## v1 → v2 变化

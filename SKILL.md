@@ -27,9 +27,9 @@ description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始�
 
 两类升级都必须先 **dry-run → 向用户报告并等确认 → 加 `--confirm` 执行**，不得跳过确认：
 
-1. dry-run（不加 `--confirm`）零写入，报告逐条使用 `would-create`（缺失将创建）、`keep-existing`（已存在保留）、`skip-identical`（一致跳过）、`backup-write`（将备份后覆盖）以及 `retire` / `conflict` 计划。有任何退役目的地冲突时退出 1 且不写入。
-2. 本地文档默认保留：`AGENTS.md`、`rules.md` 与 `project.md` 已存在时一律 `keep-existing`（即使与模板不同也不覆盖、不备份），缺失才 `create`。只有显式加 `--overwrite-docs` 时，`AGENTS.md`/`rules.md` 才恢复“相同 `skip-identical`、不同先备份再整文件覆盖”的行为；`project.md` 始终保留。
-3. `.agent-up/agent-up` 不受 `--overwrite-docs` 影响：缺失创建、相同跳过、不同先备份到 `.agent-up/backup-v1/<UTC>/` 再更新。CLI 更新源固定是**正在执行的脚本自身**，跨版本升级必须运行新版技能包的 `bin/agent-up`。模板只在 `init`/`upgrade` 时从技能包 `templates/` 读取（`--overwrite-docs` 或缺失文档补建时使用），不会写入项目；存量 `.agent-up/templates/` 不删不改，只提示可手动删除。
+1. dry-run（不加 `--confirm`）零写入，报告逐条使用 `would-create`（缺失将创建）、`keep-existing`（已存在保留）、`skip-identical`（一致跳过）、`backup-write`（将备份后覆盖）、`backup-remove`（将备份后删除旧模板）、`remove-empty-dir`（移除空目录）以及 `retire` / `conflict` 计划。有任何退役目的地冲突时退出 1 且不写入。
+2. 本地文档默认保留：`AGENTS.md`、`rules.md` 与 `project.md` 已存在时一律 `keep-existing`（即使与模板不同也不覆盖、不备份），缺失才创建。只有显式加 `--overwrite-docs` 时，`AGENTS.md`/`rules.md` 才恢复“相同 `skip-identical`、不同先备份再整文件覆盖”的行为；`project.md` 始终保留。
+3. `.agent-up/agent-up` 不受 `--overwrite-docs` 影响：缺失创建、相同跳过、不同先备份到 `.agent-up/backup-v1/<UTC>/` 再更新。CLI 更新源固定是**正在执行的脚本自身**，跨版本升级必须运行新版技能包的 `bin/agent-up`。模板只在 `init`/`upgrade` 时从技能包 `templates/` 读取（升级始终校验三份模板齐全，用于补建或 `--overwrite-docs` 覆盖文档），不会写入项目；存量 `.agent-up/templates/` 中的三个标准模板文件（即使本地改过）在 `--confirm` 时先备份到 `.agent-up/backup-v1/<UTC>/` 再删除，无残留非模板项时移除空目录；陌生文件、子目录、符号链接一律保留并提示目录未删。
 4. `.agent-up/.gitignore` 缺失时创建（内容 `state.lock`），已存在且不同则保留不覆盖；`retired/v1/README.md` 缺失才创建。
 5. 幂等与备份可见性：重复执行无 `--overwrite-docs` 的更新不会产生新写入或新备份；`--overwrite-docs` 第二次执行也会 `skip-identical`。`.agent-up/.gitignore` 只忽略 `state.lock`，不忽略 `backup-v1/`——备份目录只在实际发生备份后出现，出现后会在 `git status` 中显示。
 
@@ -44,7 +44,7 @@ description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始�
 
 1. 建议先让用户提交或收好现有未提交改动，保持 `git status` 干净以便核对升级 diff。
 2. 用新版技能包入口跑 dry-run 并报告：`python3 <skill>/bin/agent-up upgrade --migrate-v2 --target <repo>`。把默认保留 `AGENTS.md`/`rules.md`/`project.md`、只更新 CLI 及是否显式使用 `--overwrite-docs` 向用户说明，等确认后执行 `--confirm`。不要调用项目内的 `.agent-up/agent-up upgrade`（安装副本不支持 `upgrade`/`init`，会拒绝并提示用技能包入口）。
-3. 收尾跑 `.agent-up/agent-up doctor` 与 `git status`/`git diff`：默认只需核对 `.agent-up/agent-up` 更新（不会新增或改动 `.agent-up/templates/`）；若出现存量 `.agent-up/templates/` 的未使用提示，告知用户可自行删除；用了 `--overwrite-docs` 时若发生覆盖，提醒用户可从 `.agent-up/backup-v1/<UTC>/` 找回本地修改，由用户决定提交或清理备份。
+3. 收尾跑 `.agent-up/agent-up doctor` 与 `git status`/`git diff`：核对 `.agent-up/agent-up` 更新与存量 `.agent-up/templates/` 清理结果；若出现 `non-template entries kept` 提示，说明目录里保留了陌生文件/子目录/符号链接所以目录未删，告知用户确认后可自行处理；备份与文档覆盖原件都在 `.agent-up/backup-v1/<UTC>/` 下，由用户决定提交或清理备份。
 
 ## 留痕与停止条件
 
