@@ -241,14 +241,17 @@ def preflight_path(target, must_exist=False):
 
 def templates_dir():
     script = Path(__file__).resolve()
-    candidates = [script.parent.parent / "templates", script.parent / "templates"]
-    for candidate in candidates:
-        if candidate.is_dir() and all((candidate / name).is_file() for name in TEMPLATE_NAMES):
-            return candidate
-    die(
-        "templates directory not found (looked in: %s)"
-        % ", ".join(str(candidate) for candidate in candidates)
-    )
+    if script.parent.name != "bin":
+        die(
+            "init and upgrade read templates from the skill package; run the skill entry "
+            "(python3 <skill>/bin/agent-up ...) instead of the installed copy %s" % script
+        )
+    candidate = script.parent.parent / "templates"
+    if candidate.is_dir() and all(
+        (candidate / name).is_file() for name in TEMPLATE_NAMES
+    ):
+        return candidate
+    die("skill templates directory missing or incomplete: %s" % candidate)
 
 
 def lock_path(repo):
@@ -1247,9 +1250,8 @@ def cmd_init(args):
     if present_markers:
         die(
             "target contains v1 governance markers (%s); refusing to init. "
-            "Use: .agent-up/agent-up upgrade --migrate-v2 --target %s "
-            "(or python3 bin/agent-up upgrade --migrate-v2 --target %s)"
-            % (", ".join(present_markers), target, target)
+            "Use the skill package entry: python3 <skill>/bin/agent-up upgrade --migrate-v2 --target %s"
+            % (", ".join(present_markers), target)
         )
     preflight_path(target, must_exist=False)
     templates = templates_dir()
@@ -1283,9 +1285,6 @@ def cmd_init(args):
         for relpath, data, kind in (
             (".agent-up/agent-up", cli_bytes, "cli"),
             (".agent-up/.gitignore", AGENT_UP_GITIGNORE.encode("utf-8"), "doc"),
-        ) + tuple(
-            (".agent-up/templates/%s" % name, template_bytes[name], "doc")
-            for name in TEMPLATE_NAMES
         ):
             outcome = install_missing_or_keep(target, relpath, data, kind)
             if outcome == "created":
@@ -1300,6 +1299,11 @@ def cmd_init(args):
             print("skipped (exists): %s" % name)
         for name in kept:
             print("kept (differs, not overwritten): %s" % name)
+        if (target / ".agent-up/templates").exists():
+            print(
+                "note: legacy .agent-up/templates/ is unused (templates come from the skill package); "
+                "you may remove .agent-up/templates manually"
+            )
     if all(
         (target / name).exists()
         for name in ("AGENTS.md", "rules.md", "project.md", ".agent-up")
@@ -2744,10 +2748,6 @@ def build_upgrade_plan(
         ("AGENTS.md", (templates / "AGENTS.md.tmpl").read_bytes(), "root-doc"),
         ("rules.md", (templates / "rules.md.tmpl").read_bytes(), "root-doc"),
     ]
-    for name in TEMPLATE_NAMES:
-        specs.append(
-            (".agent-up/templates/%s" % name, (templates / name).read_bytes(), "doc")
-        )
     project_bytes = (templates / "project.md.tmpl").read_bytes()
     entries = []
     for relpath, data, kind in specs:
@@ -2844,6 +2844,7 @@ def build_upgrade_plan(
         "retire_actions": retire_actions,
         "conflicts": conflicts,
         "project_present": project_present,
+        "legacy_templates_present": (target / ".agent-up/templates").exists(),
     }
 
 
@@ -2892,6 +2893,11 @@ def report_upgrade_plan(plan, retire_project):
         )
     elif not plan["project_present"]:
         print("project: v1 seed dir absent (project/README.md or project/rules.md not found)")
+    if plan.get("legacy_templates_present"):
+        print(
+            "note: legacy .agent-up/templates/ is unused (templates come from the skill package); "
+            "you may remove .agent-up/templates manually"
+        )
 
 
 def report_upgrade_conflicts(conflicts):
@@ -3160,7 +3166,7 @@ def build_parser():
 
     sp = sub.add_parser(
         "upgrade",
-        help="migrate v1 to v2 or update v2 CLI/templates (dry-run by default; keeps AGENTS.md/rules.md)",
+        help="migrate v1 to v2 or update v2 CLI from skill package (dry-run by default; keeps AGENTS.md/rules.md)",
     )
     sp.add_argument(
         "--migrate-v2",

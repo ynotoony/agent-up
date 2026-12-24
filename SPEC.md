@@ -12,11 +12,11 @@
 
 ## 命令表
 
-目标仓内统一以 `.agent-up/agent-up <command>` 调用（`init` 安装该可执行副本与 `.agent-up/templates/`）。各命令完整选项以 `agent-up <cmd> --help` 与当前实现为准。
+日常命令在目标仓内以 `.agent-up/agent-up <command>` 调用；`init` 与 `upgrade` 只通过技能包入口 `<skill>/bin/agent-up` 调用（模板只从技能包 `templates/` 读取，不安装到项目，也不内嵌进 CLI）。各命令完整选项以 `agent-up <cmd> --help` 与当前实现为准。
 
 | 命令 | 契约要点 | 状态流转 / 事件 |
 | --- | --- | --- |
-| `init [--target DIR]` | 播种缺失的 `AGENTS.md`/`rules.md`/`project.md`，安装 `.agent-up/agent-up` 与三个模板及 `.agent-up/.gitignore`（`state.lock`）；已有文件不覆盖（CLI/模板不同则保留并提示）；目标含 v1 标记（`rules/core.md`、`rules/project.md`、`facts/requirements/tickets`）拒绝写入并指向 upgrade | 幂等；尾部提示先提交种子文件 |
+| `init [--target DIR]` | 仅从技能包入口执行，模板读取自技能包 `templates/`；播种缺失的 `AGENTS.md`/`rules.md`/`project.md`，只安装 `.agent-up/agent-up` 与 `.agent-up/.gitignore`（`state.lock`），不写 `.agent-up/templates/`；已有文件不覆盖（CLI 不同则保留并提示）；目标含 v1 标记（`rules/core.md`、`rules/project.md`、`facts/requirements/tickets`）拒绝写入并指向技能包入口 upgrade；存量 `.agent-up/templates/` 不删不改仅提示可手动删除 | 幂等；尾部提示先提交种子文件 |
 | `open <id> --goal G --why W [--scope P ...] --accept A ... --verify C ... [--strict-scope] [--authorize NOTE] [--record-only]` | 建票（`--accept` 生成 `AC1..ACn`；`--scope` 可重复且支持逗号分隔、允许空 `[]`；id 匹配 `^[a-z0-9][a-z0-9-]+$`）；`--strict-scope` 写 `strict_scope: true`；`--authorize NOTE`（非空）直接落 `authorized` 并写 `authorization {by,at,note}`（`by` 取默认身份）；`--record-only` 为废弃兼容参数，忽略并 stderr 提示 | 默认 `proposed`（`opened`）；带 `--authorize` → `authorized`（`opened`+`authorized`，同一最终 `ticket_hash`） |
 | `authorize <id> --note TEXT [--by NAME]` | 记录授权；`--by` 缺省取默认身份 | `proposed` → `authorized`（`authorized`） |
 | `start <id> [--by NAME] [--no-worktree]` | 记录 `implementer`（`--by` 缺省取默认身份）；默认在主仓 `.worktrees/<id>` 创建/复用 `ticket/<id>` 分支 worktree 并写 `worktree {path,branch,base_sha}`；`--no-worktree` 用单工作树 | `authorized` → `in_progress`（`started`） |
@@ -33,7 +33,7 @@
 | `next <id>` | 只读给出下一步命令（首行）；`done`/`cancelled` 输出 `none`；建议重跑 verify 且末次失败带 `log_path` 时附日志路径与末 30 行；活跃票 worktree 缺失/分支不符时报 `decision-required`（exit 1） | 只读（异常 exit 1） |
 | `handoff <id> --stage implementation\|review [--by NAME]` | 纯只读渲染子代理派发文本：只要工单存在且 JSON 可解析即输出，不限状态、不校验 label 与实现者异同、不做一致性拒绝，不写文件或事件；`--by` 默认取默认身份；“run start before editing”仅 `authorized` 出现 | 只读（id/文件/JSON 异常非零） |
 | `doctor [--check]` | 检查环境（git、sh、可写性、git 身份）、全部历史与当前工单字段及状态一致性、账本哈希链与最新 `ticket_hash`、事件引用的工单存在性、活跃票 worktree、`done` 提交 sha/消息/`diff-tree` 路径集（含空提交）与 `progress.md` 新鲜度；不改写旧票补可选键 | 全部通过打印 `doctor: ok`，否则 exit 1（环境预检异常按环境错误码） |
-| `upgrade --migrate-v2 [--target DIR] [--retire-project] [--overwrite-docs] [--confirm]` | 默认 dry-run 零写入（仍做冲突预检与计划报告），`--confirm` 才应用；默认 `AGENTS.md`/`rules.md`/`project.md` 已存在一律 `keep-existing`、缺失 `create`；`--overwrite-docs` 时 `AGENTS.md`/`rules.md` 恢复 `skip-identical` 或 `backup-write`；`.agent-up/agent-up`（源为当前执行脚本自身）与 `.agent-up/templates/*` 始终按 `create`/`skip-identical`/`backup-write` 更新；`.agent-up/.gitignore` 与 `retired/v1/README.md` 不覆盖已有不同内容；v1 治理路径移到 `retired/v1/`（冲突 exit 1 零写入，移动失败回滚），`project/` 默认保留、加 `--retire-project` 才移入 | 幂等；缺 `--migrate-v2` exit 2；写 `.agent-up/backup-v1/<UTC>/` 仅在发生备份时 |
+| `upgrade --migrate-v2 [--target DIR] [--retire-project] [--overwrite-docs] [--confirm]` | 仅从技能包入口执行，模板读取自技能包 `templates/`；默认 dry-run 零写入（仍做冲突预检与计划报告），`--confirm` 才应用；默认 `AGENTS.md`/`rules.md`/`project.md` 已存在一律 `keep-existing`、缺失 `create`；`--overwrite-docs` 时 `AGENTS.md`/`rules.md` 恢复 `skip-identical` 或 `backup-write`；`.agent-up/agent-up`（源为当前执行脚本自身）始终按 `create`/`skip-identical`/`backup-write` 更新；不创建/更新 `.agent-up/templates/*`（存量存在时打印提示、不删除）；`.agent-up/.gitignore` 与 `retired/v1/README.md` 不覆盖已有不同内容；v1 治理路径移到 `retired/v1/`（冲突 exit 1 零写入，移动失败回滚），`project/` 默认保留、加 `--retire-project` 才移入 | 幂等；缺 `--migrate-v2` exit 2；写 `.agent-up/backup-v1/<UTC>/` 仅在发生备份时 |
 | `help` / `--help` | 打印用法；`--help` 与 `help` 不受平台/仓库预检阻断 | 只读 |
 
 ## 工单字段与一致性契约
@@ -79,4 +79,4 @@
 
 ## 发布导出约束（非载荷脚本）
 
-`dev/tools/export-payload.sh --ensure-v1-tag` 只在推送 v2 分支前、远端 tag `v1-final-public` 不存在、远端分支头存在且可识别为旧 v1 载荷（导出树根含 `references` 与 `scripts` 条目）且不等于当前导出头时创建 tag；已存在跳过，远端为空跳过。若 v2 已导出（远端头==导出头）或候选头无 v1 布局/不在本地对象库则 exit 1 拒绝且零远端写；此时手动回退：`git push public 8c479903ceb37f630abc68b01e48d8dc5f280055:refs/tags/v1-final-public`。不传 `--ensure-v1-tag` 时脚本行为不变（只推分支）；dry-run 只打印计划命令。公开载荷只取 `agent-up/` 子树；本仓 `dev/`（测试、`check-budget.sh`、`sync-local.sh`、`export-payload.sh`）不随公开包分发。本仓维护者改 `agent-up/bin/agent-up` 或 `agent-up/templates/` 后运行 `sh dev/tools/sync-local.sh` 同步 `.agent-up/` 安装副本，不手改副本。
+`dev/tools/export-payload.sh --ensure-v1-tag` 只在推送 v2 分支前、远端 tag `v1-final-public` 不存在、远端分支头存在且可识别为旧 v1 载荷（导出树根含 `references` 与 `scripts` 条目）且不等于当前导出头时创建 tag；已存在跳过，远端为空跳过。若 v2 已导出（远端头==导出头）或候选头无 v1 布局/不在本地对象库则 exit 1 拒绝且零远端写；此时手动回退：`git push public 8c479903ceb37f630abc68b01e48d8dc5f280055:refs/tags/v1-final-public`。不传 `--ensure-v1-tag` 时脚本行为不变（只推分支）；dry-run 只打印计划命令。公开载荷只取 `agent-up/` 子树；本仓 `dev/`（测试、`check-budget.sh`、`sync-local.sh`、`export-payload.sh`）不随公开包分发。本仓维护者改 `agent-up/bin/agent-up` 后运行 `sh dev/tools/sync-local.sh` 同步 `.agent-up/agent-up` 安装副本，不手改副本；模板只保留在 `agent-up/templates/`。

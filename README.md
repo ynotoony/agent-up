@@ -2,7 +2,7 @@
 
 **让仓库对 AI Agent 可靠**：所有流程都有文件留痕，能机械化的步骤交给脚本，规则只保留机器判断不了的五条底线。
 
-Agent Up 是最小工作流脚手架：不生成业务代码、不替项目做事实决策，只安装一份精简入口 `AGENTS.md`、五条底线 `rules.md`、项目事实文件 `project.md` 和一个单文件 CLI（安装时附带模板副本）。
+Agent Up 是最小工作流脚手架：不生成业务代码、不替项目做事实决策，只安装一份精简入口 `AGENTS.md`、五条底线 `rules.md`、项目事实文件 `project.md` 和一个单文件 CLI。模板只放在技能包里，供 `init`/`upgrade` 直接读取，不复制到项目。
 
 ## 用法
 
@@ -10,7 +10,7 @@ Agent Up 是最小工作流脚手架：不生成业务代码、不替项目做�
 
 - **新项目 / 接入项目**：调用 `agent-up`（Kimi Code 里 `/agent-up`）。
 - **已有 v1 项目升级到 v2**：调用 `agent-up upgrade`（`/agent-up upgrade`）。
-- **已有 v2 项目日常更新（v2 → v2）**：同样调用 `agent-up upgrade`，默认更新 `.agent-up/agent-up` 与 `.agent-up/templates/`，保留本地 `AGENTS.md`/`rules.md`/`project.md`。
+- **已有 v2 项目日常更新（v2 → v2）**：同样调用 `agent-up upgrade`，默认只更新 `.agent-up/agent-up`，保留本地 `AGENTS.md`/`rules.md`/`project.md`（模板直接读技能包，不放进项目）。
 
 不用斜杠命令的 Agent 可直接说「用 agent-up 初始化这个项目」「用 agent-up 把项目升级到 v2」或「用 agent-up 更新这个 v2 项目」。初始化、迁移与日常更新都会先 dry-run 报告、等你确认后再执行；日常建票与授权由你拍板，其余流程由 Agent 按 [`SKILL.md`](SKILL.md) 驱动。
 
@@ -49,23 +49,23 @@ open → (authorize) → start → 改代码 → verify → review → commit �
 
 - **冲突预检与回滚**：任何写入/备份前检查全部 `retired/v1/...` 目的地，已存在即退出 1、目标树零写入；移动 v1 路径中途失败会把已移动项移回原处，不删除数据。
 - **文档默认保留**：`AGENTS.md`、`rules.md` 已存在一律保留（`keep-existing`），缺失才创建，不生成它们的默认覆盖备份；`project.md` 同样保留、缺失才创建。确需用模板整文件替换 `AGENTS.md`/`rules.md` 时显式加 `--overwrite-docs`：与模板不同才先把原件备份到 `.agent-up/backup-v1/<UTC>/` 再覆盖，相同则跳过；第二次执行幂等 `skip-identical`。
-- **CLI 与模板更新**：`.agent-up/agent-up`（以正在执行的脚本自身为源）与 `.agent-up/templates/` 三个模板按缺失创建、相同跳过、不同先备份到 `.agent-up/backup-v1/<UTC>/` 再更新。`.agent-up/.gitignore` 缺失时创建（只忽略 `state.lock`），已有不同内容保留不覆盖。
+- **CLI 更新、模板不进项目**：`.agent-up/agent-up`（以正在执行的脚本自身为源）按缺失创建、相同跳过、不同先备份到 `.agent-up/backup-v1/<UTC>/` 再更新。模板直接读技能包 `templates/`，不创建或更新 `.agent-up/templates/`；若项目里已有旧版留下的 `.agent-up/templates/`，脚本只打印「已不再使用、可手动删除」的提示，不会删除其中内容。`.agent-up/.gitignore` 缺失时创建（只忽略 `state.lock`），已有不同内容保留不覆盖。
 - **v1 退役移动**：`rules/`、`facts/requirements/`、`facts/project/`、`facts/README.md`、`.zcode/`、`.githooks/`、`delivery.rules` 原样移到 `retired/v1/<同路径>` 并生成 `retired/v1/README.md`（冻结只读、可恢复）。v1 seed `project/` 默认保留并提示 `--retire-project`，加 flag 才移入 `retired/v1/project`。移动 `.githooks` 后会提示按需 unset `core.hooksPath`。
 - **幂等与收尾**：源路径已移走且目标已存在不算冲突，重复执行无新增写入或备份。`.agent-up/backup-v1/` 不被默认忽略，但只在实际发生覆盖备份时才出现；完成后跑 `.agent-up/agent-up doctor` 核对。
 
 ## v2 → v2 日常更新
 
-已是 v2 骨架的项目用同一个 `upgrade --migrate-v2` 同步新版 CLI 与模板（`/agent-up upgrade`）：
+已是 v2 骨架的项目用同一个 `upgrade --migrate-v2` 同步新版 CLI（`/agent-up upgrade`）：
 
 1. 建议先提交或暂存现有改动，保持 `git status` 干净以便核对升级 diff。
 2. 先 dry-run（零写入）看计划，确认后再加 `--confirm`：
-   - dry-run：`bin/agent-up upgrade --migrate-v2 --target <repo>`
-   - 执行：`bin/agent-up upgrade --migrate-v2 --target <repo> --confirm`
-   - 跨版本升级优先用新版包的 `bin/agent-up`，因为 CLI 更新源是**正在执行的脚本自身**；只用当前安装副本自更新时才用 `<repo>/.agent-up/agent-up upgrade ...`。
+   - dry-run：`python3 <skill>/bin/agent-up upgrade --migrate-v2 --target <repo>`
+   - 执行：`python3 <skill>/bin/agent-up upgrade --migrate-v2 --target <repo> --confirm`
+   - `init` 和 `upgrade` 统一用技能包入口 `bin/agent-up`，因为模板从技能包 `templates/` 读取、CLI 更新源是**正在执行的脚本自身**；项目里的 `.agent-up/agent-up` 只跑日常工单命令，不能用于 `init`/`upgrade`。
 3. 默认动作：
    - `AGENTS.md`、`rules.md`、`project.md` 已存在一律 `keep-existing`（保留本地内容与自定义修改，不备份覆盖），缺失才创建；dry-run 报告明确区分 `keep-existing` 与 `would-create`。
-   - 显式加 `--overwrite-docs` 才把不一致的 `AGENTS.md`/`rules.md` 备份后覆盖为模板内容（一致的 `skip-identical`）。`project.md` 即使加该 flag 也始终保留。
-   - `.agent-up/agent-up` 与 `.agent-up/templates/` 仍按有差异先备份再更新、相同跳过处理。
+   - 显式加 `--overwrite-docs` 才把不一致的 `AGENTS.md`/`rules.md` 备份后覆盖为技能包模板内容（一致的 `skip-identical`）。`project.md` 即使加该 flag 也始终保留。
+   - `.agent-up/agent-up` 按有差异先备份再更新、相同跳过处理；`.agent-up/templates/` 不再写入或更新。
 4. 备份与 git：`.agent-up/.gitignore` 只忽略 `state.lock`，不忽略 `backup-v1/`；只有实际发生覆盖备份时才会生成 `.agent-up/backup-v1/<UTC时间戳>/` 并出现在 `git status` 中。默认无覆盖备份时不产生该目录新内容，重复运行也不会新增备份。
 5. 收尾：运行 `.agent-up/agent-up doctor` 并检查 `git diff`/`git status`；若用了 `--overwrite-docs` 覆盖了文档，需要本地旧内容时从备份合并找回，再由你决定提交更新（及备份）还是清理备份目录。
 
@@ -82,7 +82,7 @@ open → (authorize) → start → 改代码 → verify → review → commit �
 - `MAPPING.md` —— v1 → v2 承接对照表
 - `PILOT.md` —— 早期 3 个真实任务试跑记录与指标
 - `bin/agent-up` —— 单文件 CLI（Python 3 标准库）
-- `templates/` —— 安装模板：`AGENTS.md.tmpl`、`rules.md.tmpl`、`project.md.tmpl`
+- `templates/` —— 技能包模板：`AGENTS.md.tmpl`、`rules.md.tmpl`、`project.md.tmpl`（仅供技能包 `init`/`upgrade` 直接读取，不复制到项目）
 - `CHANGELOG.md` / `LICENSE`（MIT）
 
 ## 边界

@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v2.8.0 — 2026-12-24
+
+- 模板只留在技能包、不再放进项目：`templates/` 不内嵌进 CLI，`init` 与 `upgrade` 只从技能包 `templates/` 直接读取模板；项目内只安装/更新 `.agent-up/agent-up`（及 `.gitignore` 和缺失的根目录文档），不再创建、更新或备份 `.agent-up/templates/`。存量 `.agent-up/templates/` 不会被 `upgrade` 自动删除，仅打印提示说明已不再使用、可由用户手动删除。
+- 行为变化（安装副本职责收窄）：已安装到项目的 `.agent-up/agent-up` 只执行日常工单命令；直接用它运行 `init` 或 `upgrade` 会干净报错（exit 1，零写入）并提示改用技能包入口 `python3 <skill>/bin/agent-up ...`。跨版本升级统一运行新版技能包的 `bin/agent-up upgrade --migrate-v2`。
+- 维护与文档：`dev/tools/sync-local.sh` 只同步 `.agent-up/agent-up`（本仓不再跟踪 `.agent-up/templates/`）；同步更新 SPEC、SKILL、README 与回归测试，用例数仍为 78。
+
 ## v2.7.1 — 2026-12-23
 
 - 修复 `facts/runs/*.log` 被目标仓 `*.log` gitignore 规则跳过的问题：`commit` 的记录提交对 `facts/runs` 使用 `git add -f` 强制暂存（产品提交不加 `-f`），确保验证日志正文始终随 `chore(records)` 提交入库；回归用例 96-fr 补充 `.gitignore` 含 `*.log` 场景（用例数仍为 78）。
