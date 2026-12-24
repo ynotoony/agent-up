@@ -69,13 +69,13 @@
 ## 检查（`dev/tests/check-budget.sh`）
 
 - 必须存在三个模板 `AGENTS.md.tmpl`、`rules.md.tmpl`、`project.md` 对应 `.tmpl` 文件与包根 `SKILL.md`；多余模板文件不报错。
+- 包根顶层成员白名单：`SKILL.md`、`README.md`、`SPEC.md`、`CHANGELOG.md`、`LICENSE`、`bin/`、`templates/`（检查忽略本机 `.DS_Store`），其余顶层条目报错。
 - `rules.md.tmpl` 必须恰为 5 条编号条目；`AGENTS.md.tmpl` 约定保持 ≤20 行（模板精简约定，非字符上限门禁）。
 - 不做禁止词、规则块标题或措辞 grep 检查；字符数只在 PASS 汇总行报告，不设上限。
 
-## 波闸与承接
+## 历史承接资料（非载荷）
 
-- 波 0/1（已完成）：契约 + 对照表 + 原型 CLI + 模板 + 测试 + 检查。波 2（已完成，见 `PILOT.md`）：3 个真实任务试跑 3/3 完成且独立审查通过。波 3：替换与迁移；任一波达标前不靠加规则推进。
-- `MAPPING.md` 为 v1 的 36 条规则块与 4 份角色定义逐行给出唯一去向（脚本门禁 / 底线条目 / 负例测试 / 明确退役，附一句理由）。
+- v1 → v2 逐条承接对照（`MAPPING.md`）与早期试点记录（`PILOT.md`）为历史维护资料，存于维护仓 `dev/docs/` 下，不随公开包分发。
 
 ## 发布导出约束（非载荷脚本）
 

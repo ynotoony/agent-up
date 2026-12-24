@@ -73,17 +73,15 @@ open → (authorize) → start → 改代码 → verify → review → commit �
 
 - 取消角色分工治理、九字段规则块、规则索引、产物登记表、三车道与复杂度/Profile 评估。
 - 哈希、时间戳、指纹与进度由脚本计算；账本、工单与进度不再手写。
-- 实现、审查、提交保留，其中提交是脚本动作；v1 规则块与角色定义的逐条去向见 [`MAPPING.md`](MAPPING.md)。
+- 实现、审查、提交保留，其中提交是脚本动作；v1 规则块与角色定义的逐条去向对照属维护资料，不随包分发。
 
 ## 包内文件
 
 - `SKILL.md` —— Agent 执行手册（路由、init、日常指引、两类 upgrade 与停止条件）
 - `SPEC.md` —— v2 一页契约（命令表、状态与字段、机制与发布约束）
-- `MAPPING.md` —— v1 → v2 承接对照表
-- `PILOT.md` —— 早期 3 个真实任务试跑记录与指标
 - `bin/agent-up` —— 单文件 CLI（Python 3 标准库）
 - `templates/` —— 技能包模板：`AGENTS.md.tmpl`、`rules.md.tmpl`、`project.md.tmpl`（仅供技能包 `init`/`upgrade` 直接读取，不复制到项目）
-- `CHANGELOG.md` / `LICENSE`（MIT）
+- `README.md` / `CHANGELOG.md` / `LICENSE`（MIT）
 
 ## 边界
 

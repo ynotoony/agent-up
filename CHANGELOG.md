@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## v2.8.2 — 2026-12-24
+
+- 精简公开包成员：`MAPPING.md`（v1 承接对照）与 `PILOT.md`（早期试点记录）移至维护仓非载荷 `dev/docs/`，不再随公开包分发；包根收敛为 `SKILL.md`、`README.md`、`SPEC.md`、`CHANGELOG.md`、`LICENSE`、`bin/`、`templates/`。
+- `check-budget.sh` 新增包根顶层成员白名单检查（忽略本机 `.DS_Store`）；`agent-up/bin/agent-up` 与 `templates/` 零改动，已安装到项目的 CLI 行为不变。
+
 ## v2.8.1 — 2026-12-24
 
 - `upgrade` 自动清理存量 `.agent-up/templates/`：三个标准模板文件（`AGENTS.md.tmpl`/`rules.md.tmpl`/`project.md.tmpl` 普通文件，即使本地改过）在 dry-run 中逐项报告 `plan: backup-remove`，`--confirm` 时先备份到 `.agent-up/backup-v1/<UTC>/.agent-up/templates/` 再删除；清理后无残留项则移除空目录（`plan: remove-empty-dir`）。陌生文件、子目录、符号链接一律保留并在 dry-run 标 `plan: keep-existing`，目录非空时打印保留提示。
