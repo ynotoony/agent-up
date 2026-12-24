@@ -2,6 +2,7 @@
 """agent-up v2: single CLI for the ticket state machine (stdlib only)."""
 
 import argparse
+import difflib
 import errno
 import hashlib
 import json
@@ -52,6 +53,7 @@ OPTIONAL_TICKET_KEYS = (
     "worktree",
     "notes",
     "strict_scope",
+    "depends_on",
 )
 RECORD_KEYS = ("verifications", "review", "commit", "review_history")
 REQUIRED_RECORD_KEYS = ("verifications", "review", "commit")
@@ -278,9 +280,9 @@ def state_lock(repo, command="agent-up"):
     except OSError as exc:
         die("cannot open state lock %s: %s" % (path, exc))
     try:
-        timeout = float(os.environ.get("AGENT_UP_LOCK_TIMEOUT", "10"))
+        timeout = float(os.environ.get("AGENT_UP_LOCK_TIMEOUT", "60"))
     except ValueError:
-        timeout = 10.0
+        timeout = 60.0
     deadline = time.monotonic() + max(timeout, 0.0)
     acquired = False
     while True:
@@ -539,12 +541,63 @@ def save_ticket(repo, ticket):
     write_text_atomic(path, json.dumps(ticket, ensure_ascii=False, indent=2) + "\n")
 
 
+def read_last_ledger_line(path):
+    """Read the last non-empty line bytes of the ledger (called under state_lock)."""
+    if not path.exists():
+        return None
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            pos = handle.tell()
+            buf = b""
+            while pos > 0:
+                step = min(pos, 65536)
+                pos -= step
+                handle.seek(pos)
+                buf = handle.read(step) + buf
+                tail = buf.rstrip(b"\r\n")
+                if b"\n" in tail:
+                    last = tail.rsplit(b"\n", 1)[1]
+                    if last.strip():
+                        return last
+                elif tail.strip() and pos == 0:
+                    return tail
+    except OSError:
+        return None
+    return None
+
+
 def append_event(repo, event):
+    # Callers hold state_lock(repo), so tail read + append is serialized by the lock.
     path = events_path(repo)
     path.parent.mkdir(parents=True, exist_ok=True)
-    existing, problems, next_seq, prev_hash = verify_event_chain(path)
-    if problems:
-        die("events ledger is invalid (%s); run: .agent-up/agent-up doctor" % problems[0])
+    last_line = read_last_ledger_line(path)
+    next_seq = 1
+    prev_hash = ZERO_HASH
+    tail_valid = False
+    if last_line is not None:
+        try:
+            parsed = json.loads(last_line.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            parsed = None
+        if isinstance(parsed, dict):
+            body = dict(parsed)
+            stored_hash = body.pop("hash", None)
+            seq = parsed.get("seq")
+            if (
+                isinstance(stored_hash, str)
+                and sha256_text(canonical_json(body)) == stored_hash
+                and isinstance(seq, int)
+                and not isinstance(seq, bool)
+                and seq >= 1
+            ):
+                tail_valid = True
+                next_seq = seq + 1
+                prev_hash = sha256_text(canonical_json(parsed))
+    if not tail_valid:
+        _, problems, next_seq, prev_hash = verify_event_chain(path)
+        if problems:
+            die("events ledger is invalid (%s); run: .agent-up/agent-up doctor" % problems[0])
     base = dict(event)
     for key in ("seq", "prev", "hash", "ticket_hash"):
         base.pop(key, None)
@@ -563,14 +616,26 @@ def append_event(repo, event):
     base["prev"] = prev_hash
     base["hash"] = sha256_text(canonical_json(base))
     line = canonical_json(base) + "\n"
+    need_sep = False
+    if path.exists():
+        try:
+            with open(path, "rb") as handle:
+                handle.seek(0, os.SEEK_END)
+                size = handle.tell()
+                if size > 0:
+                    handle.seek(size - 1, os.SEEK_SET)
+                    need_sep = handle.read(1) != b"\n"
+        except OSError as exc:
+            die("events ledger unreadable before append (%s)" % exc)
+    payload = (b"\n" if need_sep else b"") + line.encode("utf-8")
     existed = path.exists()
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
     try:
         if not existed:
             os.fchmod(fd, 0o644)
-        with os.fdopen(fd, "a", encoding="utf-8") as handle:
+        with os.fdopen(fd, "ab") as handle:
             fd = None
-            handle.write(line)
+            handle.write(payload)
     finally:
         if fd is not None:
             os.close(fd)
@@ -588,7 +653,12 @@ def render_progress(repo):
                 continue
             if isinstance(data, dict):
                 rows.append(data)
-    rows.sort(key=lambda row: str(row.get("id", "")))
+    rows.sort(
+        key=lambda row: (
+            1 if row.get("status") in TERMINAL_STATUSES else 0,
+            str(row.get("id", "")),
+        )
+    )
     lines = [
         "# 进度",
         "",
@@ -677,7 +747,7 @@ def changed_paths(repo):
     return paths
 
 
-def worktree_fingerprint(repo):
+def worktree_content_map(repo):
     content_by_path = {}
     for entry in changed_entries(repo):
         for path in entry_paths(entry):
@@ -688,11 +758,19 @@ def worktree_fingerprint(repo):
                 content_by_path[path] = file_sha256(full)
             else:
                 content_by_path[path] = "deleted"
+    return content_by_path
+
+
+def fingerprint_of_content_map(content_by_path):
     items = sorted(content_by_path.items(), key=lambda item: item[0])
     digest = hashlib.sha256()
     for path, content in items:
         digest.update((path + "\0" + content + "\n").encode("utf-8", "surrogateescape"))
     return digest.hexdigest()
+
+
+def worktree_fingerprint(repo):
+    return fingerprint_of_content_map(worktree_content_map(repo))
 
 
 def parse_scope_values(raw_list, allow_empty=False, flag="--scope"):
@@ -773,6 +851,17 @@ def validate_ticket(ticket, expect_id=None):
         problems.append("record_only must be a boolean")
     if "strict_scope" in ticket and not isinstance(ticket.get("strict_scope"), bool):
         problems.append("strict_scope must be a boolean")
+    if "depends_on" in ticket:
+        deps = ticket.get("depends_on")
+        if not is_clean_str_list(deps):
+            problems.append("depends_on must be a list of non-empty ticket id strings")
+        else:
+            if any(not ID_RE.match(d) for d in deps):
+                problems.append("depends_on entries must be valid ticket ids")
+            if len(set(deps)) != len(deps):
+                problems.append("depends_on must not contain duplicate ids")
+            if isinstance(tid, str) and tid in deps:
+                problems.append("depends_on must not contain ticket itself")
     if "blocked_from" in ticket:
         blocked_from = ticket.get("blocked_from")
         if not isinstance(blocked_from, str) or blocked_from not in BLOCKABLE_STATUSES:
@@ -800,8 +889,11 @@ def validate_ticket(ticket, expect_id=None):
         worktree = ticket.get("worktree")
         if not isinstance(worktree, dict):
             problems.append("worktree must be an object")
-        elif set(worktree.keys()) != {"path", "branch", "base_sha"}:
-            problems.append("worktree must be exactly {path,branch,base_sha}")
+        elif set(worktree.keys()) not in (
+            {"path", "branch", "base_sha"},
+            {"path", "branch", "base_sha", "target_branch"},
+        ):
+            problems.append("worktree must be {path,branch,base_sha} plus optional target_branch")
         else:
             wt_path = worktree.get("path")
             if (
@@ -822,6 +914,11 @@ def validate_ticket(ticket, expect_id=None):
                 or any(ch not in "0123456789abcdef" for ch in wt_base)
             ):
                 problems.append("worktree.base_sha must be a 40-char lowercase git sha")
+            wt_target = worktree.get("target_branch")
+            if "target_branch" in worktree and (
+                not isinstance(wt_target, str) or not wt_target.strip()
+            ):
+                problems.append("worktree.target_branch must be a non-empty string")
     acceptance = ticket.get("acceptance")
     if not isinstance(acceptance, list) or not acceptance:
         problems.append("acceptance must be a non-empty list")
@@ -894,6 +991,10 @@ def validate_ticket(ticket, expect_id=None):
                     or not isinstance(rec.get("fingerprint"), str)
                     or not isinstance(rec.get("at"), str)
                     or ("timed_out" in rec and not isinstance(rec.get("timed_out"), bool))
+                    or (
+                        "tree_changed_during_verify" in rec
+                        and not isinstance(rec.get("tree_changed_during_verify"), bool)
+                    )
                     or (rec.get("timed_out") is True and rec.get("ok") is not False)
                     or (
                         "log_path" in rec
@@ -1178,7 +1279,7 @@ def commit_empty(repo, message):
     return sha
 
 
-def commit_whitelisted(repo, paths, message, force_paths=None):
+def commit_whitelisted(repo, paths, message, force_paths=None, skip_unchanged=False):
     index_fd, index_path = tempfile.mkstemp(prefix="agent-up-index-")
     os.close(index_fd)
     os.unlink(index_path)
@@ -1210,6 +1311,12 @@ def commit_whitelisted(repo, paths, message, force_paths=None):
             if head_proc.returncode == 0
             else ""
         )
+        if skip_unchanged and old_head:
+            head_tree = git(repo, ["rev-parse", "HEAD^{tree}"]).stdout.decode(
+                "utf-8", "replace"
+            ).strip()
+            if tree == head_tree:
+                return None
         commit_args = ["commit-tree", tree]
         if old_head:
             commit_args += ["-p", old_head]
@@ -1316,6 +1423,162 @@ def cmd_init(args):
     return 0
 
 
+def format_unmet_list(unmet):
+    return ", ".join("%s (%s)" % (d, st) for d, st in unmet)
+
+
+def unmet_dependencies(repo, ticket):
+    deps = (
+        ticket.get("depends_on")
+        if isinstance(ticket.get("depends_on"), list)
+        else []
+    )
+    unmet = []
+    for dep in deps:
+        if not isinstance(dep, str) or not dep:
+            continue
+        if not ID_RE.match(dep):
+            unmet.append((dep, "invalid-id"))
+            continue
+        tpath = ticket_path(repo, dep)
+        if not tpath.is_file():
+            unmet.append((dep, "missing"))
+            continue
+        try:
+            data = json.loads(tpath.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            unmet.append((dep, "unreadable"))
+            continue
+        status = data.get("status") if isinstance(data, dict) else None
+        if status != "done":
+            unmet.append(
+                (dep, status if isinstance(status, str) and status else "unknown")
+            )
+    return unmet
+
+
+def ticket_depends_on_map(repo, override_id=None, override_deps=None):
+    mapping = {}
+    tdir = tickets_dir(repo)
+    if tdir.is_dir():
+        for path in sorted(tdir.glob("*.json")):
+            if not path.is_file():
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            tid = (
+                data.get("id")
+                if isinstance(data.get("id"), str) and data["id"]
+                else path.stem
+            )
+            raw_deps = data.get("depends_on")
+            mapping[tid] = (
+                [d for d in raw_deps if isinstance(d, str)]
+                if isinstance(raw_deps, list)
+                else []
+            )
+    if override_id is not None:
+        mapping[override_id] = list(override_deps or [])
+    return mapping
+
+
+def validate_dep_acyclic(repo, current_id, deps):
+    graph = ticket_depends_on_map(repo, current_id, deps)
+    color = {}
+
+    def dfs(node, stack):
+        color[node] = 1
+        stack.append(node)
+        for nxt in graph.get(node, []):
+            if color.get(nxt) == 1:
+                idx = stack.index(nxt) if nxt in stack else 0
+                cycle = stack[idx:] + [nxt]
+                die("dependency cycle detected: %s" % " -> ".join(cycle))
+            if color.get(nxt) != 2 and (nxt in graph or nxt == current_id):
+                dfs(nxt, stack)
+        stack.pop()
+        color[node] = 2
+
+    dfs(current_id, [])
+
+
+def parse_after_deps(repo, raw_after, current_id):
+    parts = []
+    for value in raw_after or []:
+        for part in str(value).split(","):
+            item = part.strip()
+            if item:
+                parts.append(item)
+    if not parts:
+        die("--after requires at least one non-empty ticket id")
+    deps = []
+    for item in parts:
+        if not ID_RE.match(item):
+            die("invalid --after ticket id %r: expected %s" % (item, ID_PATTERN_TEXT))
+        if item == current_id:
+            die("--after cannot depend on ticket itself (%s)" % item)
+        if not ticket_path(repo, item).is_file():
+            die("--after dependency ticket not found: %s" % item)
+        if item not in deps:
+            deps.append(item)
+    validate_dep_acyclic(repo, current_id, deps)
+    return deps
+
+
+def scope_paths_overlap(a, b):
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def find_scope_overlaps(repo, ticket_id, scope):
+    my_scope = [s for s in scope if isinstance(s, str) and s] if isinstance(scope, list) else []
+    overlaps = []
+    if not my_scope:
+        return overlaps
+    tdir = tickets_dir(repo)
+    if not tdir.is_dir():
+        return overlaps
+    for path in sorted(tdir.glob("*.json")):
+        try:
+            other = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            continue
+        if not isinstance(other, dict):
+            continue
+        other_id = other.get("id") if isinstance(other.get("id"), str) else path.stem
+        if other_id == ticket_id or path.stem == ticket_id:
+            continue
+        if other.get("status") in TERMINAL_STATUSES:
+            continue
+        raw_os = other.get("scope") if isinstance(other.get("scope"), list) else []
+        other_scope = [s for s in raw_os if isinstance(s, str) and s]
+        if not other_scope:
+            continue
+        for my_p in my_scope:
+            for other_p in other_scope:
+                if scope_paths_overlap(my_p, other_p):
+                    overlaps.append(
+                        {"ticket": other_id, "path": my_p, "other_path": other_p}
+                    )
+    overlaps.sort(key=lambda x: (x["ticket"], x["path"], x["other_path"]))
+    return overlaps
+
+
+def warn_scope_overlaps(overlaps):
+    if overlaps:
+        details = "; ".join(
+            "%s: %s overlaps %s" % (o["ticket"], o["path"], o["other_path"])
+            for o in overlaps
+        )
+        print(
+            "warning: scope overlaps with non-terminal tickets: %s" % details,
+            file=sys.stderr,
+        )
+
+
 def cmd_open(args):
     repo = repo_root()
     tid = args.id
@@ -1338,6 +1601,8 @@ def cmd_open(args):
         die("--why must be non-empty")
     record_only = bool(getattr(args, "record_only", False))
     scope = normalize_scope(args.scope or [])
+    deps = parse_after_deps(repo, args.after, tid) if args.after is not None else None
+    overlaps = find_scope_overlaps(repo, tid, scope)
     strict_scope = bool(getattr(args, "strict_scope", False))
     auth_note = None
     if args.authorize is not None:
@@ -1379,6 +1644,8 @@ def cmd_open(args):
     }
     if strict_scope:
         ticket["strict_scope"] = True
+    if deps:
+        ticket["depends_on"] = deps
     save_ticket(repo, ticket)
     event = {
         "at": ticket["created_at"],
@@ -1390,7 +1657,12 @@ def cmd_open(args):
     }
     if strict_scope:
         event["strict_scope"] = True
+    if deps:
+        event["depends_on"] = deps
+    if overlaps:
+        event["scope_overlaps"] = overlaps
     append_event(repo, event)
+    warn_scope_overlaps(overlaps)
     if auth_note is not None:
         append_event(
             repo,
@@ -1523,6 +1795,14 @@ def cmd_start(args):
             "cannot start %s in status %s; %s"
             % (ticket.get("id"), ticket.get("status"), hint_for_status(ticket))
         )
+    unmet = unmet_dependencies(repo, ticket)
+    ignore_deps = bool(getattr(args, "ignore_deps", False))
+    if unmet and not ignore_deps:
+        die(
+            "cannot start %s: unmet dependencies: %s"
+            % (ticket["id"], format_unmet_list(unmet))
+        )
+    overlaps = find_scope_overlaps(repo, ticket["id"], ticket.get("scope"))
     at = utc_now()
     worktree = None
     if getattr(args, "no_worktree", False):
@@ -1530,6 +1810,9 @@ def cmd_start(args):
     else:
         rel, branch, base_sha = create_ticket_worktree(repo, ticket)
         worktree = {"path": rel, "branch": branch, "base_sha": base_sha}
+        target_branch = current_branch_name(repo)
+        if target_branch:
+            worktree["target_branch"] = target_branch
         ticket["worktree"] = worktree
     ticket["implementer"] = by
     ticket["status"] = "in_progress"
@@ -1543,8 +1826,19 @@ def cmd_start(args):
     if worktree is not None:
         event["worktree"] = worktree["path"]
         event["branch"] = worktree["branch"]
+    if ignore_deps:
+        event["unmet_dependencies"] = [d for d, _ in unmet]
+    if overlaps:
+        event["scope_overlaps"] = overlaps
     append_event(repo, event)
     regenerate_progress(repo)
+    if unmet and ignore_deps:
+        print(
+            "warning: starting %s with --ignore-deps despite unmet dependencies: %s"
+            % (ticket["id"], format_unmet_list(unmet)),
+            file=sys.stderr,
+        )
+    warn_scope_overlaps(overlaps)
     print("started %s by %s (status=in_progress)" % (ticket["id"], by))
     if worktree is not None:
         print(
@@ -1582,6 +1876,7 @@ def cmd_verify(args):
                 "invalid AGENT_UP_VERIFY_TIMEOUT=%r; expected a positive number of seconds (e.g. 600)"
                 % raw_timeout
             )
+    pre_content_map = worktree_content_map(prod_root)
     results = []
     outputs = []
     log_chunks = []
@@ -1658,7 +1953,17 @@ def cmd_verify(args):
                     sys.stderr.write("\n")
     ok = first_bad == 0
     any_timeout = bool(timed_out_commands)
-    fingerprint = worktree_fingerprint(prod_root)
+    post_content_map = worktree_content_map(prod_root)
+    pre_fingerprint = fingerprint_of_content_map(pre_content_map)
+    fingerprint = fingerprint_of_content_map(post_content_map)
+    tree_changed = pre_fingerprint != fingerprint
+    tree_changed_paths = []
+    if tree_changed:
+        tree_changed_paths = sorted(
+            p
+            for p in set(pre_content_map) | set(post_content_map)
+            if pre_content_map.get(p) != post_content_map.get(p)
+        )
     at = utc_now()
     combined = b"".join(outputs)
     log_text = b"".join(log_chunks).decode("utf-8", "replace")
@@ -1674,6 +1979,8 @@ def cmd_verify(args):
     if any_timeout:
         record["timed_out"] = True
         record["command"] = timed_out_commands[0]
+    if tree_changed:
+        record["tree_changed_during_verify"] = True
     with state_lock(repo, "verify"):
         ticket = load_ticket(repo, args.id)
         if ticket.get("status") not in ("in_progress", "review_ready", "review_fail", "review_pass"):
@@ -1708,8 +2015,16 @@ def cmd_verify(args):
         }
         if any_timeout:
             event["timed_out"] = True
+        if tree_changed:
+            event["tree_changed_during_verify"] = True
         append_event(repo, event)
         regenerate_progress(repo)
+    if tree_changed:
+        sys.stderr.write(
+            "warning: tree_changed_during_verify: worktree changed during verify "
+            "(test side effects or external edits); changed paths: %s (before %s, after %s); verify exit code unchanged\n"
+            % (", ".join(tree_changed_paths), pre_fingerprint[:12], fingerprint[:12])
+        )
     if ok:
         print("verified %s: pass (status=review_ready)" % ticket["id"])
         print("log: %s" % record["log_path"])
@@ -1753,10 +2068,16 @@ def cmd_review(args):
     changed = changed_paths(prod_root)
     out_of_scope = [path for path in changed if not in_scope(path, ticket.get("scope", []))]
     if verdict == "pass":
-        if passing_verification_for(ticket, fingerprint) is None:
+        verif_rec = passing_verification_for(ticket, fingerprint)
+        if verif_rec is None:
             die(
                 "no passing verification for current worktree (fingerprint %s); run: .agent-up/agent-up verify %s --by <NAME>"
                 % (fingerprint[:12], ticket["id"])
+            )
+        if verif_rec.get("tree_changed_during_verify") is True:
+            print(
+                "warning: review relies on verification with tree_changed_during_verify (worktree changed during verify: test side effects or external edits)",
+                file=sys.stderr,
             )
         if out_of_scope and is_strict_scope(ticket):
             die(
@@ -1811,23 +2132,176 @@ def cmd_review(args):
     return 0
 
 
-def merge_ticket_branch(repo, prod_root, branch, old_prod_head, tid, message):
-    proc = git(repo, ["merge", "--ff-only", branch], check=False)
+def current_branch_name(repo):
+    proc = git(repo, ["symbolic-ref", "--short", "-q", "HEAD"], check=False)
     if proc.returncode != 0:
+        return None
+    name = proc.stdout.decode("utf-8", "replace").strip()
+    return name or None
+
+
+def has_merge_head(repo):
+    proc = git(repo, ["rev-parse", "-q", "--verify", "MERGE_HEAD"], check=False)
+    return proc.returncode == 0
+
+
+def fallback_target_branch(repo):
+    for name in ("main", "master"):
+        proc = git(
+            repo,
+            ["show-ref", "--verify", "--quiet", "refs/heads/%s" % name],
+            check=False,
+        )
+        if proc.returncode == 0:
+            return name
+    return current_branch_name(repo)
+
+
+def resolve_commit_target_branch(repo, worktree, tid):
+    wt_target = worktree.get("target_branch")
+    if isinstance(wt_target, str) and wt_target.strip():
+        return wt_target.strip()
+    target = fallback_target_branch(repo)
+    if not target:
+        die(
+            "cannot determine target branch for ticket %s: worktree.target_branch missing "
+            "and no main/master branch or non-detached current branch found" % tid
+        )
+    print(
+        "note: ticket %s has no worktree.target_branch; falling back to target branch %s"
+        % (tid, target),
+        file=sys.stderr,
+    )
+    return target
+
+
+def merge_ticket_branch(repo, prod_root, branch, old_prod_head, tid, message, target_branch=None):
+    target_label = target_branch or "target HEAD"
+    had_merge_before = has_merge_head(repo)
+    head_proc = git(repo, ["rev-parse", "HEAD"], check=False)
+    branch_proc = git(
+        repo, ["rev-parse", "--verify", "refs/heads/%s" % branch], check=False
+    )
+    if head_proc.returncode != 0 or branch_proc.returncode != 0:
+        if not had_merge_before and has_merge_head(repo):
+            git(repo, ["merge", "--abort"], check=False)
+        if old_prod_head:
+            git(prod_root, ["reset", "--soft", old_prod_head], check=False)
+        die(
+            "decision-required: merge failed for %s: missing HEAD or branch %s; product branch reset via reset --soft %s"
+            % (tid, branch, old_prod_head)
+        )
+    head_sha = head_proc.stdout.decode("utf-8", "replace").strip()
+    branch_sha = branch_proc.stdout.decode("utf-8", "replace").strip()
+
+    if git(
+        repo, ["merge-base", "--is-ancestor", branch_sha, head_sha], check=False
+    ).returncode == 0:
+        print("merge skipped: %s already contained in %s" % (branch, target_label))
+        return
+    if git(
+        repo, ["merge-base", "--is-ancestor", head_sha, branch_sha], check=False
+    ).returncode == 0:
+        proc = git(repo, ["merge", "--ff-only", branch], check=False)
+        mode = "ff-only"
+    else:
         proc = git(
             repo,
             ["merge", "--no-ff", "-m", "merge %s: %s" % (tid, message), branch],
             check=False,
         )
+        mode = "no-ff"
     if proc.returncode == 0:
+        print("merged %s into %s (%s)" % (branch, target_label, mode))
         return
-    detail = proc.stderr.decode("utf-8", "replace").strip() or "exit %d" % proc.returncode
-    git(repo, ["merge", "--abort"], check=False)
+
+    detail = (
+        proc.stderr.decode("utf-8", "replace").strip()
+        or proc.stdout.decode("utf-8", "replace").strip()
+        or "exit %d" % proc.returncode
+    )
+    if not had_merge_before and has_merge_head(repo):
+        git(repo, ["merge", "--abort"], check=False)
     git(prod_root, ["reset", "--soft", old_prod_head], check=False)
     die(
-        "decision-required: merge conflict merging %s into main for %s; "
-        "merge aborted and worktree changes restored: %s" % (branch, tid, detail)
+        "decision-required: merge conflict/failure merging %s into %s for %s (%s): %s; "
+        "merge aborted (if started here) and product branch changes restored via reset --soft %s (staged in %s); "
+        "retry: commit those staged changes in the ticket branch first (or stash them), then merge %s into %s there and resolve conflicts "
+        "(if only target/main state blocked merge and ticket tree is unchanged, re-run commit directly); after any tree change run "
+        ".agent-up/agent-up verify %s --by <NAME>, .agent-up/agent-up review %s --by <REVIEWER> "
+        "--verdict pass, and .agent-up/agent-up commit %s --message <TEXT>"
+        % (
+            branch,
+            target_label,
+            tid,
+            mode,
+            detail,
+            old_prod_head,
+            str(prod_root),
+            target_label,
+            branch,
+            tid,
+            tid,
+            tid,
+        )
     )
+
+
+def commit_records(repo, tid):
+    facts_paths = []
+    if tickets_dir(repo).is_dir():
+        for path in sorted(tickets_dir(repo).glob("*.json")):
+            facts_paths.append("facts/tickets/%s" % path.name)
+    facts_paths.extend(["facts/events.jsonl", "facts/progress.md"])
+    force_facts_paths = []
+    if (repo / "facts/runs").is_dir():
+        facts_paths.append("facts/runs")
+        force_facts_paths.append("facts/runs")
+    record_sha = commit_whitelisted(
+        repo,
+        facts_paths,
+        "chore(records): %s" % tid,
+        force_paths=force_facts_paths,
+        skip_unchanged=True,
+    )
+    if record_sha is None:
+        record_sha = git(repo, ["rev-parse", "HEAD"]).stdout.decode("utf-8", "replace").strip()
+        return record_sha, False
+    return record_sha, True
+
+
+def cleanup_ticket_worktree(repo, worktree):
+    wt_path = worktree_path_for(repo, worktree)
+    if wt_path is not None and wt_path.exists():
+        remove_proc = git(repo, ["worktree", "remove", str(wt_path)], check=False)
+        if remove_proc.returncode == 0:
+            print("removed worktree: %s" % worktree.get("path"))
+        else:
+            detail = remove_proc.stderr.decode("utf-8", "replace").strip()
+            print(
+                "note: worktree left at %s (%s)"
+                % (worktree.get("path"), detail or "exit %d" % remove_proc.returncode)
+            )
+    branch = worktree.get("branch")
+    if not isinstance(branch, str) or not branch:
+        return
+    if wt_path is not None and wt_path.exists():
+        return
+    git(repo, ["worktree", "prune"], check=False)
+    exists_proc = git(
+        repo, ["show-ref", "--verify", "--quiet", "refs/heads/%s" % branch], check=False
+    )
+    if exists_proc.returncode != 0:
+        return
+    branch_proc = git(repo, ["branch", "-d", branch], check=False)
+    if branch_proc.returncode == 0:
+        print("removed branch: %s" % branch)
+    else:
+        detail = branch_proc.stderr.decode("utf-8", "replace").strip()
+        print(
+            "note: branch left at %s (%s)"
+            % (branch, detail or "exit %d" % branch_proc.returncode)
+        )
 
 
 def cmd_commit(args):
@@ -1836,6 +2310,30 @@ def cmd_commit(args):
     message = (args.message or "").strip()
     if not message:
         die("--message must be non-empty")
+    records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+    if (
+        ticket.get("status") == "done"
+        and isinstance(records.get("commit"), dict)
+        and isinstance(records["commit"].get("sha"), str)
+        and records["commit"].get("sha")
+    ):
+        commit_info = records["commit"]
+        if commit_info.get("message") != message:
+            print(
+                "note: ticket %s is already done; keeping recorded commit sha and message for product commit"
+                % ticket["id"],
+                file=sys.stderr,
+            )
+        record_sha, created = commit_records(repo, ticket["id"])
+        worktree = ticket.get("worktree")
+        if isinstance(worktree, dict) and not getattr(args, "keep_worktree", False):
+            cleanup_ticket_worktree(repo, worktree)
+        print("committed %s: %s (already done; no new product commit or event)" % (ticket["id"], commit_info["sha"]))
+        if created:
+            print("records commit: %s (chore(records): %s)" % (record_sha, ticket["id"]))
+        else:
+            print("records commit: skipped (already committed, tree unchanged) HEAD=%s" % record_sha)
+        return 0
     if ticket.get("status") != "review_pass":
         die(
             "cannot commit %s in status %s; %s"
@@ -1844,7 +2342,6 @@ def cmd_commit(args):
     prod_root, worktree_error = resolve_ticket_worktree(repo, ticket)
     if worktree_error:
         die(worktree_error)
-    records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
     review = records.get("review")
     if not isinstance(review, dict) or review.get("verdict") != "pass":
         die(
@@ -1858,10 +2355,16 @@ def cmd_commit(args):
             "worktree changed after review (review diff_sha %s, current fingerprint %s); re-run verify and review"
             % (str(review.get("diff_sha", ""))[:12], fingerprint[:12])
         )
-    if passing_verification_for(ticket, fingerprint) is None:
+    verif_rec = passing_verification_for(ticket, fingerprint)
+    if verif_rec is None:
         die(
             "no passing verification matches current worktree; run: .agent-up/agent-up verify %s --by <NAME>"
             % ticket["id"]
+        )
+    if verif_rec.get("tree_changed_during_verify") is True:
+        print(
+            "warning: commit relies on verification with tree_changed_during_verify (worktree changed during verify: test side effects or external edits)",
+            file=sys.stderr,
         )
     out_of_scope = [path for path in paths if not in_scope(path, ticket.get("scope", []))]
     if out_of_scope and is_strict_scope(ticket):
@@ -1875,24 +2378,49 @@ def cmd_commit(args):
             file=sys.stderr,
         )
     worktree = ticket.get("worktree")
+    target_branch = None
+    if isinstance(worktree, dict):
+        target_branch = resolve_commit_target_branch(repo, worktree, ticket["id"])
+        main_branch = current_branch_name(repo)
+        if main_branch != target_branch:
+            die(
+                "target branch mismatch for %s: main worktree current branch is %s, expected target branch %s; "
+                "checkout %s in main worktree and retry commit (no writes done)"
+                % (ticket["id"], main_branch or "detached HEAD", target_branch, target_branch)
+            )
+        dirty_main = changed_paths(repo)
+        if dirty_main:
+            die(
+                "main worktree has uncommitted non-exempt changes (%s); commit or stash them before merging %s "
+                "(only facts/ and .agent-up/state.lock are exempt; no writes done)"
+                % (", ".join(dirty_main), ticket["id"])
+            )
+    if has_merge_head(repo):
+        die(
+            "main worktree has MERGE_HEAD (merge in progress); finish or abort the merge before commit (no writes done)"
+        )
     old_prod_head = git(prod_root, ["rev-parse", "HEAD"], check=False)
     old_prod_sha = (
         old_prod_head.stdout.decode("utf-8", "replace").strip()
         if old_prod_head.returncode == 0
         else ""
     )
+    if not old_prod_sha:
+        die("cannot commit %s: product root has no HEAD commit" % ticket["id"])
     if paths:
         sha = commit_whitelisted(prod_root, paths, message)
-        if isinstance(worktree, dict):
-            merge_ticket_branch(
-                repo, prod_root, worktree.get("branch"), old_prod_sha, ticket["id"], message
-            )
     else:
-        if isinstance(worktree, dict):
-            merge_ticket_branch(
-                repo, prod_root, worktree.get("branch"), old_prod_sha, ticket["id"], message
-            )
-        sha = commit_empty(repo, message)
+        sha = commit_empty(prod_root, message)
+    if isinstance(worktree, dict):
+        merge_ticket_branch(
+            repo,
+            prod_root,
+            worktree.get("branch"),
+            old_prod_sha,
+            ticket["id"],
+            message,
+            target_branch,
+        )
     at = utc_now()
     records["commit"] = {
         "sha": sha,
@@ -1918,42 +2446,11 @@ def cmd_commit(args):
         },
     )
     regenerate_progress(repo)
-    facts_paths = []
-    if tickets_dir(repo).is_dir():
-        for path in sorted(tickets_dir(repo).glob("*.json")):
-            facts_paths.append("facts/tickets/%s" % path.name)
-    facts_paths.extend(["facts/events.jsonl", "facts/progress.md"])
-    force_facts_paths = []
-    if (repo / "facts/runs").is_dir():
-        facts_paths.append("facts/runs")
-        force_facts_paths.append("facts/runs")
-    record_sha = commit_whitelisted(
-        repo, facts_paths, "chore(records): %s" % ticket["id"], force_paths=force_facts_paths
-    )
+    record_sha, _ = commit_records(repo, ticket["id"])
     print("committed %s: %s" % (ticket["id"], sha))
     print("records commit: %s (chore(records): %s)" % (record_sha, ticket["id"]))
     if isinstance(worktree, dict) and not getattr(args, "keep_worktree", False):
-        wt_path = worktree_path_for(repo, worktree)
-        remove_proc = git(repo, ["worktree", "remove", str(wt_path)], check=False)
-        if remove_proc.returncode == 0:
-            print("removed worktree: %s" % worktree.get("path"))
-            branch = worktree.get("branch")
-            if isinstance(branch, str) and branch:
-                branch_proc = git(repo, ["branch", "-d", branch], check=False)
-                if branch_proc.returncode == 0:
-                    print("removed branch: %s" % branch)
-                else:
-                    detail = branch_proc.stderr.decode("utf-8", "replace").strip()
-                    print(
-                        "note: branch left at %s (%s)"
-                        % (branch, detail or "exit %d" % branch_proc.returncode)
-                    )
-        else:
-            detail = remove_proc.stderr.decode("utf-8", "replace").strip()
-            print(
-                "note: worktree left at %s (%s)"
-                % (worktree.get("path"), detail or "exit %d" % remove_proc.returncode)
-            )
+        cleanup_ticket_worktree(repo, worktree)
     return 0
 
 
@@ -1990,10 +2487,11 @@ def cmd_handoff(args):
         )
         lines.append("product_root: %s" % (worktree_path_for(repo, worktree) or prod_root))
     elif status == "authorized":
+        wt_abs = str(Path(repo) / ".worktrees" / tid)
         lines.append(
-            "worktree: .worktrees/%s (branch ticket/%s; created by start)" % (tid, tid)
+            "worktree: %s (branch ticket/%s; created by start)" % (wt_abs, tid)
         )
-        lines.append("product_root: .worktrees/%s (created by start)" % tid)
+        lines.append("product_root: %s (created by start)" % wt_abs)
     else:
         lines.append("worktree: none (single-tree ticket)")
         lines.append("product_root: %s" % repo)
@@ -2011,8 +2509,101 @@ def cmd_handoff(args):
         if isinstance(item, dict):
             lines.append("  - %s: %s" % (item.get("id", ""), item.get("text", "")))
     lines.append("verification:")
-    for command in ticket.get("verification", []):
+    verif_commands = ticket.get("verification") if isinstance(ticket.get("verification"), list) else []
+    for command in verif_commands:
         lines.append("  - %s" % command)
+    if stage == "review":
+        lines.append("ac-coverage:")
+        acceptance_list = (
+            ticket.get("acceptance") if isinstance(ticket.get("acceptance"), list) else []
+        )
+        if acceptance_list:
+            for item in acceptance_list:
+                if isinstance(item, dict):
+                    lines.append("  - [ ] %s: %s" % (item.get("id", ""), item.get("text", "")))
+                else:
+                    lines.append("  - [ ] %s" % str(item))
+        else:
+            lines.append("  - [ ] (no acceptance items)")
+        records_obj = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+        verifs = (
+            records_obj.get("verifications")
+            if isinstance(records_obj.get("verifications"), list)
+            else []
+        )
+        last_ver = verifs[-1] if verifs and isinstance(verifs[-1], dict) else None
+        results = (
+            last_ver.get("results")
+            if last_ver and isinstance(last_ver.get("results"), list)
+            else []
+        )
+        lines.append("verification-last-exit-codes:")
+        if verif_commands:
+            for idx, command in enumerate(verif_commands):
+                code = None
+                if idx < len(results) and isinstance(results[idx], dict):
+                    code = results[idx].get("exit_code")
+                if code is None:
+                    for r in results:
+                        if (
+                            isinstance(r, dict)
+                            and r.get("command") == command
+                            and "exit_code" in r
+                        ):
+                            code = r.get("exit_code")
+                            break
+                lines.append(
+                    "  - %s => exit_code=%s" % (command, "none" if code is None else code)
+                )
+        else:
+            lines.append("  - (no verification commands)")
+        lines.append("tree-change:")
+        tc_flag = bool(last_ver and last_ver.get("tree_changed_during_verify") is True)
+        lines.append(
+            "  - last verification tree_changed_during_verify: %s"
+            % ("true" if tc_flag else "false")
+        )
+        last_fp = (
+            last_ver.get("fingerprint")
+            if last_ver and isinstance(last_ver.get("fingerprint"), str)
+            else None
+        )
+        if last_fp and not worktree_error:
+            cur_fp = worktree_fingerprint(prod_root)
+            fp_state = "same" if cur_fp == last_fp else "changed"
+        else:
+            fp_state = "unknown"
+        lines.append("  - current fingerprint vs last verification: %s" % fp_state)
+        if tc_flag or fp_state == "changed":
+            lines.append(
+                "  - hint: tree changed during or after last verify (test side effects or external edits); confirm changes are intended before pass"
+            )
+        else:
+            lines.append("  - hint: no tree change flagged during/after last verification")
+    if stage == "implementation" and status == "review_fail":
+        lines.append("review-findings:")
+        records_obj = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+        review_obj = (
+            records_obj.get("review")
+            if isinstance(records_obj.get("review"), dict)
+            else {}
+        )
+        findings = (
+            review_obj.get("findings")
+            if isinstance(review_obj.get("findings"), list)
+            else []
+        )
+        clean_findings = [f for f in findings if isinstance(f, str) and f]
+        if clean_findings:
+            for finding in clean_findings:
+                lines.append("  - %s" % finding)
+        else:
+            lines.append("  (no findings recorded)")
+    unmet = unmet_dependencies(repo, ticket)
+    if unmet:
+        lines.append("unmet dependencies:")
+        for dep, dep_status in unmet:
+            lines.append("  - %s (%s)" % (dep, dep_status))
     lines.append("instructions:")
     if stage == "implementation":
         if status == "authorized":
@@ -2210,6 +2801,14 @@ def cmd_cancel(args):
     )
     regenerate_progress(repo)
     print("cancelled %s (from %s) by %s (status=cancelled)" % (ticket["id"], status, by))
+    worktree = ticket.get("worktree")
+    if isinstance(worktree, dict):
+        wt_path = worktree_path_for(repo, worktree)
+        if wt_path is not None and wt_path.exists():
+            print(
+                "clean hint: leftover worktree exists at %s; run: .agent-up/agent-up clean %s"
+                % (wt_path, ticket["id"])
+            )
     return 0
 
 
@@ -2222,11 +2821,15 @@ def cmd_edit(args):
             "cannot edit %s in terminal status %s; ticket is closed"
             % (ticket.get("id"), status)
         )
+    if args.after is not None and args.clear_after:
+        die("--after and --clear-after are mutually exclusive")
     if all(
         value is None
-        for value in (args.goal, args.why, args.accept, args.verify, args.scope)
-    ):
-        die("edit requires at least one of --goal, --why, --accept, --verify, --scope")
+        for value in (args.goal, args.why, args.accept, args.verify, args.scope, args.after)
+    ) and not args.clear_after:
+        die(
+            "edit requires at least one of --goal, --why, --accept, --verify, --scope, --after, --clear-after"
+        )
     changes = {}
     if args.goal is not None:
         goal = args.goal.strip()
@@ -2260,18 +2863,29 @@ def cmd_edit(args):
         by = args.by.strip()
     else:
         by = default_actor(repo)
+    deps_changed = bool(args.after is not None or args.clear_after)
+    new_deps = (
+        parse_after_deps(repo, args.after, ticket["id"])
+        if args.after is not None
+        else None
+    )
     for key, value in changes.items():
         ticket[key] = value
-    records = ticket.setdefault("records", {})
-    records["review"] = None
-    if status in ("review_ready", "review_fail", "review_pass"):
-        ticket["status"] = "in_progress"
-    elif status == "blocked" and ticket.get("blocked_from") in (
-        "review_ready",
-        "review_fail",
-        "review_pass",
-    ):
-        ticket["blocked_from"] = "in_progress"
+    if args.after is not None:
+        ticket["depends_on"] = new_deps
+    elif args.clear_after:
+        ticket.pop("depends_on", None)
+    if changes:
+        records = ticket.setdefault("records", {})
+        records["review"] = None
+        if status in ("review_ready", "review_fail", "review_pass"):
+            ticket["status"] = "in_progress"
+        elif status == "blocked" and ticket.get("blocked_from") in (
+            "review_ready",
+            "review_fail",
+            "review_pass",
+        ):
+            ticket["blocked_from"] = "in_progress"
     problems = consistency_problems(ticket)
     if problems:
         die("edit would break ticket consistency: %s" % "; ".join(problems))
@@ -2281,6 +2895,8 @@ def cmd_edit(args):
         for key in ("goal", "why", "acceptance", "verification", "scope")
         if key in changes
     ]
+    if deps_changed:
+        fields.append("depends_on")
     save_ticket(repo, ticket)
     append_event(
         repo,
@@ -2300,6 +2916,167 @@ def cmd_edit(args):
     command, error = next_command_for_ticket(repo, ticket)
     if not error and command:
         print("next: %s" % command)
+    return 0
+
+
+def branch_ref_exists(repo, branch):
+    proc = git(
+        repo, ["show-ref", "--verify", "--quiet", "refs/heads/%s" % branch], check=False
+    )
+    return proc.returncode == 0
+
+
+def branch_checked_out_elsewhere(repo, branch):
+    proc = git(repo, ["worktree", "list", "--porcelain"], check=False)
+    if proc.returncode != 0:
+        return True
+    target_ref = "refs/heads/%s" % branch
+    for line in proc.stdout.decode("utf-8", "replace").splitlines():
+        if line.startswith("branch ") and line[len("branch "):].strip() == target_ref:
+            return True
+    return False
+
+
+def attempt_ticket_clean(repo, ticket):
+    """Safely remove clean worktree + merged/base branch; keep ticket worktree metadata.
+
+    Returns (ok, reason). Never force-removes worktrees or force-deletes branches.
+    """
+    tid = ticket.get("id", "")
+    worktree = ticket.get("worktree")
+    if not isinstance(worktree, dict):
+        return True, ""
+    wt_path = worktree_path_for(repo, worktree)
+    branch = worktree.get("branch") if isinstance(worktree.get("branch"), str) else ""
+    base_sha = worktree.get("base_sha") if isinstance(worktree.get("base_sha"), str) else ""
+
+    def wt_exists():
+        return wt_path is not None and wt_path.exists()
+
+    def br_exists():
+        return bool(branch) and branch_ref_exists(repo, branch)
+
+    if not wt_exists() and not br_exists():
+        return True, ""
+    if not branch:
+        return False, "worktree metadata missing branch"
+
+    branch_tip = ""
+    if br_exists():
+        tip_proc = git(repo, ["rev-parse", "--verify", "refs/heads/%s" % branch], check=False)
+        if tip_proc.returncode == 0:
+            branch_tip = tip_proc.stdout.decode("utf-8", "replace").strip()
+
+    check_sha = branch_tip
+    if not check_sha and wt_exists():
+        wh = git(wt_path, ["rev-parse", "HEAD"], check=False)
+        if wh.returncode == 0:
+            check_sha = wh.stdout.decode("utf-8", "replace").strip()
+    if not check_sha:
+        return False, "cannot resolve commit to verify safety for %s" % branch
+
+    wt_target = worktree.get("target_branch")
+    target_branch = (
+        wt_target.strip()
+        if isinstance(wt_target, str) and wt_target.strip()
+        else fallback_target_branch(repo)
+    )
+    target_sha = ""
+    if target_branch:
+        t_proc = git(
+            repo, ["rev-parse", "--verify", "refs/heads/%s" % target_branch], check=False
+        )
+        if t_proc.returncode == 0:
+            target_sha = t_proc.stdout.decode("utf-8", "replace").strip()
+
+    tip_is_base = bool(base_sha) and check_sha == base_sha
+    merged_target = bool(target_sha) and (
+        git(
+            repo, ["merge-base", "--is-ancestor", check_sha, target_sha], check=False
+        ).returncode == 0
+    )
+    if not (tip_is_base or merged_target):
+        return False, (
+            "commit %s of %s is not merged into %s and tip != base_sha"
+            % (check_sha[:12], branch, target_branch or "(no target branch)")
+        )
+
+    if wt_exists():
+        if not wt_path.is_dir():
+            return False, "worktree path exists but is not a directory: %s" % wt_path
+        top = git(wt_path, ["rev-parse", "--show-toplevel"], check=False)
+        if top.returncode != 0 or Path(
+            top.stdout.decode("utf-8", "replace").strip()
+        ).resolve() != wt_path.resolve():
+            return False, "path is not a git worktree root: %s" % wt_path
+        br_out = git(wt_path, ["rev-parse", "--abbrev-ref", "HEAD"], check=False)
+        cur_br = br_out.stdout.decode("utf-8", "replace").strip() if br_out.returncode == 0 else ""
+        if cur_br != branch:
+            return False, "worktree branch mismatch at %s (expected %s, got %s)" % (wt_path, branch, cur_br)
+        st = git(wt_path, ["status", "--porcelain", "-z", "-uall"], check=False)
+        if st.returncode != 0 or st.stdout:
+            return False, "worktree status is not clean: %s" % wt_path
+
+    if wt_exists():
+        rm = git(repo, ["worktree", "remove", str(wt_path)], check=False)
+        if rm.returncode != 0:
+            detail = rm.stderr.decode("utf-8", "replace").strip() or "exit %d" % rm.returncode
+            return False, "git worktree remove failed for %s: %s" % (wt_path, detail)
+        print("removed worktree: %s (ticket %s)" % (worktree.get("path"), tid))
+
+    if br_exists():
+        if branch_checked_out_elsewhere(repo, branch):
+            return False, "branch %s is still checked out in another worktree" % branch
+        bd = git(repo, ["branch", "-d", branch], check=False)
+        if bd.returncode != 0:
+            detail = bd.stderr.decode("utf-8", "replace").strip() or "exit %d" % bd.returncode
+            return False, "git branch -d refused for %s: %s" % (branch, detail)
+        print("removed branch: %s (ticket %s)" % (branch, tid))
+
+    if wt_exists() or br_exists():
+        return False, "leftover worktree or branch remains after cleanup"
+    return True, ""
+
+
+def cmd_clean(args):
+    repo = repo_root()
+    tid = args.id
+    if tid is not None:
+        ticket = load_ticket(repo, tid)
+        status = ticket.get("status")
+        if status not in ("done", "cancelled"):
+            sys.stderr.write(
+                "error: cannot clean %s in status %s; clean only targets done/cancelled tickets\n"
+                % (tid, status)
+            )
+            return 1
+        ok, reason = attempt_ticket_clean(repo, ticket)
+        if not ok:
+            sys.stderr.write("error: clean skipped %s: %s\n" % (tid, reason))
+            return 1
+        if not isinstance(ticket.get("worktree"), dict):
+            print("nothing to clean for %s (no worktree metadata)" % tid)
+        else:
+            print("clean ok: %s" % tid)
+        return 0
+
+    tdir = tickets_dir(repo)
+    tickets = []
+    if tdir.is_dir():
+        for path in sorted(tdir.glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            if isinstance(data, dict) and data.get("status") in ("done", "cancelled"):
+                tickets.append(data)
+    for ticket in tickets:
+        ok, reason = attempt_ticket_clean(repo, ticket)
+        if not ok and reason:
+            sys.stderr.write(
+                "clean: skip %s (%s): %s\n"
+                % (ticket.get("id", "?"), ticket.get("status"), reason)
+            )
     return 0
 
 
@@ -2351,7 +3128,27 @@ def collect_active_and_last_verification(repo):
         tid = str(ticket.get("id", path.stem))
         status = ticket.get("status")
         if status not in TERMINAL_STATUSES:
-            item = {"id": tid, "status": status, "goal": ticket.get("goal", "")}
+            records = (
+                ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+            )
+            review = records.get("review")
+            raw_findings = (
+                review.get("findings")
+                if isinstance(review, dict) and isinstance(review.get("findings"), list)
+                else []
+            )
+            unmet = unmet_dependencies(repo, ticket)
+            item = {
+                "id": tid,
+                "status": status,
+                "goal": ticket.get("goal", ""),
+                "review_findings": [
+                    f for f in raw_findings if isinstance(f, str) and f
+                ],
+                "unmet_dependencies": [
+                    "%s (%s)" % (d, st) for d, st in unmet
+                ],
+            }
             if isinstance(ticket.get("worktree"), dict):
                 item["worktree"] = ticket.get("worktree")
             active.append(item)
@@ -2444,6 +3241,14 @@ def cmd_brief(args):
             if isinstance(worktree, dict) and worktree.get("path"):
                 suffix = " (worktree: %s)" % worktree.get("path")
             print("  - %s [%s] %s%s" % (item["id"], item["status"], item["goal"], suffix))
+            findings = item.get("review_findings") or []
+            if findings:
+                print("    review_findings:")
+                for finding in findings:
+                    print("      - %s" % finding)
+            unmet_items = item.get("unmet_dependencies") or []
+            if unmet_items:
+                print("    unmet dependencies: %s" % ", ".join(unmet_items))
     else:
         print("  none")
     print("last verification:")
@@ -2517,6 +3322,22 @@ def cmd_next(args):
         sys.stderr.write("decision-required: %s\n" % error)
         return 1
     print(command)
+    if ticket.get("status") == "review_fail":
+        records = ticket.get("records") if isinstance(ticket.get("records"), dict) else {}
+        review = records.get("review") if isinstance(records.get("review"), dict) else {}
+        findings = review.get("findings") if isinstance(review.get("findings"), list) else []
+        clean_findings = [f for f in findings if isinstance(f, str) and f]
+        print("review findings:")
+        if clean_findings:
+            for finding in clean_findings:
+                print("  - %s" % finding)
+        else:
+            print("  - (no findings recorded)")
+    unmet = unmet_dependencies(repo, ticket)
+    if unmet:
+        print("unmet dependencies:")
+        for dep, dep_status in unmet:
+            print("  - %s (%s)" % (dep, dep_status))
     parts = command.split()
     if len(parts) > 1 and parts[1] == "verify":
         log_path = last_failed_log_path(ticket)
@@ -2723,6 +3544,82 @@ def cmd_doctor(args):
             )
     elif ticket_count:
         problems.append("progress.md missing while tickets exist (stale)")
+
+    if git_ok:
+        known_ids = set()
+        cancelled_wt_tickets = []
+        if tdir.is_dir():
+            for path in tdir.glob("*.json"):
+                if not path.is_file():
+                    continue
+                known_ids.add(path.stem)
+                try:
+                    data = json.loads(path.read_text(encoding="utf-8"))
+                except (ValueError, OSError):
+                    continue
+                if isinstance(data, dict):
+                    if isinstance(data.get("id"), str) and data["id"]:
+                        known_ids.add(data["id"])
+                    if data.get("status") == "cancelled" and isinstance(
+                        data.get("worktree"), dict
+                    ):
+                        cancelled_wt_tickets.append(data)
+        worktree_warnings = []
+        wt_root = Path(repo) / WORKTREE_DIR
+        if wt_root.is_dir():
+            try:
+                children = sorted(wt_root.iterdir(), key=lambda p: p.name)
+            except OSError:
+                children = []
+            for child in children:
+                if child.name.startswith("."):
+                    continue
+                if child.is_dir() and child.name not in known_ids:
+                    worktree_warnings.append(
+                        "orphan worktree directory without ticket: %s/%s"
+                        % (WORKTREE_DIR, child.name)
+                    )
+        br_list = git(
+            repo,
+            [
+                "for-each-ref",
+                "--format=%(refname:short)",
+                "refs/heads/" + WORKTREE_BRANCH_PREFIX,
+            ],
+            check=False,
+        )
+        if br_list.returncode == 0:
+            for line in br_list.stdout.decode("utf-8", "replace").splitlines():
+                br_name = line.strip()
+                if not br_name:
+                    continue
+                suffix = (
+                    br_name[len(WORKTREE_BRANCH_PREFIX):]
+                    if br_name.startswith(WORKTREE_BRANCH_PREFIX)
+                    else br_name
+                )
+                if suffix and suffix not in known_ids:
+                    worktree_warnings.append(
+                        "orphan branch without ticket: %s" % br_name
+                    )
+        for ticket in cancelled_wt_tickets:
+            wt_id = str(ticket.get("id", ""))
+            worktree = ticket["worktree"]
+            wpath = worktree_path_for(repo, worktree)
+            if wpath is not None and wpath.exists():
+                worktree_warnings.append(
+                    "cancelled ticket %s has leftover worktree: %s (run: .agent-up/agent-up clean %s)"
+                    % (wt_id, worktree.get("path", wpath), wt_id)
+                )
+            branch = worktree.get("branch")
+            if isinstance(branch, str) and branch and branch_ref_exists(repo, branch):
+                worktree_warnings.append(
+                    "cancelled ticket %s has leftover branch: %s (run: .agent-up/agent-up clean %s)"
+                    % (wt_id, branch, wt_id)
+                )
+        for item in worktree_warnings:
+            sys.stderr.write("warning: %s\n" % item)
+
     if problems:
         for item in problems:
             sys.stderr.write("problem: %s\n" % item)
@@ -2932,6 +3829,72 @@ def report_upgrade_plan(plan, retire_project):
         print("plan: remove-empty-dir .agent-up/templates")
 
 
+def collect_keep_existing_docs_diff(target, plan):
+    """Return per-doc diff stats/unified lines for differing keep-existing docs (local -> template)."""
+    items = []
+    for entry in plan["entries"]:
+        relpath = entry["relpath"]
+        if relpath not in ("AGENTS.md", "rules.md", "project.md"):
+            continue
+        if entry["action"] != "keep-existing":
+            continue
+        dst = Path(target) / relpath
+        if not dst.is_file():
+            continue
+        local_bytes = dst.read_bytes()
+        template_bytes = entry["data"]
+        if local_bytes == template_bytes:
+            continue
+        local_lines = local_bytes.decode("utf-8", "replace").splitlines(keepends=True)
+        template_lines = template_bytes.decode("utf-8", "replace").splitlines(keepends=True)
+        diff_lines = list(
+            difflib.unified_diff(
+                local_lines,
+                template_lines,
+                fromfile="local/" + relpath,
+                tofile="template/" + relpath,
+                n=3,
+            )
+        )
+        # diff_lines[0:2] are the --- and +++ file headers; later lines are hunk/content lines only
+        added = sum(1 for line in diff_lines[2:] if line.startswith("+"))
+        removed = sum(1 for line in diff_lines[2:] if line.startswith("-"))
+        items.append(
+            {
+                "relpath": relpath,
+                "added": added,
+                "removed": removed,
+                "diff_lines": diff_lines,
+            }
+        )
+    return items
+
+
+def report_docs_diff_summary(items):
+    for item in items:
+        print(
+            "plan: docs-diff %s +%d/-%d (lines, local -> template, keep-existing)"
+            % (item["relpath"], item["added"], item["removed"])
+        )
+
+
+def report_docs_diff_unified(items):
+    for item in items:
+        diff_lines = item["diff_lines"]
+        total = len(diff_lines)
+        print(
+            "diff: %s (local -> template, fromfile=local/%s tofile=template/%s)"
+            % (item["relpath"], item["relpath"], item["relpath"])
+        )
+        for line in diff_lines[:200]:
+            sys.stdout.write(line if line.endswith("\n") else line + "\n")
+        if total > 200:
+            print(
+                "... diff truncated: showing 200 of %d total diff lines (%s) ..."
+                % (total, item["relpath"])
+            )
+
+
 def report_upgrade_conflicts(conflicts):
     for item in conflicts:
         sys.stderr.write(
@@ -3056,7 +4019,7 @@ def apply_upgrade(target, plan):
 def cmd_upgrade(args):
     if not getattr(args, "migrate_v2", False):
         sys.stderr.write(
-            "error: upgrade requires explicit --migrate-v2; usage: agent-up upgrade --migrate-v2 [--target DIR] [--retire-project] [--overwrite-docs] [--confirm]\n"
+            "error: upgrade requires explicit --migrate-v2; usage: agent-up upgrade --migrate-v2 [--target DIR] [--retire-project] [--overwrite-docs] [--diff-docs] [--confirm]\n"
         )
         return 2
     target = Path(args.target).resolve()
@@ -3065,6 +4028,7 @@ def cmd_upgrade(args):
     preflight_path(target, must_exist=True)
     retire_project = bool(getattr(args, "retire_project", False))
     overwrite_docs = bool(getattr(args, "overwrite_docs", False))
+    diff_docs = bool(getattr(args, "diff_docs", False))
     templates = templates_dir()
     for name in TEMPLATE_NAMES:
         if not (templates / name).is_file():
@@ -3082,6 +4046,10 @@ def cmd_upgrade(args):
     if not args.confirm:
         report_upgrade_scan(target)
         report_upgrade_plan(plan, retire_project)
+        diff_items = collect_keep_existing_docs_diff(target, plan)
+        report_docs_diff_summary(diff_items)
+        if diff_docs:
+            report_docs_diff_unified(diff_items)
         print("dry-run: no files written (pass --confirm to apply)")
         print("v1 records frozen/read-only")
         return 0
@@ -3097,6 +4065,10 @@ def cmd_upgrade(args):
             return 1
         report_upgrade_scan(target)
         report_upgrade_plan(plan, retire_project)
+        if diff_docs:
+            diff_items = collect_keep_existing_docs_diff(target, plan)
+            report_docs_diff_summary(diff_items)
+            report_docs_diff_unified(diff_items)
         return apply_upgrade(target, plan)
 
 
@@ -3119,6 +4091,13 @@ def build_parser():
     sp.add_argument("--goal", required=True)
     sp.add_argument("--why", required=True)
     sp.add_argument("--scope", action="append", default=[])
+    sp.add_argument(
+        "--after",
+        action="append",
+        default=None,
+        metavar="ID[,ID...]",
+        help="ticket dependency ids (repeatable or comma-separated; must exist and be acyclic)",
+    )
     sp.add_argument("--accept", action="append", required=True)
     sp.add_argument("--verify", action="append", required=True)
     sp.add_argument(
@@ -3153,6 +4132,12 @@ def build_parser():
         action="store_true",
         dest="no_worktree",
         help="keep a single working tree (legacy behavior)",
+    )
+    sp.add_argument(
+        "--ignore-deps",
+        action="store_true",
+        dest="ignore_deps",
+        help="ignore unmet depends_on for start only (stderr warning and started event unmet_dependencies)",
     )
 
     sp = sub.add_parser("brief", help="read-only session briefing")
@@ -3207,6 +4192,12 @@ def build_parser():
     sp.add_argument("--reason", required=True)
     sp.add_argument("--by", default=None)
 
+    sp = sub.add_parser(
+        "clean",
+        help="clean safe leftover worktrees/branches for done/cancelled tickets (all when id omitted)",
+    )
+    sp.add_argument("id", nargs="?", default=None)
+
     sp = sub.add_parser("edit", help="edit goal/why/acceptance/verification/scope on a non-terminal ticket")
     sp.add_argument("id")
     sp.add_argument("--goal", default=None)
@@ -3214,6 +4205,8 @@ def build_parser():
     sp.add_argument("--accept", action="append", default=None)
     sp.add_argument("--verify", action="append", default=None)
     sp.add_argument("--scope", action="append", default=None)
+    sp.add_argument("--after", action="append", default=None, metavar="ID[,ID...]")
+    sp.add_argument("--clear-after", action="store_true", dest="clear_after")
     sp.add_argument("--by", default=None)
 
     sp = sub.add_parser("note", help="append a note to a non-terminal ticket")
@@ -3248,6 +4241,12 @@ def build_parser():
         help="overwrite differing AGENTS.md/rules.md after backup to .agent-up/backup-v1/<UTC>/ (default keeps existing local docs)",
     )
     sp.add_argument(
+        "--diff-docs",
+        action="store_true",
+        dest="diff_docs",
+        help="print local->template unified diff preview for differing keep-existing docs (dry-run also prints +A/-B stats; per-file diff truncated over 200 lines)",
+    )
+    sp.add_argument(
         "--confirm",
         action="store_true",
         help="apply planned actions (default is dry-run, writes nothing)",
@@ -3269,13 +4268,13 @@ def platform_guard(command):
         )
 
 
-PLATFORM_HELP_TEXT = """usage: agent-up [-h] {init,open,authorize,start,verify,review,commit,scope,block,unblock,cancel,edit,note,brief,next,handoff,doctor,upgrade,help} ...
+PLATFORM_HELP_TEXT = """usage: agent-up [-h] {init,open,authorize,start,verify,review,commit,scope,block,unblock,cancel,clean,edit,note,brief,next,handoff,doctor,upgrade,help} ...
 
 agent-up v2: ticket state machine, verification, review, commit, doctor, migrate v1
 
 commands:
   init, open, authorize, start, verify, review, commit, scope, block, unblock,
-  cancel, edit, note, brief, next, handoff, doctor, upgrade, help
+  cancel, clean, edit, note, brief, next, handoff, doctor, upgrade, help
 """
 
 
@@ -3324,6 +4323,7 @@ def run_cli(raw_args):
         "block": cmd_block,
         "unblock": cmd_unblock,
         "cancel": cmd_cancel,
+        "clean": cmd_clean,
         "edit": cmd_edit,
         "note": cmd_note,
         "doctor": cmd_doctor,
@@ -3340,6 +4340,7 @@ def run_cli(raw_args):
         "block",
         "unblock",
         "cancel",
+        "clean",
         "edit",
         "note",
     ):
