@@ -15,6 +15,8 @@
 
 - 推送前审计修复（账本尾换行与 diff 统计精度、测试分支可移植性）：修复 `append_event` 在账本末行自身校验通过但缺末尾换行符时直接 `O_APPEND` 拼接导致 JSON 粘行的问题（现先补写 `\n` 分隔符再写新行，链与 `doctor` 校验保持有效；末行自校验失败/断链回退报错时保持账本零字节写入）。修复 `upgrade` `docs-diff` 的 `+A/-B` 统计误用 `startswith("---")`/`"+++"` 过滤导致漏计以 `---`/`--`/`++` 开头内容行的问题（改为只对去掉前两行文件头的 unified diff 行按首字符计数，含 `---` 分隔线场景回归断言手写精确值）。修正 `run.sh` T3 分支回切/回退测试与 `test-export-payload.sh` 裸远端 `HEAD` 对全局 `init.defaultBranch` 的依赖（未设默认分支默认 `master` 的 Linux 下也可全过）。补齐 `run.sh` 对 `run.sh` 过滤参数与 `check-budget` `cmp` 自检的自动回归，`smoke.py` 新增账本尾换行与 diff 精确统计 2 个测试方法使公开 CI 同步防回归。最终 `run.sh` 用例数由 106 增至 **108**，`smoke.py` 用例数由 10 增至 **12**，`test-export-payload.sh` 保持 **16** 用例。
 
+- `open` 编号收归 CLI 自动分配（只给 agent 用，不留手写编号入口）：位置参数由调用者手写完整 `<id>` 改为只传语义 `<slug>`，去掉一切手写完整 id 参数与编号开关。`open` 在入口已持有的 `state.lock` 内扫描 `facts/tickets/*.json` 文件名 `^([0-9]+)-`（仅 ASCII 数字）最大数字前缀（去前导零按长度+字典序比较，纯字符串十进制递增后 `zfill(2)`）+1 生成 `<NN>-<slug>`，循环避开已存在完整文件名；并发 `open` 各自拿到不同编号且账本哈希链合法。slug 宽松：strip 后非空且 `<NN>-<slug>` 匹配 `ID_RE` 即可（单字符、含数字/日期段如 `2026-12-25-x` 均可），空白或非法字符干净 exit 1 且 `facts/` 零写入。stdout `opened <完整id>` 与 `next:` 行输出真实完整 id，供后续命令与 `--after` 使用；历史已存在同号前缀多票不阻碍分配新号（不告警不拒绝）。`load_ticket` 与 `cmd_next` 缺票提示改为 `open <slug>`；`ID_RE`、工单/事件 schema、`validate_ticket`、`doctor` 与其他子命令不变，存量历史工单（含非数字 id 或同号前缀票）原样兼容。`run.sh`（保持 **108** 区块）、`smoke.py`（保持 **12** 用例）适配新契约，`test-export-payload.sh` 保持 **16** 用例不变。
+
 ## v2.8.2 — 2026-12-24
 
 - 精简公开包成员：`MAPPING.md`（v1 承接对照）与 `PILOT.md`（早期试点记录）移至维护仓非载荷 `dev/docs/`，不再随公开包分发；包根收敛为 `SKILL.md`、`README.md`、`SPEC.md`、`CHANGELOG.md`、`LICENSE`、`bin/`、`templates/`。

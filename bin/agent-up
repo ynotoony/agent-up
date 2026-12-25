@@ -23,6 +23,7 @@ if os.name == "posix":
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]+$")
 ID_PATTERN_TEXT = "^[a-z0-9][a-z0-9-]+$"
+NUM_PREFIX_RE = re.compile(r"^([0-9]+)-")
 STATUSES = (
     "proposed",
     "authorized",
@@ -523,8 +524,8 @@ def load_ticket(repo, tid):
     path = ticket_path(repo, tid)
     if not path.exists():
         die(
-            "ticket %s not found; run: .agent-up/agent-up open %s --goal ... --why ... --scope ... --accept ... --verify ..."
-            % (tid, tid)
+            "ticket %s not found; run: .agent-up/agent-up open <slug> --goal ... --why ... --scope ... --accept ... --verify ..."
+            % tid
         )
     try:
         with open(path, encoding="utf-8") as handle:
@@ -1579,20 +1580,54 @@ def warn_scope_overlaps(overlaps):
         )
 
 
+def increment_num_str(norm):
+    chars = list(norm)
+    i = len(chars) - 1
+    while i >= 0:
+        if chars[i] != "9":
+            chars[i] = chr(ord(chars[i]) + 1)
+            return "".join(chars)
+        chars[i] = "0"
+        i -= 1
+    return "1" + "".join(chars)
+
+
+def next_ticket_num_str(repo):
+    tdir = tickets_dir(repo)
+    best = None
+    if tdir.is_dir():
+        for path in tdir.glob("*.json"):
+            if not path.is_file() or path.suffix != ".json":
+                continue
+            m = NUM_PREFIX_RE.match(path.stem)
+            if not m:
+                continue
+            norm = m.group(1).lstrip("0") or "0"
+            if best is None or (len(norm), norm) > (len(best), best):
+                best = norm
+    if best is None:
+        return "01"
+    return increment_num_str(best).zfill(2)
+
+
 def cmd_open(args):
     repo = repo_root()
-    tid = args.id
-    if not isinstance(tid, str) or not ID_RE.match(tid):
+    raw_slug = args.slug
+    slug = raw_slug.strip() if isinstance(raw_slug, str) else ""
+    if not slug:
+        die("slug must be non-empty (semantic slug; CLI assigns numeric prefix)")
+    num = next_ticket_num_str(repo)
+    while True:
+        tid = "%s-%s" % (num, slug)
+        if not ticket_path(repo, tid).exists():
+            break
+        num = increment_num_str(num.lstrip("0") or "0").zfill(2)
+    if not ID_RE.match(tid):
         die(
-            "invalid ticket id %r: expected %s (e.g. 01-demo or fix-login)"
-            % (tid, ID_PATTERN_TEXT)
+            "invalid slug %r: resulting ticket id %r must match %s"
+            % (raw_slug, tid, ID_PATTERN_TEXT)
         )
     path = ticket_path(repo, tid)
-    if path.exists():
-        die(
-            "ticket %s already exists at %s; choose a new id"
-            % (tid, path.relative_to(repo).as_posix())
-        )
     goal = (args.goal or "").strip()
     why = (args.why or "").strip()
     if not goal:
@@ -3296,8 +3331,8 @@ def cmd_next(args):
     path = ticket_path(repo, tid)
     if not path.exists():
         sys.stderr.write(
-            "decision-required: ticket %s not found; run: .agent-up/agent-up open %s --goal ... --why ... --scope ... --accept ... --verify ...\n"
-            % (tid, tid)
+            "decision-required: ticket %s not found; run: .agent-up/agent-up open <slug> --goal ... --why ... --scope ... --accept ... --verify ...\n"
+            % tid
         )
         return 1
     try:
@@ -4086,8 +4121,8 @@ def build_parser():
     sp = sub.add_parser("init", help="seed AGENTS.md, rules.md, project.md (never overwrites)")
     sp.add_argument("--target", default=".", help="target directory (default: cwd)")
 
-    sp = sub.add_parser("open", help="create a ticket (default status proposed)")
-    sp.add_argument("id")
+    sp = sub.add_parser("open", help="create a ticket (default status proposed; CLI assigns numeric prefix)")
+    sp.add_argument("slug", metavar="SLUG", help="semantic slug; CLI assigns unique <NN>- prefix under state lock")
     sp.add_argument("--goal", required=True)
     sp.add_argument("--why", required=True)
     sp.add_argument("--scope", action="append", default=[])

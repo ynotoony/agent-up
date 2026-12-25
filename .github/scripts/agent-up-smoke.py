@@ -88,6 +88,13 @@ class AgentUpSmoke(unittest.TestCase):
         proc = self.cli(repo, *args, env=env) if installed else self.skill_cli(repo, *args, env=env)
         return self.check_proc(proc, "agent-up %s" % (args,))
 
+    def open_id(self, repo, slug, *extra):
+        proc = self.ok_cli(repo, "open", slug, *extra)
+        lines = proc.stdout.splitlines()
+        first = lines[0].strip() if lines else ""
+        self.assertTrue(first.startswith("opened "), proc.stdout)
+        return first.split()[1]
+
     def new_repo(self, name="repo", branch="main"):
         repo = self.tmp / name
         repo.mkdir(parents=True, exist_ok=True)
@@ -223,10 +230,38 @@ class AgentUpSmoke(unittest.TestCase):
         self.check_proc(self.cli(repo, "doctor"), "doctor after upgrade")
 
     def test_main_chain_worktree_and_gates(self):
+        nc_repo = self.init_repo("numcontract")
+        base = ("--goal", "g", "--why", "w", "--accept", "a", "--verify", "true")
+        r1 = self.ok_cli(nc_repo, "open", "demo", *base)
+        self.assertIn("opened 01-demo (status=proposed)", r1.stdout)
+        self.assertIn("authorize 01-demo ", r1.stdout)
+        self.assertEqual(r1.stderr, "")
+        t2 = self.open_id(nc_repo, "2026-12-25-x", *base)
+        self.assertEqual(t2, "02-2026-12-25-x")
+        t3 = self.open_id(nc_repo, "x", *base)
+        self.assertEqual(t3, "03-x")
+        for bad_slug in ("", "   ", "Bad_ID", "has space", "a/b", "dot.name"):
+            bad = self.cli(nc_repo, "open", bad_slug, *base)
+            self.assertEqual(bad.returncode, 1, bad.stderr)
+            self.assertNotIn("Traceback", bad.stderr)
+        no_pos = self.cli(nc_repo, "open", *base)
+        self.assertNotEqual(no_pos.returncode, 0)
+        slug_flag = self.cli(nc_repo, "open", "--slug", "x", *base)
+        self.assertNotEqual(slug_flag.returncode, 0)
+        tdir = nc_repo / "facts" / "tickets"
+        self.assertEqual(len(list(tdir.glob("*.json"))), 3)
+        shutil.copyfile(tdir / "03-x.json", tdir / "03-dup.json")
+        legacy = self.ok_cli(nc_repo, "open", "legacy", *base)
+        self.assertIn("opened 04-legacy", legacy.stdout)
+        self.assertEqual(legacy.stderr, "")
+        (tdir / "03-dup.json").unlink()
+        self.ok_cli(nc_repo, "note", t3, "--text", "refresh progress")
+        self.ok_cli(nc_repo, "doctor")
+
         repo = self.init_repo("mainchain")
-        self.ok_cli(
+        tid = self.open_id(
             repo,
-            "open", "flow-1",
+            "flow-1",
             "--goal", "smoke main chain",
             "--why", "contract",
             "--scope", "src",
@@ -234,27 +269,27 @@ class AgentUpSmoke(unittest.TestCase):
             "--verify", "test -f src/ok.txt && grep -q '^ok$' src/ok.txt",
             "--authorize", "approved by smoke",
         )
-        self.assertEqual(self.ticket(repo, "flow-1")["status"], "authorized")
-        self.ok_cli(repo, "start", "flow-1", "--by", "impl")
-        t = self.ticket(repo, "flow-1")
+        self.assertEqual(self.ticket(repo, tid)["status"], "authorized")
+        self.ok_cli(repo, "start", tid, "--by", "impl")
+        t = self.ticket(repo, tid)
         self.assertEqual(t["status"], "in_progress")
-        self.assertEqual(t["worktree"]["branch"], "ticket/flow-1")
+        self.assertEqual(t["worktree"]["branch"], "ticket/%s" % tid)
         self.assertEqual(t["worktree"]["target_branch"], "main")
-        wt = Path(repo) / ".worktrees" / "flow-1"
+        wt = Path(repo) / ".worktrees" / tid
         self.assertTrue(wt.is_dir())
         (wt / "src").mkdir(parents=True, exist_ok=True)
         (wt / "src" / "ok.txt").write_text("ok\n", encoding="utf-8")
-        self.ok_cli(repo, "verify", "flow-1", "--by", "impl")
-        log_rel = self.ticket(repo, "flow-1")["records"]["verifications"][-1]["log_path"]
+        self.ok_cli(repo, "verify", tid, "--by", "impl")
+        log_rel = self.ticket(repo, tid)["records"]["verifications"][-1]["log_path"]
         self.assertEqual(
             stat.S_IMODE((Path(repo) / log_rel).stat().st_mode), 0o644
         )
-        same_rev = self.cli(repo, "review", "flow-1", "--by", "impl", "--verdict", "pass")
+        same_rev = self.cli(repo, "review", tid, "--by", "impl", "--verdict", "pass")
         self.assertNotEqual(same_rev.returncode, 0)
-        self.ok_cli(repo, "review", "flow-1", "--by", "rev", "--verdict", "pass")
-        self.assertEqual(self.ticket(repo, "flow-1")["status"], "review_pass")
-        self.ok_cli(repo, "commit", "flow-1", "--message", "feat: flow-1 product")
-        t = self.ticket(repo, "flow-1")
+        self.ok_cli(repo, "review", tid, "--by", "rev", "--verdict", "pass")
+        self.assertEqual(self.ticket(repo, tid)["status"], "review_pass")
+        self.ok_cli(repo, "commit", tid, "--message", "feat: flow-1 product")
+        t = self.ticket(repo, tid)
         self.assertEqual(t["status"], "done")
         sha = t["records"]["commit"]["sha"]
         self.assertEqual(
@@ -266,106 +301,106 @@ class AgentUpSmoke(unittest.TestCase):
             "feat: flow-1 product",
         )
         self.assertFalse(wt.exists())
-        self.assertEqual(self.git(repo, "branch", "--list", "ticket/flow-1").stdout.strip(), "")
+        self.assertEqual(self.git(repo, "branch", "--list", "ticket/%s" % tid).stdout.strip(), "")
         doc = self.ok_cli(repo, "doctor")
         self.assertIn("doctor: ok", doc.stdout)
-        self.assertEqual(self.cli(repo, "next", "flow-1").stdout.strip(), "none")
+        self.assertEqual(self.cli(repo, "next", tid).stdout.strip(), "none")
 
     def test_empty_commit_and_clean_keep_worktree(self):
         repo = self.init_repo("emptyc")
-        self.ok_cli(
-            repo, "open", "emp-1",
+        tid = self.open_id(
+            repo, "emp-1",
             "--goal", "no product change", "--why", "empty commit",
             "--scope", "src", "--accept", "empty recorded",
             "--verify", "true", "--authorize", "go",
         )
-        self.ok_cli(repo, "start", "emp-1", "--by", "impl")
-        self.finish_simple_done(repo, "emp-1")
-        t = self.ticket(repo, "emp-1")
+        self.ok_cli(repo, "start", tid, "--by", "impl")
+        self.finish_simple_done(repo, tid)
+        t = self.ticket(repo, tid)
         self.assertEqual(t["records"]["commit"]["paths"], [])
         sha = t["records"]["commit"]["sha"]
         self.assertEqual(
             self.git(repo, "rev-parse", "%s^{tree}" % sha).stdout.strip(),
             self.git(repo, "rev-parse", "%s~1^{tree}" % sha).stdout.strip(),
         )
-        self.assertFalse((repo / ".worktrees" / "emp-1").exists())
+        self.assertFalse((repo / ".worktrees" / tid).exists())
 
     def test_clean_keep_worktree_metadata(self):
         repo = self.init_repo("cleanc")
-        self.ok_cli(
-            repo, "open", "keep-1",
+        tid = self.open_id(
+            repo, "keep-1",
             "--goal", "keep worktree then clean", "--why", "clean contract",
             "--scope", "src", "--accept", "done", "--verify", "true", "--authorize", "go",
         )
-        self.ok_cli(repo, "start", "keep-1", "--by", "impl")
-        self.finish_simple_done(repo, "keep-1", keep_worktree=True)
-        self.assertTrue((repo / ".worktrees" / "keep-1").exists())
-        self.ok_cli(repo, "clean", "keep-1")
-        self.assertFalse((repo / ".worktrees" / "keep-1").exists())
-        self.assertEqual(self.git(repo, "branch", "--list", "ticket/keep-1").stdout.strip(), "")
-        self.assertEqual(self.ticket(repo, "keep-1")["worktree"]["path"], ".worktrees/keep-1")
+        self.ok_cli(repo, "start", tid, "--by", "impl")
+        self.finish_simple_done(repo, tid, keep_worktree=True)
+        self.assertTrue((repo / ".worktrees" / tid).exists())
+        self.ok_cli(repo, "clean", tid)
+        self.assertFalse((repo / ".worktrees" / tid).exists())
+        self.assertEqual(self.git(repo, "branch", "--list", "ticket/%s" % tid).stdout.strip(), "")
+        self.assertEqual(self.ticket(repo, tid)["worktree"]["path"], ".worktrees/%s" % tid)
 
     def test_strict_scope_and_relaxed_warning(self):
         repo = self.init_repo("scope")
-        self.ok_cli(
-            repo, "open", "ss-1",
+        t1 = self.open_id(
+            repo, "ss-1",
             "--goal", "strict", "--why", "strict", "--scope", "src", "--strict-scope",
             "--accept", "a", "--verify", "true", "--authorize", "go",
         )
-        self.ok_cli(repo, "start", "ss-1", "--by", "impl", "--no-worktree")
+        self.ok_cli(repo, "start", t1, "--by", "impl", "--no-worktree")
         (Path(repo) / "outside.txt").write_text("outside\n", encoding="utf-8")
-        self.ok_cli(repo, "verify", "ss-1", "--by", "impl")
-        bad_rev = self.cli(repo, "review", "ss-1", "--by", "rev", "--verdict", "pass")
+        self.ok_cli(repo, "verify", t1, "--by", "impl")
+        bad_rev = self.cli(repo, "review", t1, "--by", "rev", "--verdict", "pass")
         self.assertNotEqual(bad_rev.returncode, 0)
         self.assertIn("outside", bad_rev.stderr)
-        self.ok_cli(repo, "scope", "ss-1", "--add", "outside.txt", "--why", "expand")
-        self.ok_cli(repo, "review", "ss-1", "--by", "rev", "--verdict", "pass")
-        narrow = self.cli(repo, "scope", "ss-1", "--remove", "src", "--why", "still has outside")
+        self.ok_cli(repo, "scope", t1, "--add", "outside.txt", "--why", "expand")
+        self.ok_cli(repo, "review", t1, "--by", "rev", "--verdict", "pass")
+        narrow = self.cli(repo, "scope", t1, "--remove", "src", "--why", "still has outside")
         self.check_proc(narrow, "scope remove non-empty ok")
-        bad_empty = self.cli(repo, "scope", "ss-1", "--remove", "outside.txt", "--why", "empty")
+        bad_empty = self.cli(repo, "scope", t1, "--remove", "outside.txt", "--why", "empty")
         self.assertNotEqual(bad_empty.returncode, 0)
 
-        self.ok_cli(
-            repo, "open", "rel-1",
+        t2 = self.open_id(
+            repo, "rel-1",
             "--goal", "relaxed", "--why", "relaxed", "--scope", "src",
             "--accept", "a", "--verify", "true", "--authorize", "go",
         )
-        self.ok_cli(repo, "start", "rel-1", "--by", "impl", "--no-worktree")
+        self.ok_cli(repo, "start", t2, "--by", "impl", "--no-worktree")
         (Path(repo) / "extra.txt").write_text("extra\n", encoding="utf-8")
-        self.ok_cli(repo, "verify", "rel-1", "--by", "impl")
-        rev = self.ok_cli(repo, "review", "rel-1", "--by", "rev", "--verdict", "pass")
+        self.ok_cli(repo, "verify", t2, "--by", "impl")
+        rev = self.ok_cli(repo, "review", t2, "--by", "rev", "--verdict", "pass")
         self.assertIn("outside ticket scope", rev.stderr)
-        self.assertIn("extra.txt", self.ticket(repo, "rel-1")["records"]["review"]["out_of_scope"])
+        self.assertIn("extra.txt", self.ticket(repo, t2)["records"]["review"]["out_of_scope"])
 
     def test_verify_timeout(self):
         repo = self.init_repo("timeout")
-        self.ok_cli(
-            repo, "open", "to-1",
+        tid = self.open_id(
+            repo, "to-1",
             "--goal", "timeout", "--why", "timeout", "--scope", "src",
             "--accept", "a", "--verify", "sleep 5", "--authorize", "go",
         )
-        self.ok_cli(repo, "start", "to-1", "--by", "impl", "--no-worktree")
+        self.ok_cli(repo, "start", tid, "--by", "impl", "--no-worktree")
         started = time.monotonic()
-        proc = self.cli(repo, "verify", "to-1", "--by", "impl", env={"AGENT_UP_VERIFY_TIMEOUT": "0.5"})
+        proc = self.cli(repo, "verify", tid, "--by", "impl", env={"AGENT_UP_VERIFY_TIMEOUT": "0.5"})
         elapsed = time.monotonic() - started
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertLess(elapsed, 4.0, "timeout should kill process promptly")
-        v = self.ticket(repo, "to-1")["records"]["verifications"][-1]
+        v = self.ticket(repo, tid)["records"]["verifications"][-1]
         self.assertTrue(v["timed_out"])
         self.assertFalse(v["ok"])
         self.assertEqual(v["exit_code"], 124)
-        self.assertEqual(self.ticket(repo, "to-1")["status"], "in_progress")
-        self.ok_cli(repo, "note", "to-1", "--text", "lock released", env={"AGENT_UP_LOCK_TIMEOUT": "2"})
+        self.assertEqual(self.ticket(repo, tid)["status"], "in_progress")
+        self.ok_cli(repo, "note", tid, "--text", "lock released", env={"AGENT_UP_LOCK_TIMEOUT": "2"})
         self.ok_cli(repo, "doctor")
 
     def test_ledger_chain_and_tamper_audit(self):
         repo = self.init_repo("ledger")
-        self.ok_cli(
-            repo, "open", "lg-1", "--goal", "g", "--why", "w", "--scope", "src",
+        tid = self.open_id(
+            repo, "lg-1", "--goal", "g", "--why", "w", "--scope", "src",
             "--accept", "a", "--verify", "true",
         )
         for i in range(3):
-            self.ok_cli(repo, "note", "lg-1", "--text", "note %d" % i)
+            self.ok_cli(repo, "note", tid, "--text", "note %d" % i)
         ep = Path(repo) / "facts" / "events.jsonl"
         raw_lines = [l for l in ep.read_text(encoding="utf-8").splitlines() if l.strip()]
         self.assertEqual(len(raw_lines), 4)
@@ -380,7 +415,7 @@ class AgentUpSmoke(unittest.TestCase):
             prev = hashlib.sha256(canonical_json(obj).encode("utf-8")).hexdigest()
         self.ok_cli(repo, "doctor")
 
-        tpath = Path(repo) / "facts" / "tickets" / "lg-1.json"
+        tpath = Path(repo) / "facts" / "tickets" / ("%s.json" % tid)
         orig_ep_bytes = ep.read_bytes()
         orig_t_bytes = tpath.read_bytes()
         tampered = list(raw_lines)
@@ -393,7 +428,7 @@ class AgentUpSmoke(unittest.TestCase):
         self.assertNotEqual(bad_doc.returncode, 0)
         self.assertIn("line 2", bad_doc.stderr)
         self.assertIn("hash mismatch", bad_doc.stderr)
-        self.ok_cli(repo, "note", "lg-1", "--text", "after middle tamper")
+        self.ok_cli(repo, "note", tid, "--text", "after middle tamper")
         bad_doc2 = self.cli(repo, "doctor")
         self.assertNotEqual(bad_doc2.returncode, 0, "middle tamper must not be whitewashed")
         self.assertIn("line 2", bad_doc2.stderr)
@@ -403,53 +438,53 @@ class AgentUpSmoke(unittest.TestCase):
 
     def test_dependencies_and_cancel_clean_doctor_warnings(self):
         repo = self.init_repo("depsclean")
-        self.ok_cli(
-            repo, "open", "dep-a", "--goal", "dep", "--why", "w", "--scope", "src",
+        t1 = self.open_id(
+            repo, "dep-a", "--goal", "dep", "--why", "w", "--scope", "src",
             "--accept", "a", "--verify", "true",
         )
-        self.ok_cli(
-            repo, "open", "dep-b", "--goal", "child", "--why", "w", "--scope", "src",
-            "--accept", "a", "--verify", "true", "--after", "dep-a", "--authorize", "go",
+        t2 = self.open_id(
+            repo, "dep-b", "--goal", "child", "--why", "w", "--scope", "src",
+            "--accept", "a", "--verify", "true", "--after", t1, "--authorize", "go",
         )
-        self.assertEqual(self.ticket(repo, "dep-b")["depends_on"], ["dep-a"])
-        bad_start = self.cli(repo, "start", "dep-b", "--by", "impl")
+        self.assertEqual(self.ticket(repo, t2)["depends_on"], [t1])
+        bad_start = self.cli(repo, "start", t2, "--by", "impl")
         self.assertNotEqual(bad_start.returncode, 0)
-        self.assertIn("dep-a (proposed)", bad_start.stderr)
-        self.assertFalse((repo / ".worktrees" / "dep-b").exists())
-        cyc = self.cli(repo, "edit", "dep-a", "--after", "dep-b")
+        self.assertIn("%s (proposed)" % t1, bad_start.stderr)
+        self.assertFalse((repo / ".worktrees" / t2).exists())
+        cyc = self.cli(repo, "edit", t1, "--after", t2)
         self.assertNotEqual(cyc.returncode, 0)
         self.assertIn("cycle", cyc.stderr)
 
-        self.ok_cli(repo, "authorize", "dep-a", "--note", "go")
-        self.ok_cli(repo, "start", "dep-a", "--by", "impl", "--no-worktree")
-        self.ok_cli(repo, "verify", "dep-a", "--by", "impl")
-        self.ok_cli(repo, "review", "dep-a", "--by", "rev", "--verdict", "pass")
-        self.ok_cli(repo, "commit", "dep-a", "--message", "chore: dep-a done")
-        self.ok_cli(repo, "start", "dep-b", "--by", "impl")
+        self.ok_cli(repo, "authorize", t1, "--note", "go")
+        self.ok_cli(repo, "start", t1, "--by", "impl", "--no-worktree")
+        self.ok_cli(repo, "verify", t1, "--by", "impl")
+        self.ok_cli(repo, "review", t1, "--by", "rev", "--verdict", "pass")
+        self.ok_cli(repo, "commit", t1, "--message", "chore: dep-a done")
+        self.ok_cli(repo, "start", t2, "--by", "impl")
         # cancel with leftover worktree -> clean hint + doctor stderr warning (exit 0, doctor: ok)
-        canc = self.ok_cli(repo, "cancel", "dep-b", "--reason", "cancel for clean")
+        canc = self.ok_cli(repo, "cancel", t2, "--reason", "cancel for clean")
         self.assertIn("clean", canc.stdout)
         doc = self.ok_cli(repo, "doctor")
         self.assertIn("doctor: ok", doc.stdout)
-        self.assertIn("dep-b", doc.stderr)
-        self.ok_cli(repo, "clean", "dep-b")
+        self.assertIn(t2, doc.stderr)
+        self.ok_cli(repo, "clean", t2)
         doc2 = self.ok_cli(repo, "doctor")
-        self.assertNotIn("dep-b", doc2.stderr)
+        self.assertNotIn(t2, doc2.stderr)
         self.assertEqual(
             self.cli(repo, "clean").returncode, 0
         )
 
     def test_ledger_append_missing_trailing_newline(self):
         repo = self.init_repo("tailnl")
-        self.ok_cli(
-            repo, "open", "nl-1", "--goal", "g", "--why", "w", "--scope", "src",
+        tid = self.open_id(
+            repo, "nl-1", "--goal", "g", "--why", "w", "--scope", "src",
             "--accept", "a", "--verify", "true",
         )
         ep = Path(repo) / "facts" / "events.jsonl"
         raw = ep.read_bytes()
         self.assertTrue(raw.endswith(b"\n"))
         ep.write_bytes(raw[:-1])
-        self.ok_cli(repo, "note", "nl-1", "--text", "after stripped newline")
+        self.ok_cli(repo, "note", tid, "--text", "after stripped newline")
         lines = [l for l in ep.read_text(encoding="utf-8").splitlines() if l.strip()]
         self.assertEqual(len(lines), 2)
         prev_obj = json.loads(lines[0])
@@ -464,7 +499,7 @@ class AgentUpSmoke(unittest.TestCase):
         lines[-1] = lines[-1].replace('"text"', '"text-x"', 1)
         ep.write_text("\n".join(lines) + "\n", encoding="utf-8")
         before_bytes = ep.read_bytes()
-        bad = self.cli(repo, "note", "nl-1", "--text", "must not append")
+        bad = self.cli(repo, "note", tid, "--text", "must not append")
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("events ledger is invalid", bad.stderr)
         self.assertEqual(ep.read_bytes(), before_bytes)
@@ -497,17 +532,17 @@ class AgentUpSmoke(unittest.TestCase):
     def test_git_init_master_branch_compat(self):
         repo = self.init_repo("masterrepo", branch="master")
         self.assertEqual(self.git(repo, "branch", "--show-current").stdout.strip(), "master")
-        self.ok_cli(
-            repo, "open", "m-1", "--goal", "master branch", "--why", "compat",
+        tid = self.open_id(
+            repo, "m-1", "--goal", "master branch", "--why", "compat",
             "--scope", "src", "--accept", "file", "--verify", "test -f src/m.txt",
             "--authorize", "go",
         )
-        self.ok_cli(repo, "start", "m-1", "--by", "impl")
-        self.assertEqual(self.ticket(repo, "m-1")["worktree"]["target_branch"], "master")
-        wt = Path(repo) / ".worktrees" / "m-1"
+        self.ok_cli(repo, "start", tid, "--by", "impl")
+        self.assertEqual(self.ticket(repo, tid)["worktree"]["target_branch"], "master")
+        wt = Path(repo) / ".worktrees" / tid
         (wt / "src").mkdir(parents=True, exist_ok=True)
         (wt / "src" / "m.txt").write_text("on master\n", encoding="utf-8")
-        self.finish_simple_done(repo, "m-1")
+        self.finish_simple_done(repo, tid)
         self.assertEqual(self.git(repo, "branch", "--show-current").stdout.strip(), "master")
         self.assertEqual(
             self.git(repo, "show", "master:src/m.txt").stdout, "on master\n"

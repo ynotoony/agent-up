@@ -21,7 +21,7 @@ description: 给项目接入/推进 Agent Up 工作流：调用 agent-up 初始�
 
 ## 日常工作流（由你驱动）
 
-日常流程入口在目标仓 `AGENTS.md`，底线在 `rules.md`，技术栈/测试/目录约定在 `project.md`；各子命令参数与当前门禁以 `.agent-up/agent-up <cmd> --help` 和 `.agent-up/agent-up next <id>` 为准。主链路为 `open`（可加 `--authorize NOTE` 一步授权，否则 `authorize`）→ `start`（默认建票 worktree，`--no-worktree` 单树）→ 改代码 → `verify` → 独立审查 `review --by <NAME> --verdict pass|fail`（`--by` 必填且 ≠ implementer）→ `commit`。出错或改主意用 `edit`/`note`，接手用 `brief`/`next`，自检用 `doctor`；子代理派发用纯只读的 `handoff` 文本，由主会话交给宿主创建子代理。`scope` 默认允许为空、越界只告警并记入 `out_of_scope`，`open --strict-scope` 才启用硬白名单。
+日常流程入口在目标仓 `AGENTS.md`，底线在 `rules.md`，技术栈/测试/目录约定在 `project.md`；各子命令参数与当前门禁以 `.agent-up/agent-up <cmd> --help` 和 `.agent-up/agent-up next <id>` 为准。主链路为 `open <slug>`（只传语义 slug，数字编号由 CLI 自动分配，后续命令用输出里的完整 id；可加 `--authorize NOTE` 一步授权，否则 `authorize`）→ `start`（默认建票 worktree，`--no-worktree` 单树）→ 改代码 → `verify` → 独立审查 `review --by <NAME> --verdict pass|fail`（`--by` 必填且 ≠ implementer）→ `commit`。出错或改主意用 `edit`/`note`，接手用 `brief`/`next`，自检用 `doctor`；子代理派发用纯只读的 `handoff` 文本，由主会话交给宿主创建子代理。`scope` 默认允许为空、越界只告警并记入 `out_of_scope`，`open --strict-scope` 才启用硬白名单。
 
 ## 升级总则（v1→v2 与 v2→v2 共用）
 

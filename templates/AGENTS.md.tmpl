@@ -4,7 +4,7 @@
 
 ## 核心循环
 
-- `open <id> --goal ... --why ... --scope ... --accept ... --verify ...` 建票（`--authorize NOTE` 可一步授权）；未带时下一步用 `authorize <id> --note ...`。
+- `open <slug> --goal ... --why ... --scope ... --accept ... --verify ...` 建票（slug 只写语义名，数字编号由 CLI 自动分配；完整 `<id>` 看输出 `opened` 与 `next:`；`--authorize NOTE` 可一步授权，未带则 `authorize <id> --note ...`）。
 - `start <id>` 开始实现（默认建/复用 `.worktrees/<id>`，`--no-worktree` 用单工作树）→ 改代码 → `verify <id>` → 独立审查 `review <id> --by <NAME> --verdict pass|fail`（`--by` 必填且 ≠ implementer）→ `commit <id> --message ...`。
 - 出错或改主意用 `edit` / `note`；接手用 `brief` / `next <id>`（验证失败会带日志尾部）；自检用 `doctor`。
 - 派发子代理用 `handoff <id> --stage implementation|review`（只读输出派发文本，不写状态）。
